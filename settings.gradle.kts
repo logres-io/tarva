@@ -8,5 +8,6 @@ include(
     "larajava-database",
     "larajava-processor",
     "larajava-views",
+    "larajava-redis",
     "examples:hello",
 )

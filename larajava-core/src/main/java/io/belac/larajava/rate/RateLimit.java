@@ -1,9 +1,13 @@
 package io.belac.larajava.rate;
 
+import io.belac.larajava.cache.Cache;
+import io.belac.larajava.cache.CacheSemaphore;
+import java.time.Duration;
 import java.util.List;
 
-/// Static entry point to the application's [RateLimiter], matching Laravel Go's `rate.*` and
-/// Laravel Rust's `laravel::rate_limit::*`.
+/// Static entry point to the application's [RateLimiter] and concurrency-limiting semaphores,
+/// matching Laravel Go's `rate.*`, Rust's `laravel::rate_limit::*`, and Laravel PHP's
+/// `Redis::funnel`.
 public final class RateLimit {
 
   private RateLimit() {}
@@ -34,5 +38,11 @@ public final class RateLimit {
 
   public static int remaining(String key, Limit limit) {
     return limiter().remaining(key, limit);
+  }
+
+  /// Returns a distributed concurrency semaphore backed by the default [Cache] store (`memory`,
+  /// `database`, or `redis`), limiting `key` to at most `maxConcurrent` holders at once.
+  public static CacheSemaphore concurrency(String key, int maxConcurrent, Duration lease) {
+    return Cache.semaphore("concurrency:" + key, maxConcurrent, lease);
   }
 }

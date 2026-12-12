@@ -183,6 +183,11 @@ public final class Application implements RequestDispatcher, AutoCloseable {
     }
   }
 
+  /// Runs `work` asynchronously on a virtual thread with this application and all services bound.
+  public void background(Runnable work) {
+    threads.io().execute(() -> run(work));
+  }
+
   /// Starts the HTTP server with settings from config.
   public HttpServer serve() {
     return serve(ServerConfig.from(config));

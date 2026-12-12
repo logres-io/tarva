@@ -40,7 +40,8 @@ meant to become value classes are listed in [docs/threads-and-memory.md](docs/th
 |---|---|
 | `larajava-core` | Config and `.env`, routing, middleware, requests and responses, services, tasks, threads, error rendering, validation and typed inputs |
 | `larajava-http-vertx` | The HTTP server: one Vert.x event loop, one virtual thread per request |
-| `larajava-database` | Connections on HikariCP with virtual threads, raw queries, transactions, the query builder, the schema builder, migrations, models and relationships, pagination, database validation rules |
+| `larajava-database` | Connections on HikariCP with virtual threads, raw queries, transactions, the query builder, the schema builder, migrations, models and relationships, pagination, database validation rules, database session/rate-limit/cache/lock/semaphore stores |
+| `larajava-redis` | Virtual-thread-native RESP2 Redis/Valkey client (zero third-party deps, zero platform threads), `RedisCacheStore` (cache, atomic locks, Lua ZSET semaphores), `RedisRateLimitStore` |
 | `larajava-processor` | The annotation processor: writes model metadata and input binders as plain source during `javac` |
 | `larajava-views` | JTE 3.2.5 compiled, contextually auto-escaped HTML templates with package namespaces, fragments, and `JteHelpers` |
 | `larajava-console` | `serve`, `route:list`, `about`, `key:generate`, and the app's own commands, on picocli |
@@ -198,10 +199,23 @@ t.api.postJson("/api/posts", Map.of("title", "Taken", "body", "b", "user_id", 1)
   fingerprint invalidation and 400-day remember-me cookie), `AuthVia` stateless request guards,
   `Authenticate`, `RedirectIfAuthenticated`, `RequireVerifiedEmail`, `ModelUserProvider`, typed
   `Ability`/`GuestAbility` policies, `PasswordBroker`, `EmailVerification`, `TestClient.actingAs`.
-- **Rate limiting:** Token-bucket `RateLimit` (`attempt`, `check`, `hit`, `clear`, `remaining`),
-  `Throttle` middleware (`perSecond/Minute/Hour/Day/per`, `.and(...)`, `.bucket(...)`, `.by(...)`,
-  `.global()`, `X-RateLimit-*` & `Retry-After` headers), `TooManyAttemptsException.on(field, msg)`,
-  memory, discard and database stores (`DatabaseRateLimitStore`, `RateLimitSchema`).
+- **Rate limiting & concurrency limiting:** Token-bucket `RateLimit` (`attempt`, `check`, `hit`,
+  `clear`, `remaining`, `concurrency`), `Throttle` middleware (`perSecond/Minute/Hour/Day/per`,
+  `.and(...)`, `.bucket(...)`, `.by(...)`, `.global()`, `X-RateLimit-*` & `Retry-After` headers),
+  `ConcurrencyLimit` middleware (`max`, `lease`, `waitUpTo`, `bucket`, `by`, `global`, `store`,
+  `X-Concurrency-Limit`), `TooManyAttemptsException.on(field, msg)`, memory, discard, database and
+  Redis stores (`DatabaseRateLimitStore`, `RedisRateLimitStore`).
+- **Cache, atomic locks, distributed semaphores & Redis:** `Cache` (`get`, `has`, `pull`, `many`,
+  `put`, `add`, `putMany`, `touch`, `remember`, stale-while-revalidate `flexible` with background
+  refresh, per-request `memo`, counters, `prune`), `CacheLock` (owner-checked release/refresh,
+  blocking with HTTP 423 `LockTimeoutException`, `restoreLock`), `CacheSemaphore` (counting
+  semaphore / concurrency funnel with TTL leases across memory, SQLite/DB `cache_semaphores`, and
+  Redis ZSET Lua scripts), `MemoryCacheStore`, `DiscardCacheStore`, `FailoverCacheStore`,
+  `DatabaseCacheStore`, and `larajava-redis` (`RedisClient`, `RedisCacheStore`, `RedisCache`).
+- **Events & listeners:** `Events` (`dispatch`, `dispatchInBackground`), `EventDispatcher` with
+  concrete, interface and wildcard listeners, automatic `AfterCommit` deferral inside database
+  transactions (discarded on rollback; `listenAtDispatch` and `AtDispatchEvent` run inside the
+  transaction), and per-app `EventFake` (`on`, `only`, `except`).
 - **Views & `<head>` metadata:** Server-rendered `Head` metadata (title templates, canonical URLs,
   Open Graph, Twitter cards, JSON-LD), pluggable `ViewEngine`, `Views` (`make`, `of`, `render`,
   `exists`, `share`, `fragment`/`fragmentIf`, `withHtml`, `withErrors`), `Router.view(...)`,

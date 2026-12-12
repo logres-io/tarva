@@ -37,7 +37,7 @@ public record Limit(int maxAttempts, Duration decay) {
   }
 
   /// Bucket suffix distinguishing multiple spans on the same key.
-  String spanKey() {
+  public String spanKey() {
     return Long.toString(decay.toNanos());
   }
 }

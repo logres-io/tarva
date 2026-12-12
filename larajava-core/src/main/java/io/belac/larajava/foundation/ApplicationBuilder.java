@@ -1,7 +1,9 @@
 package io.belac.larajava.foundation;
 
+import io.belac.larajava.cache.CacheManager;
 import io.belac.larajava.concurrent.Threads;
 import io.belac.larajava.config.Config;
+import io.belac.larajava.event.EventDispatcher;
 import io.belac.larajava.httpclient.HttpClientService;
 import io.belac.larajava.process.ProcessService;
 import io.belac.larajava.rate.RateLimiter;
@@ -86,10 +88,12 @@ public final class ApplicationBuilder {
     }
     try {
       BootContext context = new BootContext(config, clock, pools);
-      List<ServiceBinding<?>> bindings = new ArrayList<>(services.size() + 3);
+      List<ServiceBinding<?>> bindings = new ArrayList<>(services.size() + 5);
       boolean hasRateLimiter = false;
       boolean hasHttpClient = false;
       boolean hasProcess = false;
+      boolean hasCache = false;
+      boolean hasEvents = false;
       for (ServiceRegistration<?> s : services) {
         if (s.key() == RateLimiter.KEY) {
           hasRateLimiter = true;
@@ -97,6 +101,10 @@ public final class ApplicationBuilder {
           hasHttpClient = true;
         } else if (s.key() == ProcessService.KEY) {
           hasProcess = true;
+        } else if (s.key() == CacheManager.KEY) {
+          hasCache = true;
+        } else if (s.key() == EventDispatcher.KEY) {
+          hasEvents = true;
         }
         bindings.add(s.build(context));
       }
@@ -111,6 +119,14 @@ public final class ApplicationBuilder {
       if (!hasProcess) {
         bindings.add(
             new ServiceRegistration<>(ProcessService.KEY, ProcessService::boot).build(context));
+      }
+      if (!hasCache) {
+        bindings.add(
+            new ServiceRegistration<>(CacheManager.KEY, CacheManager::boot).build(context));
+      }
+      if (!hasEvents) {
+        bindings.add(
+            new ServiceRegistration<>(EventDispatcher.KEY, EventDispatcher::boot).build(context));
       }
       ErrorBoundary boundary = new ErrorBoundary(exceptions, config.debug());
       RouteTable table = router.compile(middleware, boundary);

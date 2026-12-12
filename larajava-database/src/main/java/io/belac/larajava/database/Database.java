@@ -226,7 +226,9 @@ public final class Database implements AutoCloseable {
     Transaction tx = new Transaction(session, Thread.currentThread());
     T result;
     try {
-      result = ScopedValue.where(transaction, tx).call(body::call);
+      result = ScopedValue.where(transaction, tx)
+          .where(io.belac.larajava.foundation.AfterCommit.HOOK, this::afterCommit)
+          .call(body::call);
       session.commit();
     } catch (Throwable e) {
       try {

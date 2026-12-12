@@ -3,7 +3,7 @@
 As of 12 December 2026. Written by Claude for Andrew, and for any new Claude session that picks
 this up. The same text is a Claude Doc: <https://claude.ai/artifact/RpqqNfZmUdP5srVmNdXYZK>.
 
-Larajava is a faithful port of Laravel to Java 27, at **647 passing tests** (0 failed, 0 skipped)
+Larajava is a faithful port of Laravel to Java 27, at **659 passing tests** (0 failed, 0 skipped)
 on Java 27 (`temurin-27.0.1.1+4`, Gradle 9.2.0), and everything needed to carry on is in
 `~/Developer/larajava` on Andrew's Mac.
 
@@ -32,7 +32,7 @@ folder is the only copy that is sure to survive.
 | Working copy | `/home/claude/larajava` in Claude's cloud workspace | Where the code is edited and tested. It may not exist in a new session. |
 | Check scripts | `tools/verify/` in the project | Not part of the Gradle build. |
 | Dependency jars | `~/.m2/repository` on the Mac, connected read-only | The 41 jars the check needs are listed in `tools/verify/jars.txt`. |
-| Design contracts | `docs/design/` | `database.md`, `models.md`, `pagination.md`, `validation.md`, `sessions.md`, `auth.md`, `rust-ergonomics.md`, `rate-limiting.md`, `views.md`, `http-client.md`, `processes.md`. Code is built from these. |
+| Design contracts | `docs/design/` | `database.md`, `models.md`, `pagination.md`, `validation.md`, `sessions.md`, `auth.md`, `rust-ergonomics.md`, `rate-limiting.md`, `views.md`, `http-client.md`, `processes.md`, `cache.md`, `events.md`. Code is built from these. |
 | What is missing | `docs/parity.md` | Every Laravel area with Done, Partial or Missing. |
 | Memory and thread notes | `docs/performance.md`, `docs/threads-and-memory.md` | Allocation figures, the records due to become value classes. |
 | Reference code | `~/Developer/flowcatalyst-framework`, `flowcatalyst-javalin` | Andrew's repos, read only. The source of the Vert.x and virtual-thread pattern and the library choices. |
@@ -63,6 +63,12 @@ Andrew gave these during the build, and all of them still apply.
 - **Code generation:** ahead-of-time generation only where it is essential for ergonomics or
   performance, and debugging must stay sane. In practice: annotation processors that write plain
   source.
+- **No non-SARGable query helpers:** never add `whereDate`, `whereYear`, `whereMonth`, `whereDay`,
+  `whereTime`, or similar column-wrapping SQL helpers that cause indexes to be skipped. Users
+  should write index-friendly range predicates instead.
+- **Native CLI direction:** Option 1 — build Artisan commands in Java (`larajava-console`) and put
+  a small Go binary (`lj` / `larajava`) + tiny `./artisan` project shim in front of it for zero-prereq
+  JDK 27 provisioning, `new`, `dev`, classpath caching, and short commands (no long Gradle lines).
 - **No nested classes:** no nested, inner, local or anonymous classes; one top-level type per
   file. Lambdas are fine.
 - **Java version:** Java 27 with no preview features, moving to Java 28 in March 2027. Value
@@ -104,19 +110,24 @@ The core, HTTP server, data layer (with per-connection prepared-statement cache)
 automatic `Encrypted<T>` model columns & key rotation), pure-Java bcrypt hashing (on
 `Threads.compute`, with `PasswordHash` model columns), cookies, sessions (memory, file, cookie,
 database), CSRF protection, signed URLs, authentication, authorization policies, password resets,
-email verification, compile-time typed model columns & predicates, token-bucket rate limiting
-(memory, discard, database stores + `Throttle` middleware), server-rendered HTML `<head>` metadata,
-JTE 3.2.5 views (`larajava-views`), outbound JDK 27 HTTP client (virtual threads, retries, SSE,
-`HttpFake`), external process runner (timeouts, idle timeouts, virtual-thread pumping, `ProcessFake`),
-and the example app are built: **647 tests pass** on Java 27 (`temurin-27.0.1.1+4`, Gradle 9.2.0)
-against SQLite with 0 skipped and 0 compiler warnings.
-Cache, queues, events, scheduler, mail, file storage and Inertia are next.
+email verification, compile-time typed model columns & predicates, token-bucket rate limiting &
+concurrency limiting (memory, discard, database, Redis stores + `Throttle` & `ConcurrencyLimit`
+middleware), server-rendered HTML `<head>` metadata, JTE 3.2.5 views (`larajava-views`), outbound
+JDK 27 HTTP client (virtual threads, retries, SSE, `HttpFake`), external process runner (timeouts,
+idle timeouts, virtual-thread pumping, `ProcessFake`), cache + atomic locks + distributed
+semaphores (memory, discard, failover, database, and virtual-thread RESP2 `larajava-redis`),
+events & listeners (concrete/interface/wildcard, `AfterCommit` transaction bridge, `EventFake`),
+and the example app are built: **659 tests pass** on Java 27 (`temurin-27.0.1.1+4`, Gradle 9.2.0)
+against real SQLite and real ephemeral Redis with 0 skipped and 0 compiler warnings.
+Queues & jobs, scheduler, mail, file storage, console/CLI (`lj`), and Inertia are next.
 
 | Module | What it holds |
 |---|---|
-| `larajava-core` | Config and `.env`, routing (with `withoutMiddleware`), middleware (with `webDefaults()`, `replace`), requests/responses/cookies, encryption (`Encrypter`, `Crypt`, `Encrypted<T>`), `EncryptCookies`, sessions (`Session`, `SessionManager`, `StartSession`, memory/file/cookie stores), CSRF (`PreventRequestForgery`), `Lottery`, services, tasks, threads, error rendering (`abortIf`/`abortUnless`), validation and typed inputs |
+| `larajava-core` | Config and `.env`, routing (with `withoutMiddleware`), middleware (with `webDefaults()`, `replace`), requests/responses/cookies, encryption (`Encrypter`, `Crypt`, `Encrypted<T>`), `EncryptCookies`, sessions (`Session`, `SessionManager`, `StartSession`, memory/file/cookie stores), CSRF (`PreventRequestForgery`), auth/policies/passwords/verification, rate limiting (`Throttle`) & concurrency limiting (`ConcurrencyLimit`), cache/locks/semaphores, events (`Events`, `EventFake`, `AfterCommit`), head metadata & view abstractions, outbound JDK 27 `Http` client & `HttpFake`, `Processes` runner & `ProcessFake`, `Lottery`, services, threads, error rendering (`abortIf`/`abortUnless`), validation and typed inputs |
 | `larajava-http-vertx` | The HTTP server: one Vert.x event loop, one virtual thread per request |
-| `larajava-database` | Connections on HikariCP with virtual threads + per-connection prepared-statement cache (`StatementCache`, `DB_STATEMENT_CACHE_SIZE`), raw queries, transactions, query builder, schema builder, migrations, models and relationships, pagination, database validation rules, database session store (`DatabaseSessionStore`, `SessionSchema`, `DatabaseSessions`) |
+| `larajava-database` | Connections on HikariCP with virtual threads + per-connection prepared-statement cache (`StatementCache`, `DB_STATEMENT_CACHE_SIZE`), raw queries, transactions (`AfterCommit.HOOK`), query builder, schema builder, migrations, models and relationships, pagination, database validation rules, database session/rate-limit/cache/lock/semaphore stores |
+| `larajava-redis` | Virtual-thread-native pooled RESP2 Redis/Valkey client (zero third-party deps, zero platform threads), `RedisCacheStore` (cache, atomic locks, Lua ZSET semaphores), `RedisRateLimitStore` |
+| `larajava-views` | JTE 3.2.5 compiled HTML templates with namespaces, overrides, fragments, and `JteHelpers` |
 | `larajava-processor` | The annotation processor for models and inputs |
 | `larajava-console` | `serve`, `route:list`, `about`, `key:generate`, and the app's own commands |
 | `larajava-testing` | `TestClient` (cookie jar, `newBrowser()`, `withCookie`, `withSession`, `from`, `postForm`, `getJson`, `postJson`, …), response/cookie/session assertions, `MutableClock` |
@@ -124,8 +135,8 @@ Cache, queues, events, scheduler, mail, file storage and Inertia are next.
 
 What has been checked:
 
-- **Real Gradle build on Java 27 (`mise exec -- ./gradlew clean build`):** 647 tests successful,
-  0 failed, 0 skipped, no compiler warnings.
+- **Real Gradle build on Java 27 (`mise exec -- ./gradlew clean build`):** 659 tests successful,
+  0 failed, 0 skipped, no compiler warnings (including real ephemeral `redis-server` tests).
 - **Allocation per request (Java 27):** 177 B for a literal route, 457 B with two parameters,
   808 B for a JSON response. `AllocationBudgetTest` guards these.
 - **Allocation per query (Java 27 + prepared-statement cache):** 930 B for `DB.selectOne`,
@@ -224,9 +235,9 @@ and it has not been run.
 
 ## Next steps
 
-1. **Cache (memory, database, discard, atomic locks & tags) & Events/Listeners (typed event bus + faking).**
-2. **Queues & Jobs (sync, database, retry/backoff, `TooManyAttemptsException` release, faking) & Scheduler.**
-3. **Mail, Notifications & File Storage (`filesystem`).**
+1. **Queues & Jobs (sync, database, Redis, retry/backoff, `TooManyAttemptsException` release, `AfterCommit`, `QueueFake`) & Task Scheduler (cron expressions, overlap prevention via `CacheLock`, `schedule:run`).**
+2. **Mail, Notifications & File Storage (`filesystem` local/memory/S3 + fakes).**
+3. **Artisan Console & Go CLI (`lj` / `./artisan` shim with auto-JDK 27 fetch, classpath caching, `new`, `dev`, `make:*`).**
 4. **A second database backend** on the Vert.x SQL client behind the `SqlExecutor` seam, with a
    benchmark against JDBC (needs a PostgreSQL server).
 5. **An end-to-end comparison** with Laravel Go, Rust and PHP.
