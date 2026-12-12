@@ -2,6 +2,8 @@ package io.belac.larajava.foundation;
 
 import io.belac.larajava.concurrent.Threads;
 import io.belac.larajava.config.Config;
+import io.belac.larajava.httpclient.HttpClientService;
+import io.belac.larajava.process.ProcessService;
 import io.belac.larajava.rate.RateLimiter;
 import io.belac.larajava.routing.MiddlewareRegistry;
 import io.belac.larajava.routing.RouteTable;
@@ -84,16 +86,31 @@ public final class ApplicationBuilder {
     }
     try {
       BootContext context = new BootContext(config, clock, pools);
-      List<ServiceBinding<?>> bindings = new ArrayList<>(services.size() + 1);
+      List<ServiceBinding<?>> bindings = new ArrayList<>(services.size() + 3);
       boolean hasRateLimiter = false;
+      boolean hasHttpClient = false;
+      boolean hasProcess = false;
       for (ServiceRegistration<?> s : services) {
         if (s.key() == RateLimiter.KEY) {
           hasRateLimiter = true;
+        } else if (s.key() == HttpClientService.KEY) {
+          hasHttpClient = true;
+        } else if (s.key() == ProcessService.KEY) {
+          hasProcess = true;
         }
         bindings.add(s.build(context));
       }
       if (!hasRateLimiter) {
         bindings.add(new ServiceRegistration<>(RateLimiter.KEY, RateLimiter::boot).build(context));
+      }
+      if (!hasHttpClient) {
+        bindings.add(
+            new ServiceRegistration<>(HttpClientService.KEY, HttpClientService::boot)
+                .build(context));
+      }
+      if (!hasProcess) {
+        bindings.add(
+            new ServiceRegistration<>(ProcessService.KEY, ProcessService::boot).build(context));
       }
       ErrorBoundary boundary = new ErrorBoundary(exceptions, config.debug());
       RouteTable table = router.compile(middleware, boundary);

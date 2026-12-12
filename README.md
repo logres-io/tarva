@@ -208,6 +208,11 @@ t.api.postJson("/api/posts", Map.of("title", "Taken", "body", "b", "user_id", 1)
   `ViewHelpers` (`csrfField`, `methodField`, `old`, `error`/`errors`, `route`, `head`, `auth`,
   `session`, `shared`), and `larajava-views` powered by JTE 3.2.5 with contextual auto-escaping,
   namespaces and `vendor/` overrides.
+- **HTTP client & processes:** Outbound `Http` client on JDK 27's `HttpClient` + virtual threads
+  (`baseUrl`, `{name}` URL params, JSON/form/multipart attachments, `Retry-After`-aware retries,
+  hooks, streaming + SSE `SseReader`, `redactUrl`, and per-app `HttpFake`); external `Processes`
+  runner (`run`, `shell`, `start`, `waitUntil`, `stop`, total & idle timeouts, virtual-thread
+  stdout/stderr pumping, process-tree cleanup, and per-app `ProcessFake`).
 - **HTTP:** Vert.x 5 with body limits, graceful shutdown and 503 while draining.
 - **Database:** `DB.select/exec/transaction`, savepoints, retry on deadlock, `afterCommit`,
   per-connection prepared-statement cache on SQLite (and driver cache settings for

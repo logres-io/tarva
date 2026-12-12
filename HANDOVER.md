@@ -3,7 +3,7 @@
 As of 12 December 2026. Written by Claude for Andrew, and for any new Claude session that picks
 this up. The same text is a Claude Doc: <https://claude.ai/artifact/RpqqNfZmUdP5srVmNdXYZK>.
 
-Larajava is a faithful port of Laravel to Java 27, at **641 passing tests** (0 failed, 0 skipped)
+Larajava is a faithful port of Laravel to Java 27, at **647 passing tests** (0 failed, 0 skipped)
 on Java 27 (`temurin-27.0.1.1+4`, Gradle 9.2.0), and everything needed to carry on is in
 `~/Developer/larajava` on Andrew's Mac.
 
@@ -32,7 +32,7 @@ folder is the only copy that is sure to survive.
 | Working copy | `/home/claude/larajava` in Claude's cloud workspace | Where the code is edited and tested. It may not exist in a new session. |
 | Check scripts | `tools/verify/` in the project | Not part of the Gradle build. |
 | Dependency jars | `~/.m2/repository` on the Mac, connected read-only | The 41 jars the check needs are listed in `tools/verify/jars.txt`. |
-| Design contracts | `docs/design/` | `database.md`, `models.md`, `pagination.md`, `validation.md`, `sessions.md`, `auth.md`, `rust-ergonomics.md`, `rate-limiting.md`, `views.md`. Code is built from these. |
+| Design contracts | `docs/design/` | `database.md`, `models.md`, `pagination.md`, `validation.md`, `sessions.md`, `auth.md`, `rust-ergonomics.md`, `rate-limiting.md`, `views.md`, `http-client.md`, `processes.md`. Code is built from these. |
 | What is missing | `docs/parity.md` | Every Laravel area with Done, Partial or Missing. |
 | Memory and thread notes | `docs/performance.md`, `docs/threads-and-memory.md` | Allocation figures, the records due to become value classes. |
 | Reference code | `~/Developer/flowcatalyst-framework`, `flowcatalyst-javalin` | Andrew's repos, read only. The source of the Vert.x and virtual-thread pattern and the library choices. |
@@ -106,9 +106,11 @@ automatic `Encrypted<T>` model columns & key rotation), pure-Java bcrypt hashing
 database), CSRF protection, signed URLs, authentication, authorization policies, password resets,
 email verification, compile-time typed model columns & predicates, token-bucket rate limiting
 (memory, discard, database stores + `Throttle` middleware), server-rendered HTML `<head>` metadata,
-JTE 3.2.5 views (`larajava-views`), and the example app are built: **641 tests pass** on Java 27
-(`temurin-27.0.1.1+4`, Gradle 9.2.0) against SQLite with 0 skipped and 0 compiler warnings.
-HTTP client & process runner, cache, queues, events, scheduler, mail, storage and Inertia are next.
+JTE 3.2.5 views (`larajava-views`), outbound JDK 27 HTTP client (virtual threads, retries, SSE,
+`HttpFake`), external process runner (timeouts, idle timeouts, virtual-thread pumping, `ProcessFake`),
+and the example app are built: **647 tests pass** on Java 27 (`temurin-27.0.1.1+4`, Gradle 9.2.0)
+against SQLite with 0 skipped and 0 compiler warnings.
+Cache, queues, events, scheduler, mail, file storage and Inertia are next.
 
 | Module | What it holds |
 |---|---|
@@ -122,7 +124,7 @@ HTTP client & process runner, cache, queues, events, scheduler, mail, storage an
 
 What has been checked:
 
-- **Real Gradle build on Java 27 (`mise exec -- ./gradlew clean build`):** 641 tests successful,
+- **Real Gradle build on Java 27 (`mise exec -- ./gradlew clean build`):** 647 tests successful,
   0 failed, 0 skipped, no compiler warnings.
 - **Allocation per request (Java 27):** 177 B for a literal route, 457 B with two parameters,
   808 B for a JSON response. `AllocationBudgetTest` guards these.
@@ -222,11 +224,12 @@ and it has not been run.
 
 ## Next steps
 
-1. **HTTP client (JDK 27 HTTP/3 + virtual threads, retries, pool, faking) & Process runner (with faking).**
-2. **Cache (memory, database, Redis), Queues & Jobs, Events, Scheduler, Mail & File Storage.**
-3. **A second database backend** on the Vert.x SQL client behind the `SqlExecutor` seam, with a
+1. **Cache (memory, database, discard, atomic locks & tags) & Events/Listeners (typed event bus + faking).**
+2. **Queues & Jobs (sync, database, retry/backoff, `TooManyAttemptsException` release, faking) & Scheduler.**
+3. **Mail, Notifications & File Storage (`filesystem`).**
+4. **A second database backend** on the Vert.x SQL client behind the `SqlExecutor` seam, with a
    benchmark against JDBC (needs a PostgreSQL server).
-4. **An end-to-end comparison** with Laravel Go, Rust and PHP.
+5. **An end-to-end comparison** with Laravel Go, Rust and PHP.
 
 ## Waiting on Andrew
 
