@@ -5,12 +5,17 @@ import io.belac.larajava.concurrent.Threads;
 import io.belac.larajava.config.Config;
 import io.belac.larajava.event.EventDispatcher;
 import io.belac.larajava.httpclient.HttpClientService;
+import io.belac.larajava.mail.MailManager;
+import io.belac.larajava.notification.NotificationManager;
 import io.belac.larajava.process.ProcessService;
+import io.belac.larajava.queue.QueueManager;
 import io.belac.larajava.rate.RateLimiter;
 import io.belac.larajava.routing.MiddlewareRegistry;
 import io.belac.larajava.routing.RouteTable;
 import io.belac.larajava.routing.Router;
+import io.belac.larajava.schedule.Schedule;
 import io.belac.larajava.server.HttpServerFactory;
+import io.belac.larajava.storage.StorageManager;
 import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.List;
@@ -88,12 +93,17 @@ public final class ApplicationBuilder {
     }
     try {
       BootContext context = new BootContext(config, clock, pools);
-      List<ServiceBinding<?>> bindings = new ArrayList<>(services.size() + 5);
+      List<ServiceBinding<?>> bindings = new ArrayList<>(services.size() + 10);
       boolean hasRateLimiter = false;
       boolean hasHttpClient = false;
       boolean hasProcess = false;
       boolean hasCache = false;
       boolean hasEvents = false;
+      boolean hasQueue = false;
+      boolean hasSchedule = false;
+      boolean hasMail = false;
+      boolean hasNotifications = false;
+      boolean hasStorage = false;
       for (ServiceRegistration<?> s : services) {
         if (s.key() == RateLimiter.KEY) {
           hasRateLimiter = true;
@@ -105,6 +115,16 @@ public final class ApplicationBuilder {
           hasCache = true;
         } else if (s.key() == EventDispatcher.KEY) {
           hasEvents = true;
+        } else if (s.key() == QueueManager.KEY) {
+          hasQueue = true;
+        } else if (s.key() == Schedule.KEY) {
+          hasSchedule = true;
+        } else if (s.key() == MailManager.KEY) {
+          hasMail = true;
+        } else if (s.key() == NotificationManager.KEY) {
+          hasNotifications = true;
+        } else if (s.key() == StorageManager.KEY) {
+          hasStorage = true;
         }
         bindings.add(s.build(context));
       }
@@ -127,6 +147,27 @@ public final class ApplicationBuilder {
       if (!hasEvents) {
         bindings.add(
             new ServiceRegistration<>(EventDispatcher.KEY, EventDispatcher::boot).build(context));
+      }
+      if (!hasQueue) {
+        bindings.add(
+            new ServiceRegistration<>(QueueManager.KEY, QueueManager::boot).build(context));
+      }
+      if (!hasSchedule) {
+        bindings.add(
+            new ServiceRegistration<>(Schedule.KEY, Schedule::boot).build(context));
+      }
+      if (!hasMail) {
+        bindings.add(
+            new ServiceRegistration<>(MailManager.KEY, MailManager::boot).build(context));
+      }
+      if (!hasNotifications) {
+        bindings.add(
+            new ServiceRegistration<>(NotificationManager.KEY, NotificationManager::boot)
+                .build(context));
+      }
+      if (!hasStorage) {
+        bindings.add(
+            new ServiceRegistration<>(StorageManager.KEY, StorageManager::boot).build(context));
       }
       ErrorBoundary boundary = new ErrorBoundary(exceptions, config.debug());
       RouteTable table = router.compile(middleware, boundary);
