@@ -104,6 +104,13 @@ public record Head(
     return HeadRenderer.render(current(), titleOverride);
   }
 
+  /// The current request's `<head>` tags one by one, each marked with a `data-inertia` key so
+  /// Inertia's client can replace it on the next visit. Sent to Inertia pages as their `head`
+  /// prop.
+  public static List<String> tags() {
+    return HeadRenderer.tags(current(), null).keyed();
+  }
+
   private static <E> List<E> concat(List<E> a, List<E> b) {
     List<E> out = new ArrayList<>(a.size() + b.size());
     out.addAll(a);

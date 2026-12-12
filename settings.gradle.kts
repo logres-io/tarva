@@ -11,4 +11,5 @@ include(
     "larajava-views",
     "larajava-redis",
     "examples:hello",
+    "bench:apps:larajava",
 )

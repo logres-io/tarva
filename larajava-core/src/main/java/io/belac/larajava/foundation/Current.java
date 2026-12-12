@@ -13,6 +13,7 @@ public final class Current {
 
   static final ScopedValue<Application> APP = ScopedValue.newInstance();
   static final ScopedValue<RequestScope> REQUEST = ScopedValue.newInstance();
+  static final String FAILURE_ATTR = "larajava.failure";
 
   private Current() {}
 
@@ -66,6 +67,12 @@ public final class Current {
     if (REQUEST.isBound()) {
       REQUEST.get().routed(updated);
     }
+  }
+
+  /// The exception that the request's error response was rendered from, or null when no layer
+  /// has failed. Middleware reads it to tell an error response from one a handler returned.
+  public static @Nullable Throwable failure() {
+    return attribute(FAILURE_ATTR) instanceof Throwable error ? error : null;
   }
 
   /// Reads a request-scoped attribute (such as head metadata or shared view data), or null.

@@ -16,6 +16,7 @@ import io.belac.larajava.routing.Router;
 import io.belac.larajava.schedule.Schedule;
 import io.belac.larajava.server.HttpServerFactory;
 import io.belac.larajava.storage.StorageManager;
+import io.belac.larajava.vite.Vite;
 import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.List;
@@ -104,6 +105,7 @@ public final class ApplicationBuilder {
       boolean hasMail = false;
       boolean hasNotifications = false;
       boolean hasStorage = false;
+      boolean hasVite = false;
       for (ServiceRegistration<?> s : services) {
         if (s.key() == RateLimiter.KEY) {
           hasRateLimiter = true;
@@ -125,6 +127,8 @@ public final class ApplicationBuilder {
           hasNotifications = true;
         } else if (s.key() == StorageManager.KEY) {
           hasStorage = true;
+        } else if (s.key() == Vite.KEY) {
+          hasVite = true;
         }
         bindings.add(s.build(context));
       }
@@ -168,6 +172,9 @@ public final class ApplicationBuilder {
       if (!hasStorage) {
         bindings.add(
             new ServiceRegistration<>(StorageManager.KEY, StorageManager::boot).build(context));
+      }
+      if (!hasVite) {
+        bindings.add(new ServiceRegistration<>(Vite.KEY, Vite::boot).build(context));
       }
       ErrorBoundary boundary = new ErrorBoundary(exceptions, config.debug());
       RouteTable table = router.compile(middleware, boundary);

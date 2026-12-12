@@ -58,3 +58,32 @@ func TestWatchSnapshotAndDiffDetectsChangesAndIgnoresBuildDir(t *testing.T) {
 		t.Fatalf("expected diff [%s], got %v", javaFile, diff)
 	}
 }
+
+func TestHasScriptReadsPackageJSON(t *testing.T) {
+	dir := t.TempDir()
+	if HasScript(dir, "dev") {
+		t.Fatal("a directory without package.json has no scripts")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"scripts": {"dev": "vp dev"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !HasScript(dir, "dev") || HasScript(dir, "build") {
+		t.Fatal("expected the dev script and no build script")
+	}
+	if HasNodeModules(dir) {
+		t.Fatal("node_modules is not there yet")
+	}
+	if err := os.Mkdir(filepath.Join(dir, "node_modules"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !HasNodeModules(dir) {
+		t.Fatal("node_modules should be found")
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{not json`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if HasScript(dir, "dev") {
+		t.Fatal("a broken package.json has no scripts")
+	}
+}

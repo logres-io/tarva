@@ -80,6 +80,26 @@ public final class JteHelpers {
     return delegate.url(path);
   }
 
+  /// The tags that load Vite entry points: `${lv.vite("resources/js/app.tsx")}`.
+  public Content vite(String... entries) {
+    return JteHtmlContent.of(delegate.vite(entries));
+  }
+
+  /// The React Fast Refresh script while Vite's development server runs.
+  public Content viteReactRefresh() {
+    return JteHtmlContent.of(delegate.viteReactRefresh());
+  }
+
+  /// The URL of an asset Vite processed.
+  public String viteAsset(String path) {
+    return delegate.viteAsset(path);
+  }
+
+  /// The request's Content Security Policy nonce, or an empty string.
+  public String cspNonce() {
+    return delegate.cspNonce();
+  }
+
   public boolean auth() {
     return delegate.auth();
   }

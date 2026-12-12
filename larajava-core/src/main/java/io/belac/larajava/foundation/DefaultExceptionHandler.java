@@ -113,7 +113,8 @@ public final class DefaultExceptionHandler implements ExceptionHandler {
     return out;
   }
 
-  static String reason(int status) {
+  /// The reason phrase of a status, as error pages show it: `Not Found` for 404.
+  public static String reason(int status) {
     return switch (status) {
       case 400 -> "Bad Request";
       case 401 -> "Unauthorized";

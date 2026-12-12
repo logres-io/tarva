@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -104,7 +105,8 @@ func cmdNew(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "  Files:   %d\n", len(res.Files))
 	fmt.Fprintf(stdout, "\nNext steps:\n")
 	fmt.Fprintf(stdout, "  cd %s\n", positional[0])
-	fmt.Fprintf(stdout, "  lj dev          # or ./artisan serve\n")
+	fmt.Fprintf(stdout, "  npm install     # the React frontend's packages\n")
+	fmt.Fprintf(stdout, "  lj dev          # the server and Vite, restarting on changes\n")
 	fmt.Fprintf(stdout, "  lj test         # run JUnit 6 test suite\n")
 	return 0
 }
@@ -180,6 +182,20 @@ func cmdBuild(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 	if err != nil {
 		fmt.Fprintf(stderr, "Error: %v\n", err)
 		return 1
+	}
+	// The frontend first, so the build that is packaged and tested has its assets.
+	if dev.HasScript(proj.Dir, "build") {
+		if !dev.HasNodeModules(proj.Dir) {
+			fmt.Fprintln(stderr, "Error: package.json has a build script but node_modules is missing: run `npm install` first")
+			return 1
+		}
+		npm := exec.CommandContext(ctx, "npm", "run", "build")
+		npm.Dir = proj.Dir
+		npm.Stdin, npm.Stdout, npm.Stderr = stdin, stdout, stderr
+		if err := npm.Run(); err != nil {
+			fmt.Fprintf(stderr, "Error: npm run build failed: %v\n", err)
+			return 1
+		}
 	}
 	gradleArgs := append([]string{proj.Task("build"), "--console=plain"}, args...)
 	code, err := runner.RunGradle(ctx, proj, j, gradleArgs, stdin, stdout, stderr)

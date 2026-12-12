@@ -4,8 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.belac.larajava.config.Env;
+import io.belac.larajava.http.Headers;
+import io.belac.larajava.http.HeadersBuilder;
 import io.belac.larajava.http.HttpException;
 import io.belac.larajava.http.Method;
+import io.belac.larajava.http.Request;
 import io.belac.larajava.http.Response;
 import io.belac.larajava.testing.MutableClock;
 import io.belac.larajava.testing.TestClient;
@@ -125,6 +128,33 @@ class ApplicationTest {
 
     var head = http.head("/doc").assertOk().assertHeader("Content-Length", "5");
     assertThat(head.text()).isEmpty();
+  }
+
+  @Test
+  void anXhrRequestWantsJsonOnlyWhenItAcceptsAnything() {
+    Request plain = Request.of(Method.GET, "/posts");
+    assertThat(plain.wantsJson()).isFalse();
+    assertThat(Request.of(Method.GET, "/api/posts").wantsJson()).isTrue();
+    assertThat(withHeaders("Accept", "application/json").wantsJson()).isTrue();
+    assertThat(withHeaders("Accept", "application/problem+json").wantsJson()).isTrue();
+    // jQuery and axios send Accept: */* with X-Requested-With; they get JSON, as in Laravel.
+    assertThat(withHeaders("X-Requested-With", "XMLHttpRequest").wantsJson()).isTrue();
+    assertThat(withHeaders("X-Requested-With", "XMLHttpRequest", "Accept", "text/plain, */*").wantsJson())
+        .isTrue();
+    // Inertia's client asks for HTML over XHR, so its validation errors redirect back.
+    assertThat(withHeaders(
+            "X-Requested-With", "XMLHttpRequest",
+            "X-Inertia", "true",
+            "Accept", "text/html, application/xhtml+xml")
+        .wantsJson()).isFalse();
+  }
+
+  private static Request withHeaders(String... pairs) {
+    HeadersBuilder headers = Headers.builder(pairs.length / 2);
+    for (int i = 0; i < pairs.length; i += 2) {
+      headers.add(pairs[i], pairs[i + 1]);
+    }
+    return Request.of(Method.GET, "/posts", headers.build(), new byte[0], "127.0.0.1");
   }
 
   @Test

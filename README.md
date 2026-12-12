@@ -12,8 +12,14 @@ request and per query; see [docs/performance.md](docs/performance.md) and
 [docs/parity.md](docs/parity.md) lists what matches Laravel and what is still missing.
 [docs/design](docs/design) holds the contract each part was built from.
 
-**Status:** built and tested on Java 27 (`temurin-27.0.1.1+4`, Gradle 9.2.0) against SQLite.
-PostgreSQL, MySQL and MariaDB SQL is generated and asserted as text only.
+**Status:** built and tested on Java 27 (`temurin-27.0.1.1+4`, Gradle 9.2.0) against SQLite and
+live PostgreSQL 18. MySQL and MariaDB SQL is generated and asserted as text only.
+
+**Against the other Laravels:** on the same posts API and the same PostgreSQL, Larajava's
+throughput is level with Laravel Rust, ahead of Laravel Go and several times Laravel PHP on
+Octane; it uses three to five times the memory of Go and Rust. The
+numbers and their limits are in [docs/performance.md](docs/performance.md); the benchmark
+itself is in [bench](bench).
 
 ## Requirements
 
@@ -34,18 +40,33 @@ setting `org.gradle.java.home` in `~/.gradle/gradle.properties`; JDK 27 stays th
 feature there, so the shipped jars keep plain records until the feature is final; the records
 meant to become value classes are listed in [docs/threads-and-memory.md](docs/threads-and-memory.md).
 
+## A new app
+
+```sh
+cd cli && go build -o lj ./cmd/lj       # the CLI
+lj new shop --larajava-dir ~/Developer/larajava
+cd shop
+npm install                             # React, Inertia, Tailwind, Vite
+lj dev                                  # the server and Vite, restarting on changes
+lj test
+```
+
+The app is laid out like a Laravel Go one, with an Inertia + React + TypeScript + Tailwind
+frontend: `resources/js/pages/Welcome.tsx` is rendered by `handlers/Home.java` through
+`Inertia.render("Welcome", ...)`.
+
 ## Modules
 
 | Module | What it holds |
 |---|---|
-| `larajava-core` | Config and `.env`, routing, middleware, requests and responses, services, tasks, threads, error rendering, validation and typed inputs |
+| `larajava-core` | Config and `.env`, routing, middleware, requests and responses, services, tasks, threads, error rendering, validation and typed inputs, Inertia, Vite, public files |
 | `larajava-http-vertx` | The HTTP server: one Vert.x event loop, one virtual thread per request |
 | `larajava-database` | Connections on HikariCP with virtual threads, raw queries, transactions, the query builder, the schema builder, migrations, models and relationships, pagination, database validation rules, database session/rate-limit/cache/lock/semaphore stores |
 | `larajava-redis` | Virtual-thread-native RESP2 Redis/Valkey client (zero third-party deps, zero platform threads), `RedisCacheStore` (cache, atomic locks, Lua ZSET semaphores), `RedisRateLimitStore` |
 | `larajava-processor` | The annotation processor: writes model metadata and input binders as plain source during `javac` |
 | `larajava-views` | JTE 3.2.5 compiled, contextually auto-escaped HTML templates with package namespaces, fragments, and `JteHelpers` |
 | `larajava-console` | `serve`, `route:list`, `about`, `key:generate`, and the app's own commands, on picocli |
-| `larajava-testing` | `TestClient` (`getJson`, `postJson`, …), response assertions, `MutableClock` |
+| `larajava-testing` | `TestClient` (`getJson`, `postJson`, `asInertia`, …), response and Inertia page assertions, `MutableClock` |
 | `examples/hello` | A posts API laid out like a Laravel Go app: `bootstrap`, `models`, `database/migrations`, `http/requests`, `handlers`, `routes` |
 
 ## A tour
@@ -222,6 +243,15 @@ t.api.postJson("/api/posts", Map.of("title", "Taken", "body", "b", "user_id", 1)
   `ViewHelpers` (`csrfField`, `methodField`, `old`, `error`/`errors`, `route`, `head`, `auth`,
   `session`, `shared`), and `larajava-views` powered by JTE 3.2.5 with contextual auto-escaping,
   namespaces and `vendor/` overrides.
+- **Inertia & Vite:** Inertia v3 on the server (`Inertia.render("Posts/Show", "post", post)`,
+  `InertiaMiddleware`, `router.inertia(...)`): partial reloads, `lazy`/`always`/`optional`/`defer`
+  props, merge and once props, shared props and errors, flash data, asset versioning, error pages
+  as components, the server's `<head>` sent to the page, and SSR with fallback to the browser.
+  `Vite` reads the build manifest or the dev server's hot file (`${lv.vite(...)}` in JTE); files in
+  `public/` are served with `ETag`s and immutable caching for built assets; `router.fallback(...)`
+  catches unmatched pages. Tests read the page (`assertInertia("Welcome").assertProp(...)`,
+  `reloadOnly`, `loadDeferredProps`). `lj new` makes a React + TypeScript + Tailwind app and
+  `lj dev` runs Vite beside the server. See [docs/design/inertia-and-vite.md](docs/design/inertia-and-vite.md).
 - **HTTP client & processes:** Outbound `Http` client on JDK 27's `HttpClient` + virtual threads
   (`baseUrl`, `{name}` URL params, JSON/form/multipart attachments, `Retry-After`-aware retries,
   hooks, streaming + SSE `SseReader`, `redactUrl`, and per-app `HttpFake`); external `Processes`

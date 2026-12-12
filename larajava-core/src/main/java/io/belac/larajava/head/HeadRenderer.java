@@ -17,8 +17,12 @@ final class HeadRenderer {
   private HeadRenderer() {}
 
   static Html render(Head head, @Nullable String titleOverride) {
+    return tags(head, titleOverride).render();
+  }
+
+  static HeadTags tags(Head head, @Nullable String titleOverride) {
     String appName = Current.hasApp() ? Current.app().name() : "Larajava";
-    StringBuilder sb = new StringBuilder(256);
+    HeadTags tags = new HeadTags();
 
     String pageTitle = titleOverride != null ? titleOverride : head.title();
     String renderedTitle;
@@ -30,66 +34,75 @@ final class HeadRenderer {
     } else {
       renderedTitle = appName;
     }
-    sb.append("<title>").append(Html.escape(renderedTitle)).append("</title>\n");
+    tags.add("title", "title", ">" + Html.escape(renderedTitle) + "</title>");
 
     if (head.description() != null && !head.description().isEmpty()) {
-      metaName(sb, "description", head.description());
+      metaName(tags, "description", head.description());
     }
     if (head.robots() != null && !head.robots().isEmpty()) {
-      metaName(sb, "robots", head.robots());
+      metaName(tags, "robots", head.robots());
     }
     String canonical = resolveCanonical(head);
     if (canonical != null && !canonical.isEmpty()) {
-      sb.append("<link rel=\"canonical\" href=\"").append(Html.escape(canonical)).append("\">\n");
+      tags.add("canonical", "link", " rel=\"canonical\" href=\"" + Html.escape(canonical) + "\">");
     }
 
     String ogTitle = head.ogTitle() != null ? head.ogTitle() : pageTitle;
     String ogDesc = head.ogDescription() != null ? head.ogDescription() : head.description();
     String ogUrl = head.ogUrl() != null ? head.ogUrl() : canonical;
     if (head.ogType() != null) {
-      metaProp(sb, "og:type", head.ogType());
+      metaProp(tags, "og:type", head.ogType());
     }
     if (head.siteName() != null) {
-      metaProp(sb, "og:site_name", head.siteName());
+      metaProp(tags, "og:site_name", head.siteName());
     }
     if (ogTitle != null && !ogTitle.isEmpty() && hasSocial(head)) {
-      metaProp(sb, "og:title", ogTitle);
+      metaProp(tags, "og:title", ogTitle);
     }
     if (ogDesc != null && !ogDesc.isEmpty() && hasSocial(head)) {
-      metaProp(sb, "og:description", ogDesc);
+      metaProp(tags, "og:description", ogDesc);
     }
     if (ogUrl != null && !ogUrl.isEmpty() && hasSocial(head)) {
-      metaProp(sb, "og:url", ogUrl);
+      metaProp(tags, "og:url", ogUrl);
     }
     if (head.ogImage() != null && !head.ogImage().isEmpty()) {
-      metaProp(sb, "og:image", head.ogImage());
+      metaProp(tags, "og:image", head.ogImage());
     }
 
     if (head.twitterCard() != null && !head.twitterCard().isEmpty()) {
-      metaName(sb, "twitter:card", head.twitterCard());
+      metaName(tags, "twitter:card", head.twitterCard());
     }
     if (head.twitterSite() != null && !head.twitterSite().isEmpty()) {
-      metaName(sb, "twitter:site", head.twitterSite());
+      metaName(tags, "twitter:site", head.twitterSite());
     }
 
     for (HeadTag tag : head.extraTags()) {
-      sb.append('<').append(Html.escape(tag.tagName()));
+      StringBuilder rest = new StringBuilder(64);
+      StringBuilder key = new StringBuilder(32).append(tag.tagName());
+      int n = 0;
       for (Map.Entry<String, String> attr : tag.attributes().entrySet()) {
-        sb.append(' ')
+        rest.append(' ')
             .append(Html.escape(attr.getKey()))
             .append("=\"")
             .append(Html.escape(attr.getValue()))
             .append('"');
+        // A meta tag is named by its first attribute, a link by its rel and href.
+        if (n++ == 0 || !"meta".equals(tag.tagName())) {
+          key.append(':').append(attr.getValue());
+        }
       }
-      sb.append(">\n");
+      tags.add(key.toString(), Html.escape(tag.tagName()), rest.append('>').toString());
     }
 
     for (Object ld : head.jsonLd()) {
       String json = Json.string(ld).replace("</", "<\\/");
-      sb.append("<script type=\"application/ld+json\">").append(json).append("</script>\n");
+      tags.add(
+          "schema:" + Integer.toHexString(json.hashCode()),
+          "script",
+          " type=\"application/ld+json\">" + json + "</script>");
     }
 
-    return Html.raw(sb.toString());
+    return tags;
   }
 
   private static boolean hasSocial(Head head) {
@@ -137,19 +150,17 @@ final class HeadRenderer {
     return sb.toString();
   }
 
-  private static void metaName(StringBuilder sb, String name, String content) {
-    sb.append("<meta name=\"")
-        .append(Html.escape(name))
-        .append("\" content=\"")
-        .append(Html.escape(content))
-        .append("\">\n");
+  private static void metaName(HeadTags tags, String name, String content) {
+    tags.add(
+        name,
+        "meta",
+        " name=\"" + Html.escape(name) + "\" content=\"" + Html.escape(content) + "\">");
   }
 
-  private static void metaProp(StringBuilder sb, String prop, String content) {
-    sb.append("<meta property=\"")
-        .append(Html.escape(prop))
-        .append("\" content=\"")
-        .append(Html.escape(content))
-        .append("\">\n");
+  private static void metaProp(HeadTags tags, String prop, String content) {
+    tags.add(
+        prop,
+        "meta",
+        " property=\"" + Html.escape(prop) + "\" content=\"" + Html.escape(content) + "\">");
   }
 }

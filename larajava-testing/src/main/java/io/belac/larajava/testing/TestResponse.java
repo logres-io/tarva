@@ -8,6 +8,11 @@ import io.belac.larajava.http.Response;
 import io.belac.larajava.http.ViewBody;
 import io.belac.larajava.json.Json;
 import io.belac.larajava.session.SessionManager;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
@@ -20,17 +25,21 @@ public final class TestResponse {
   private final @Nullable Encrypter encrypter;
   private final @Nullable SessionManager sessions;
   private final @Nullable TestCookieJar jar;
+  private final @Nullable TestClient client;
   private @Nullable JsonNode json;
+  private @Nullable JsonNode inertiaPage;
 
   TestResponse(
       Response response,
       @Nullable Encrypter encrypter,
       @Nullable SessionManager sessions,
-      @Nullable TestCookieJar jar) {
+      @Nullable TestCookieJar jar,
+      @Nullable TestClient client) {
     this.response = response;
     this.encrypter = encrypter;
     this.sessions = sessions;
     this.jar = jar;
+    this.client = client;
   }
 
   public Response response() {
@@ -491,6 +500,220 @@ public final class TestResponse {
       fail("at view data '" + path + "': expected " + want + " but got " + node);
     }
     return this;
+  }
+
+  // ---- Inertia ---------------------------------------------------------------------------
+
+  /// The Inertia page object this response carries: the JSON of a visit by Inertia's client,
+  /// or the page a full visit's root view holds in its `data-page` script.
+  public JsonNode inertiaPage() {
+    JsonNode page = inertiaPage;
+    if (page == null) {
+      page = readInertiaPage();
+      inertiaPage = page;
+    }
+    return page;
+  }
+
+  private JsonNode readInertiaPage() {
+    if (response.header("X-Inertia") != null) {
+      return json();
+    }
+    String body = text();
+    int script = body.indexOf("<script data-page=");
+    int start = script < 0 ? -1 : body.indexOf('>', script);
+    int end = start < 0 ? -1 : body.indexOf("</script>", start);
+    if (end < 0) {
+      fail("expected an Inertia page, but the response has neither the X-Inertia header nor a"
+          + " data-page script");
+      throw new AssertionError("unreachable");
+    }
+    return Json.tree(body.substring(start + 1, end).getBytes(StandardCharsets.UTF_8));
+  }
+
+  /// The response is the Inertia page for `component`. When the working directory has a
+  /// `resources/js/pages` directory, the component must also have a file there, so a
+  /// misspelled name fails the test.
+  public TestResponse assertInertia(String component) {
+    String actual = inertiaPage().path("component").asString("");
+    if (!component.equals(actual)) {
+      fail("the Inertia page is \"" + actual + "\", expected \"" + component + "\"");
+    }
+    Path pages = Path.of("resources", "js", "pages");
+    if (Files.isDirectory(pages)) {
+      boolean found = false;
+      for (String extension : List.of(".tsx", ".jsx", ".vue", ".svelte", ".ts", ".js")) {
+        found = found || Files.isRegularFile(pages.resolve(component + extension));
+      }
+      if (!found) {
+        fail("the Inertia page \"" + component + "\" has no file in " + pages + ", such as "
+            + component + ".tsx");
+      }
+    }
+    return this;
+  }
+
+  /// The page's prop at a dotted path (`user.name`, `users.0.name`) equals the expected value,
+  /// compared as the JSON it encodes to. Numbers compare by value.
+  public TestResponse assertProp(String path, @Nullable Object expected) {
+    assertNode("prop", path, walk(inertiaPage().path("props"), path), expected);
+    return this;
+  }
+
+  /// The page has no prop at a dotted path, not even `null`.
+  public TestResponse assertPropMissing(String path) {
+    JsonNode node = walk(inertiaPage().path("props"), path);
+    if (node != null && !node.isMissingNode()) {
+      fail("expected no Inertia prop at '" + path + "' but got " + node);
+    }
+    return this;
+  }
+
+  /// The list (or object) prop at a dotted path has `count` items.
+  public TestResponse assertPropCount(String path, int count) {
+    JsonNode node = walk(inertiaPage().path("props"), path);
+    if (node == null || node.isMissingNode()) {
+      fail("no Inertia prop at '" + path + "'");
+    } else if (node.size() != count) {
+      fail("expected " + count + " items at Inertia prop '" + path + "' but got " + node.size());
+    }
+    return this;
+  }
+
+  /// The page loads each of these props after it renders, in any deferred group.
+  public TestResponse assertDeferred(String... props) {
+    JsonNode deferred = inertiaPage().path("deferredProps");
+    for (String prop : props) {
+      boolean found = false;
+      for (JsonNode group : deferred) {
+        for (JsonNode name : group) {
+          found = found || prop.equals(name.asString(""));
+        }
+      }
+      if (!found) {
+        fail("the Inertia page doesn't defer \"" + prop + "\"; it defers " + deferred);
+      }
+    }
+    return this;
+  }
+
+  /// The page loads each of these props after it renders, in the named deferred group.
+  public TestResponse assertDeferredIn(String group, String... props) {
+    JsonNode deferred = inertiaPage().path("deferredProps");
+    for (String prop : props) {
+      boolean found = false;
+      for (JsonNode name : deferred.path(group)) {
+        found = found || prop.equals(name.asString(""));
+      }
+      if (!found) {
+        fail("the Inertia page doesn't defer \"" + prop + "\" in the group \"" + group
+            + "\"; it defers " + deferred);
+      }
+    }
+    return this;
+  }
+
+  /// The page's flash data at a dotted path equals the expected value.
+  public TestResponse assertFlash(String path, @Nullable Object expected) {
+    assertNode("flash value", path, walk(inertiaPage().path("flash"), path), expected);
+    return this;
+  }
+
+  /// The page's prop at a dotted path, decoded as `type`, for a test's next step.
+  public <T> T prop(String path, Class<T> type) {
+    JsonNode node = walk(inertiaPage().path("props"), path);
+    if (node == null || node.isMissingNode()) {
+      fail("no Inertia prop at '" + path + "'");
+      throw new AssertionError("unreachable");
+    }
+    return Json.mapper().convertValue(node, type);
+  }
+
+  /// Visits the page again as Inertia's client does, with the test client's cookies and user.
+  public TestResponse reload() {
+    return reloadWith(null, List.of());
+  }
+
+  /// A partial reload that asks only for these props, as `router.reload({ only: [...] })`.
+  public TestResponse reloadOnly(String... props) {
+    return reloadWith("X-Inertia-Partial-Data", List.of(props));
+  }
+
+  /// A partial reload that asks for every prop but these.
+  public TestResponse reloadExcept(String... props) {
+    return reloadWith("X-Inertia-Partial-Except", List.of(props));
+  }
+
+  /// Fetches every deferred prop of the page, as the browser does once the page has rendered.
+  public TestResponse loadDeferredProps() {
+    List<String> groups = new ArrayList<>();
+    for (String group : inertiaPage().path("deferredProps").propertyNames()) {
+      groups.add(group);
+    }
+    return loadDeferredGroups(groups.toArray(new String[0]));
+  }
+
+  /// Fetches the deferred props of the named groups.
+  public TestResponse loadDeferredGroups(String... groups) {
+    JsonNode deferred = inertiaPage().path("deferredProps");
+    List<String> props = new ArrayList<>();
+    for (String group : groups) {
+      JsonNode names = deferred.path(group);
+      if (names.isMissingNode()) {
+        fail("the Inertia page defers no group named \"" + group + "\"; it defers " + deferred);
+      }
+      for (JsonNode name : names) {
+        props.add(name.asString(""));
+      }
+    }
+    return reloadWith("X-Inertia-Partial-Data", props);
+  }
+
+  private TestResponse reloadWith(@Nullable String header, List<String> props) {
+    TestClient browser = client;
+    if (browser == null) {
+      fail("this response did not come from a TestClient, so it can't be reloaded");
+      throw new AssertionError("unreachable");
+    }
+    JsonNode page = inertiaPage();
+    TestClient visit = browser.asInertia(page.path("version").asString(""));
+    if (header != null && !props.isEmpty()) {
+      visit = visit
+          .withHeader("X-Inertia-Partial-Component", page.path("component").asString(""))
+          .withHeader(header, String.join(",", props));
+    }
+    return visit.get(page.path("url").asString("/"));
+  }
+
+  private void assertNode(String what, String path, @Nullable JsonNode node, @Nullable Object expected) {
+    if (node == null || node.isMissingNode()) {
+      fail("no Inertia " + what + " at '" + path + "'");
+      return;
+    }
+    if (expected == null) {
+      if (!node.isNull()) {
+        fail("expected null at Inertia " + what + " '" + path + "' but got " + node);
+      }
+      return;
+    }
+    JsonNode want = Json.mapper().valueToTree(expected);
+    boolean same = node.isNumber() && want.isNumber()
+        ? node.decimalValue().compareTo(want.decimalValue()) == 0
+        : node.equals(want);
+    if (!same) {
+      fail("expected " + want + " at Inertia " + what + " '" + path + "' but got " + node);
+    }
+  }
+
+  private static @Nullable JsonNode walk(JsonNode root, String path) {
+    JsonNode node = root;
+    for (String part : path.split("\\.")) {
+      if (node == null) {
+        return null;
+      }
+      node = node.isArray() && isIndex(part) ? node.get(Integer.parseInt(part)) : node.get(part);
+    }
+    return node;
   }
 
   private ViewBody requireViewBody() {

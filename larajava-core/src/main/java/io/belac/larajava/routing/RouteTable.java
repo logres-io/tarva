@@ -26,9 +26,10 @@ public final class RouteTable {
   private final Map<Method, List<CompiledRoute>> dynamic = new EnumMap<>(Method.class);
   private final Map<String, CompiledRoute> named;
   private final List<Route> routes;
+  private final List<FallbackRoute> fallbacks;
   private final UrlGenerator urls;
 
-  private RouteTable(List<CompiledRoute> compiled) {
+  private RouteTable(List<CompiledRoute> compiled, List<FallbackRoute> fallbacks) {
     Map<String, CompiledRoute> byName = new LinkedHashMap<>();
     Set<String> shapes = new HashSet<>();
     List<Route> list = new ArrayList<>(compiled.size());
@@ -52,29 +53,50 @@ public final class RouteTable {
     }
     this.named = Map.copyOf(byName);
     this.routes = List.copyOf(list);
+    this.fallbacks = List.copyOf(fallbacks);
     this.urls = new UrlGenerator(named);
   }
 
   static RouteTable build(
-      List<RouteBuilder> builders, MiddlewareRegistry registry, UnaryOperator<Handler> boundary) {
+      List<RouteBuilder> builders,
+      List<RouteBuilder> fallbackBuilders,
+      MiddlewareRegistry registry,
+      UnaryOperator<Handler> boundary) {
     List<CompiledRoute> compiled = new ArrayList<>(builders.size());
     for (RouteBuilder b : builders) {
       String label = b.methods() + " " + b.uri();
       PathPattern pattern = PathPattern.parse(b.uri(), b.constraints());
-      List<Middleware> chain = registry.resolve(
-          b.middlewareEntries(),
-          b.excludedMiddlewareNames(),
-          b.excludedMiddlewareTypes(),
-          label);
       List<String> described = new ArrayList<>();
       for (MiddlewareEntry e : b.middlewareEntries()) {
         described.add(e.describe());
       }
       List<Method> methods = new ArrayList<>(EnumSet.copyOf(b.methods()));
       Route route = new Route(methods, pattern.source(), b.routeName(), described);
-      compiled.add(new CompiledRoute(route, pattern, compose(chain, b.handler(), boundary)));
+      compiled.add(new CompiledRoute(route, pattern, pipeline(b, label, registry, boundary)));
     }
-    return new RouteTable(compiled);
+    List<FallbackRoute> fallbacks = new ArrayList<>(fallbackBuilders.size());
+    Set<String> prefixes = new HashSet<>();
+    for (RouteBuilder b : fallbackBuilders) {
+      String prefix = PathPattern.normalize(b.uri());
+      if (!prefixes.add(prefix)) {
+        throw new IllegalStateException("the fallback under " + prefix + " is defined twice");
+      }
+      fallbacks.add(
+          new FallbackRoute(prefix, pipeline(b, "fallback " + prefix, registry, boundary)));
+    }
+    // The longest prefix first, so `/v2` answers before `/`.
+    fallbacks.sort((a, b) -> Integer.compare(b.prefix().length(), a.prefix().length()));
+    return new RouteTable(compiled, fallbacks);
+  }
+
+  private static Handler pipeline(
+      RouteBuilder b, String label, MiddlewareRegistry registry, UnaryOperator<Handler> boundary) {
+    List<Middleware> chain = registry.resolve(
+        b.middlewareEntries(),
+        b.excludedMiddlewareNames(),
+        b.excludedMiddlewareTypes(),
+        label);
+    return compose(chain, b.handler(), boundary);
   }
 
   /// Wraps a handler in middleware, first in the list outermost. Built once, not per request.
@@ -139,6 +161,21 @@ public final class RouteTable {
         String[] filled = values;
         return new RouteFound(
             c.route(), c.pipeline(), PathParams.of(c.pattern().paramNameArray(), filled));
+      }
+    }
+    return null;
+  }
+
+  /// The fallback for a path that matched no route, with its middleware, or null.
+  public @Nullable Handler fallback(String path) {
+    if (fallbacks.isEmpty()) {
+      return null;
+    }
+    String normalized = PathPattern.normalize(path);
+    for (int i = 0, n = fallbacks.size(); i < n; i++) {
+      FallbackRoute f = fallbacks.get(i);
+      if (f.covers(normalized)) {
+        return f.pipeline();
       }
     }
     return null;

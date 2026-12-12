@@ -55,6 +55,8 @@ public final class Application implements RequestDispatcher, AutoCloseable {
   private final boolean debug;
   private final boolean logRequests;
   private final Handler pipeline;
+  private final Path publicPath;
+  private final @Nullable PublicFiles publicFiles;
   private final ScopedValue.Carrier carrier;
 
   Application(
@@ -77,6 +79,8 @@ public final class Application implements RequestDispatcher, AutoCloseable {
     this.debug = config.debug();
     this.logRequests = config.bool("log.requests", false);
     this.pipeline = RouteTable.compose(global, this::dispatch, boundary);
+    this.publicPath = publicPath(config);
+    this.publicFiles = PublicFiles.of(publicPath);
     ScopedValue.Carrier c = ScopedValue.where(Current.APP, this);
     for (ServiceBinding<?> s : services) {
       c = s.bind(c);
@@ -139,11 +143,39 @@ public final class Application implements RequestDispatcher, AutoCloseable {
         Current.REQUEST.get().routed(routed);
         yield found.handler().handle(routed);
       }
-      case MethodNotAllowed notAllowed ->
-          throw new HttpException(
-              405, "Method Not Allowed", List.of(new Header("Allow", notAllowed.allowHeader())));
-      case RouteNotFound notFound -> throw HttpException.notFound();
+      case MethodNotAllowed notAllowed -> {
+        // A file is served even where another method has a route, as a web server in front
+        // of the application would.
+        Response file = publicFile(request);
+        if (file != null) {
+          yield file;
+        }
+        throw new HttpException(
+            405, "Method Not Allowed", List.of(new Header("Allow", notAllowed.allowHeader())));
+      }
+      case RouteNotFound notFound -> {
+        Response file = publicFile(request);
+        if (file != null) {
+          yield file;
+        }
+        if (request.method() == Method.GET || request.method() == Method.HEAD) {
+          Handler fallback = routes.fallback(request.path());
+          if (fallback != null) {
+            yield fallback.handle(request);
+          }
+        }
+        throw HttpException.notFound();
+      }
     };
+  }
+
+  /// The public file a `GET` or `HEAD` request names, or null.
+  private @Nullable Response publicFile(Request request) {
+    PublicFiles files = publicFiles;
+    if (files == null || (request.method() != Method.GET && request.method() != Method.HEAD)) {
+      return null;
+    }
+    return files.serve(request);
   }
 
   /// Keeps a client's `X-Request-Id` when it is short and plain, otherwise makes one.
@@ -209,6 +241,17 @@ public final class Application implements RequestDispatcher, AutoCloseable {
 
   public Config config() {
     return config;
+  }
+
+  /// The directory whose files are served as they are, and where Vite puts its build:
+  /// `APP_PUBLIC_DIR`, or `public` under the working directory.
+  public Path publicPath() {
+    return publicPath;
+  }
+
+  /// The public directory a configuration names.
+  public static Path publicPath(Config config) {
+    return Path.of(config.string("app.public-dir", "public"));
   }
 
   public InstantSource clock() {

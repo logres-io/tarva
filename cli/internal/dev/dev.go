@@ -105,7 +105,8 @@ func fingerprint(info fs.FileInfo) int64 {
 }
 
 // Run starts `serve` (and optional queue/schedule workers), watches sources, incrementally
-// recompiles, and restarts processes on changes until ctx is cancelled.
+// recompiles, and restarts processes on changes until ctx is cancelled. When the project has
+// a package.json with a dev script, it also runs Vite's development server.
 func Run(ctx context.Context, proj *project.Project, j *jdk.JDK, opts Options, stdout, stderr io.Writer) error {
 	poll := opts.PollInterval
 	if poll <= 0 {
@@ -132,8 +133,12 @@ func Run(ctx context.Context, proj *project.Project, j *jdk.JDK, opts Options, s
 	}
 
 	var outMu sync.Mutex
+	vite := startVite(ctx, proj.Dir, &outMu, stdout, stderr)
+	defer stopVite(vite, proj.Dir)
+
 	procs := startProcesses(ctx, proj, j, rt, opts, &outMu, stdout, stderr)
-	defer stopProcesses(procs)
+	// The slice is replaced on every restart, so stop whichever processes are current.
+	defer func() { stopProcesses(procs) }()
 
 	ticker := time.NewTicker(poll)
 	defer ticker.Stop()

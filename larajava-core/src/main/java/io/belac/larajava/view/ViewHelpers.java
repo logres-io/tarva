@@ -9,6 +9,8 @@ import io.belac.larajava.json.Json;
 import io.belac.larajava.routing.Urls;
 import io.belac.larajava.session.Session;
 import io.belac.larajava.validation.ValidationErrors;
+import io.belac.larajava.vite.Vite;
+import io.belac.larajava.vite.ViteException;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -17,11 +19,15 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /// Laravel's template helpers bound to the active render (`csrfField`, `methodField`, `old`,
 /// `selected`, `checked`, `error`, `errors`, `route`, `url`, `head`, `auth`, `guest`, `user`,
 /// `can`, `cannot`, `session`, `shared`, `json`).
 public final class ViewHelpers {
+
+  private static final Logger LOG = LoggerFactory.getLogger(ViewHelpers.class);
 
   private static final Set<String> PASSWORD_FIELDS =
       Set.of("password", "password_confirmation", "current_password");
@@ -143,6 +149,51 @@ public final class ViewHelpers {
   /// Renders `<head>` metadata with an explicit page title override.
   public Html head(String title) {
     return Head.render(title);
+  }
+
+  /// The tags that load Vite entry points, such as `resources/js/app.tsx`: from the
+  /// development server while it runs, otherwise from the build. Without a build it renders a
+  /// comment and logs a warning, so pages still render, as in tests.
+  public Html vite(String... entries) {
+    try {
+      return Vite.current().tags(entries);
+    } catch (ViteException e) {
+      if (!e.noBuild()) {
+        throw e;
+      }
+      LOG.atWarn()
+          .setMessage("Vite has no build, so pages load no assets: run npm run build, or npm run dev")
+          .log();
+      return Html.raw("<!-- Vite manifest not found -->");
+    }
+  }
+
+  /// The script that turns on React Fast Refresh while Vite's development server runs. Put it
+  /// before [#vite].
+  public Html viteReactRefresh() {
+    return Vite.current().reactRefresh();
+  }
+
+  /// The URL of an asset Vite processed, such as `resources/images/logo.png`. Without a build
+  /// it is empty, and a warning is logged.
+  public String viteAsset(String path) {
+    try {
+      return Vite.current().asset(path);
+    } catch (ViteException e) {
+      if (!e.noBuild()) {
+        throw e;
+      }
+      LOG.atWarn()
+          .setMessage("Vite has no build, so the asset has no URL: run npm run build, or npm run dev")
+          .addKeyValue("asset", path)
+          .log();
+      return "";
+    }
+  }
+
+  /// The request's Content Security Policy nonce, for inline scripts; empty when none is set.
+  public String cspNonce() {
+    return Vite.cspNonce();
   }
 
   public boolean auth() {

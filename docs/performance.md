@@ -151,8 +151,73 @@ Takeaways:
   SQLite/low-concurrency workloads or switch to `VertxDatabase::boot` in one line for
   high-concurrency PostgreSQL/MySQL services.
 
+## Against Laravel Go, Rust and PHP
+
+The same six-route posts API built on all four frameworks, one PostgreSQL 18 server, one
+harness, one machine (Apple M4 Pro, 14 cores; `wrk -t4 -c64 -d15s`; medians of three rounds;
+no errors in any run). The contract is [design/benchmarks.md](design/benchmarks.md), every
+round is in [bench/results/results.json](../bench/results/results.json), and the full tables
+are in [bench/results/results.md](../bench/results/results.md). Measured 12 December 2026
+against `go.laravel.com` 0.3.0, `laravel-rust` 0.3.0 and Laravel 13.46 on Octane 2.27 with
+Swoole.
+
+| | Larajava (JDBC) | Larajava (Vert.x SQL) | Laravel Go | Laravel Rust | Laravel PHP (Octane) |
+|---|---:|---:|---:|---:|---:|
+| `GET /api/text`, requests/s | 121,558 | 128,848 | 107,719 | 128,926 | 18,336 |
+| CPU cores used for it | 1.5 | 1.6 | 6.0 | 2.8 | — |
+| `GET /api/posts/{post}`, requests/s | 40,152 | **46,299** | 37,823 | 44,991 | 6,451 |
+| p99 | 3.78 ms | 2.09 ms | 6.18 ms | **2.06 ms** | 76.26 ms |
+| `GET /api/posts?page=N`, requests/s | 9,728 | 9,132 | 8,982 | **10,921** | 1,816 |
+| p99 | 19.73 ms | 11.42 ms | 15.66 ms | **8.81 ms** | 95.79 ms |
+| `POST /api/posts/{post}/comments`, requests/s | **5,613** | 4,190 | 4,178 | 5,095 | 2,096 |
+| p99 | **54.33 ms** | 100.26 ms | 102.23 ms | 81.56 ms | 135.10 ms |
+| Memory idle | 77 MB | 99 MB | 18 MB | **14 MB** | 803 MB |
+| Memory, peak under load | 154 MB | 153 MB | 54 MB | **42 MB** | 935 MB |
+| Start-up to first response | 504 ms | 402 ms | **105 ms** | 145 ms | 1,163 ms |
+| Full build from source | 4.8 s | 5.3 s | 10.3 s | 58.1 s | **2.5 s** |
+| Package | 15 MB + runtime | 15 MB + runtime | 49 MB | 48 MB | 29 MB + runtime |
+
+What the numbers say:
+
+- **Throughput: level with Rust, ahead of Go, several times PHP.** On the three database
+  routes Larajava is 11–16% behind Laravel Rust on the paginated read, 3% ahead of it on reading
+  one post (with the Vert.x SQL client) and 10% ahead on the write (with JDBC). It is ahead of
+  Laravel Go on all three with JDBC, and ahead or level with the Vert.x SQL client. Against
+  Laravel PHP on Octane it is five to seven times faster on reads and 2.7 times on the write.
+- **CPU: the least on the plain routes.** On the routes without a database Larajava, Go and Rust all reach
+  this Mac's loopback ceiling of about 125,000 requests per second; Larajava does it on 1.5
+  cores, Rust on 2.8 and Go on 6.0. One event loop and two hand-offs per request (rule 1) is
+  what that buys.
+- **The two SQL backends trade places.** The Vert.x SQL client reads one post 15% faster with
+  half the p99; JDBC writes 34% faster. Section 2's choice-by-measurement holds end to end.
+- **Memory: this is where Larajava loses.** 77 MB idle and 154 MB under load is four to five
+  times Go and Rust idle and three to four times under load, though a tenth to a sixth of PHP
+  under Octane. It is not the heap: in a single short trial, capping it at 64 MB instead of
+  256 MB left the footprint unchanged, and C1-only compilation lowered the peak to about 128 MB
+  at a cost of about 30% throughput on the plain routes. What the non-heap memory is made of
+  has not been broken down yet.
+- **Start-up: 0.4–0.5 s** against 0.1 s for the native binaries.
+- **Package.** The 15 MB is jars only. A `jlink` runtime with just the modules the app needs is
+  another 54 MB (measured; the app boots and serves on it), so a self-contained Larajava
+  deployment is about 69 MB against 49 MB for Go and 48 MB for Rust. PHP's 29 MB likewise
+  leaves out PHP itself.
+
+Read with these in mind:
+
+- The load generator, the apps and the database share one Mac, and PostgreSQL runs in Docker's
+  VM. The figures compare the frameworks with each other here; they are not capacity figures.
+- The routes without a database are capped by the loopback interface, so they rank CPU use,
+  not headroom. With one event loop, Larajava's headroom past that ceiling is unmeasured.
+- For the paginated route Larajava and Laravel PHP issue three statements; Laravel Go and
+  Laravel Rust issue four (they count comments in a separate query).
+- Larajava ran with Serial GC and a 256 MB heap cap. With no JVM flags at all its throughput
+  is within 9% either way, and it uses 117 MB idle and 204 MB under load.
+- PHP ran with Octane's defaults, which on 14 cores means 33 processes; fewer task workers
+  would lower its memory.
+
 ## Still to measure
 
-End-to-end numbers against Laravel Go, Rust and PHP on the same demo app: requests per second,
-resident memory idle and under load, start-up time, build time and package size. These need
-Java 27 and the other three runtimes on one machine.
+- The same benchmark on Linux with the load generator on a second machine, to get past the
+  loopback ceiling and see what one event loop does at higher rates.
+- Where Larajava's non-heap memory goes (`-XX:NativeMemoryTracking=summary`), and what an AOT
+  cache (`-XX:AOTCache`) does to start-up.

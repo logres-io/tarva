@@ -1,0 +1,53 @@
+{
+  "name": "laravel-go",
+  "versions": "go.laravel.com v0.3.0, Go 1.27.4",
+  "port": 8102,
+  "database": "bench_go",
+  "clean": [
+    [
+      "rm",
+      "-f",
+      "app"
+    ]
+  ],
+  "build": [
+    [
+      "go",
+      "build",
+      "-a",
+      "-o",
+      "app",
+      "."
+    ]
+  ],
+  "start": [
+    "./app"
+  ],
+  "env": {
+    "APP_ENV": "production",
+    "APP_DEBUG": "false",
+    "APP_URL": "http://127.0.0.1:8102",
+    "SERVER_HOST": "127.0.0.1",
+    "SERVER_PORT": "8102",
+    "DATABASE_URL": "postgres://postgres@127.0.0.1:55432/bench_go",
+    "DB_MAX_CONNECTIONS": "16",
+    "DB_TIME_PRECISION": "0",
+    "LOG_CHANNEL": "stderr",
+    "LOG_LEVEL": "warning",
+    "SESSION_DRIVER": "memory",
+    "CACHE_STORE": "memory",
+    "QUEUE_CONNECTION": "sync",
+    "BROADCAST_CONNECTION": "discard",
+    "INERTIA_SSR": "false",
+    "OTEL_SDK_DISABLED": "true"
+  },
+  "artifacts": [
+    "app",
+    "public",
+    "storage"
+  ],
+  "random_keys": [
+    "APP_KEY"
+  ],
+  "notes": "Stock `laravel new --go` app. `go build -a` recompiles every package, the standard library included, so the build figure is a full compile. `DB_TIME_PRECISION=0` matches the schema's `timestamp(0)` columns, as the framework's docs ask."
+}

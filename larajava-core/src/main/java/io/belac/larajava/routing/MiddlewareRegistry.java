@@ -50,6 +50,18 @@ public final class MiddlewareRegistry {
     return this;
   }
 
+  /// Adds members to the end of an existing group: `appendToGroup("web", "inertia")`.
+  public MiddlewareRegistry appendToGroup(String name, String... members) {
+    List<String> existing = groups.get(name);
+    if (existing == null) {
+      throw new IllegalArgumentException("middleware group '" + name + "' is not registered");
+    }
+    List<String> all = new ArrayList<>(existing);
+    all.addAll(List.of(members));
+    groups.put(name, List.copyOf(all));
+    return this;
+  }
+
   /// Registers Laravel's default `web` middleware group: `EncryptCookies`, `StartSession` and
   /// `PreventRequestForgery` (aliased as `encrypt_cookies`, `start_session`, and `csrf`).
   public MiddlewareRegistry webDefaults() {

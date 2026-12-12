@@ -3,6 +3,7 @@ package io.belac.larajava.routing;
 import io.belac.larajava.http.Handler;
 import io.belac.larajava.http.Method;
 import io.belac.larajava.http.Middleware;
+import io.belac.larajava.inertia.Inertia;
 import io.belac.larajava.view.Views;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -22,6 +23,7 @@ import java.util.function.UnaryOperator;
 public final class Router {
 
   private final List<RouteBuilder> routes = new ArrayList<>();
+  private final List<RouteBuilder> fallbacks = new ArrayList<>();
   private final Deque<GroupScope> scopes = new ArrayDeque<>();
 
   public Router() {
@@ -61,6 +63,31 @@ public final class Router {
   public RouteBuilder view(String uri, String viewName, Map<String, ?> data) {
     Map<String, ?> copy = Map.copyOf(data);
     return get(uri, request -> Views.of(viewName, copy));
+  }
+
+  /// A page with no handler of its own (Laravel's `Route::inertia('/about', 'About')`).
+  public RouteBuilder inertia(String uri, String component) {
+    return get(uri, request -> Inertia.render(component));
+  }
+
+  /// An Inertia page with fixed props.
+  public RouteBuilder inertia(String uri, String component, Map<String, ?> props) {
+    Map<String, ?> copy = Map.copyOf(props);
+    return get(uri, request -> Inertia.render(component, copy));
+  }
+
+  /// Handles the `GET` and `HEAD` requests that match no route, under the current group's
+  /// prefix, with the group's middleware; the longest prefix wins. Without one such a request
+  /// gets a plain `404`.
+  ///
+  /// A file in the public directory is served before the fallback runs. Other methods never
+  /// reach it, so a form posted to a missing page gets a `404`, not a `419` from CSRF
+  /// protection. A fallback at the root does not answer for `/api`, whose unknown paths get a
+  /// JSON `404`; declare one under `/api` to handle those.
+  public RouteBuilder fallback(Handler handler) {
+    RouteBuilder b = new RouteBuilder(EnumSet.of(Method.GET), "/", handler, current());
+    fallbacks.add(b);
+    return b;
   }
 
   /// Every method.
@@ -114,11 +141,11 @@ public final class Router {
   /// Resolves middleware and builds the route table. Fails on duplicate routes or names and on
   /// unknown middleware.
   public RouteTable compile(MiddlewareRegistry registry) {
-    return RouteTable.build(routes, registry, UnaryOperator.identity());
+    return RouteTable.build(routes, fallbacks, registry, UnaryOperator.identity());
   }
 
   /// [#compile(MiddlewareRegistry)], with `boundary` around each route's handler and middleware.
   public RouteTable compile(MiddlewareRegistry registry, UnaryOperator<Handler> boundary) {
-    return RouteTable.build(routes, registry, boundary);
+    return RouteTable.build(routes, fallbacks, registry, boundary);
   }
 }

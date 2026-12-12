@@ -155,7 +155,7 @@ func Create(opts Options) (*Result, error) {
 		"build.gradle.kts":    buildGradle(pkg, db),
 		"gradle.properties":   gradleProperties(),
 		"gradle/libs.versions.toml": libsVersionsToml(),
-		"mise.toml":           "java = \"temurin-27\"\n",
+		"mise.toml":           "[tools]\njava = \"temurin-27\"\n",
 		".gitignore":          gitignore(),
 		".env":                envFile(appTitle, appKey, db, name),
 		".env.example":        envFile(appTitle, "", db, name),
@@ -179,6 +179,10 @@ func Create(opts Options) (*Result, error) {
 		filepath.Join("src/main/java", pkgDir, "services", "package-info.java"):                 packageInfo(pkg + ".services"),
 		filepath.Join("src/main/java", pkgDir, "services", "Services.java"):                     servicesJava(pkg),
 		filepath.Join("src/test/java", pkgDir, "AppTest.java"):                                  appTestJava(pkg),
+	}
+
+	for rel, content := range frontendFiles() {
+		files[filepath.FromSlash(rel)] = content
 	}
 
 	var written []string
@@ -299,6 +303,7 @@ dependencies {
     implementation("io.belac.larajava:larajava-http-vertx:0.1.0-SNAPSHOT")
     implementation("io.belac.larajava:larajava-console:0.1.0-SNAPSHOT")
     implementation("io.belac.larajava:larajava-database:0.1.0-SNAPSHOT")
+    implementation("io.belac.larajava:larajava-views:0.1.0-SNAPSHOT")
     annotationProcessor("io.belac.larajava:larajava-processor:0.1.0-SNAPSHOT")
     runtimeOnly(%s)
     runtimeOnly(libs.logback.classic)
@@ -368,6 +373,10 @@ func gitignore() string {
 	return `.gradle/
 .larajava/
 build/
+node_modules/
+public/build/
+public/hot
+bootstrap/ssr/
 .env
 *.sqlite
 *.sqlite-journal
@@ -452,10 +461,16 @@ import %s.routes.Api;
 import %s.routes.Web;
 import %s.services.Services;
 import io.belac.larajava.config.Env;
+import io.belac.larajava.crypt.Encrypter;
 import io.belac.larajava.database.Database;
 import io.belac.larajava.foundation.Application;
 import io.belac.larajava.foundation.ApplicationBuilder;
 import io.belac.larajava.http.vertx.VertxHttpServer;
+import io.belac.larajava.inertia.InertiaMiddleware;
+import io.belac.larajava.session.SessionManager;
+import io.belac.larajava.view.ViewRegistry;
+import io.belac.larajava.views.jte.JteViews;
+import java.nio.file.Path;
 
 /// Configures and boots the application.
 public final class App {
@@ -468,8 +483,16 @@ public final class App {
 
   public static ApplicationBuilder configure(Env env) {
     return Application.configure(env)
+        .withServices(Encrypter.KEY, Encrypter::boot)
+        .withServices(SessionManager.KEY, SessionManager::boot)
         .withServices(Database.KEY, Database::boot)
+        .withServices(ViewRegistry.KEY, JteViews.directory(Path.of("resources/views")))
         .withServices(Services.KEY, Services::boot)
+        // The web group: cookies, session and CSRF protection, then Inertia, which renders
+        // pages from resources/js/pages and errors as the Error page.
+        .withMiddleware(m -> m.webDefaults()
+            .alias("inertia", InertiaMiddleware.builder().errorPage("Error").build())
+            .appendToGroup("web", "inertia"))
         .withRouting(Web::routes)
         .withRouting(Api::routes)
         .withServer(VertxHttpServer.factory());
@@ -482,6 +505,7 @@ func webRoutesJava(pkg, appTitle string) string {
 	return fmt.Sprintf(`package %s.routes;
 
 import %s.handlers.Home;
+import io.belac.larajava.http.HttpException;
 import io.belac.larajava.routing.Router;
 
 /// Browser routes for %s.
@@ -490,7 +514,15 @@ public final class Web {
   private Web() {}
 
   public static void routes(Router router) {
-    router.get("/", Home::index).name("home");
+    router.middleware("web").group(web -> {
+      web.get("/", Home::index).name("home");
+
+      // Any other page: a 404 that passes through the web group, so it renders as the
+      // Error page. Files in public/ are served before this runs.
+      web.fallback(request -> {
+        throw HttpException.notFound();
+      });
+    });
   }
 }
 `, pkg, pkg, appTitle)
@@ -520,21 +552,26 @@ public final class Api {
 func homeHandlerJava(pkg, appTitle string) string {
 	return fmt.Sprintf(`package %s.handlers;
 
+import io.belac.larajava.foundation.Current;
+import io.belac.larajava.head.Head;
 import io.belac.larajava.http.Request;
 import io.belac.larajava.http.Response;
+import io.belac.larajava.inertia.Inertia;
 
-/// Landing page handler.
+/// The landing page of %s.
 public final class Home {
 
   private Home() {}
 
+  /// Renders resources/js/pages/Welcome.tsx with its props.
   public static Response index(Request request) {
-    return Response.html(
-        "<!doctype html><title>%s</title><h1>Welcome to %s</h1>"
-            + "<p>Powered by Larajava on Java 27.</p>");
+    Head.setTitle("Welcome");
+    return Inertia.render("Welcome",
+        "appName", Current.app().name(),
+        "javaVersion", Runtime.version().feature());
   }
 }
-`, pkg, appTitle, appTitle)
+`, pkg, appTitle)
 }
 
 func userModelJava(pkg string) string {
@@ -623,6 +660,7 @@ func appTestJava(pkg string) string {
 
 import %s.bootstrap.App;
 import io.belac.larajava.config.Env;
+import io.belac.larajava.crypt.Encrypter;
 import io.belac.larajava.foundation.Application;
 import io.belac.larajava.testing.TestClient;
 import java.nio.file.Path;
@@ -635,14 +673,29 @@ final class AppTest {
   @TempDir
   Path tempDir;
 
-  @Test
-  void servesHomeAndHealthEndpoints() {
-    Env env = Env.of(Map.of(
+  private Application app() {
+    return App.create(Env.of(Map.of(
         "APP_ENV", "testing",
-        "DATABASE_URL", "sqlite://" + tempDir.resolve("test.sqlite").toAbsolutePath()));
-    try (Application app = App.create(env)) {
+        "APP_NAME", "Test App",
+        "APP_KEY", Encrypter.generateKey(),
+        "DATABASE_URL", "sqlite://" + tempDir.resolve("test.sqlite").toAbsolutePath())));
+  }
+
+  @Test
+  void theHomePageIsTheWelcomeComponentWithItsProps() {
+    try (Application app = app()) {
+      TestClient.of(app).get("/").assertOk()
+          .assertInertia("Welcome")
+          .assertProp("appName", "Test App")
+          .assertProp("javaVersion", Runtime.version().feature());
+    }
+  }
+
+  @Test
+  void anUnknownPageIsTheErrorComponentAndTheApiAnswersJson() {
+    try (Application app = app()) {
       TestClient client = TestClient.of(app);
-      client.get("/").assertOk();
+      client.get("/nowhere").assertNotFound().assertInertia("Error").assertProp("error.status", 404);
       client.getJson("/api/health").assertOk().assertJsonPath("status", "ok");
     }
   }

@@ -214,6 +214,16 @@ public final class TestClient {
     return withHeader("Accept", "application/json");
   }
 
+  /// A client sharing this browser's cookies that visits as Inertia's client does, so a page
+  /// answers with its JSON rather than the root view. `version` is the asset version the
+  /// client holds; a `GET` with another version than the server's gets a `409`.
+  public TestClient asInertia(String version) {
+    return withHeader("X-Inertia", "true")
+        .withHeader("X-Inertia-Version", version)
+        .withHeader("X-Requested-With", "XMLHttpRequest")
+        .withHeader("Accept", "text/html, application/xhtml+xml");
+  }
+
   /// Any request.
   public TestResponse send(Method method, String target, byte[] body, @Nullable String contentType) {
     HeadersBuilder h = Headers.builder(headers.size() + 4);
@@ -234,7 +244,7 @@ public final class TestClient {
     Request request = Request.of(method, target, h.build(), body, remoteAddress);
     Response response = onVirtualThread(request);
     cookies.absorb(response.cookies());
-    return new TestResponse(response, findEncrypter(), findSessionManager(), cookies);
+    return new TestResponse(response, findEncrypter(), findSessionManager(), cookies, this);
   }
 
   private boolean hasHeader(String name) {

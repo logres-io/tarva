@@ -1,0 +1,83 @@
+{
+  "name": "laravel-php",
+  "versions": "laravel/framework v13.46.0, laravel/octane v2.27.0, Swoole 6.3.0, PHP 8.4.28 (NTS, OPcache on, JIT off)",
+  "port": 8104,
+  "database": "bench_php",
+  "clean": [
+    [
+      "sh",
+      "-c",
+      "rm -f bootstrap/cache/*.php storage/framework/views/*.php storage/logs/octane-server-state.json vendor/autoload.php vendor/composer/autoload_*.php"
+    ]
+  ],
+  "build": [
+    [
+      "./bench/php-env",
+      "composer",
+      "install",
+      "--no-dev",
+      "--optimize-autoloader",
+      "--no-interaction",
+      "--no-progress"
+    ],
+    [
+      "./bench/php-env",
+      "php",
+      "artisan",
+      "optimize"
+    ]
+  ],
+  "start": [
+    "./bench/php-env",
+    "php",
+    "artisan",
+    "octane:start",
+    "--server=swoole",
+    "--host=127.0.0.1",
+    "--port=8104",
+    "--workers=16"
+  ],
+  "env": {
+    "APP_NAME": "Laravel",
+    "APP_ENV": "production",
+    "APP_DEBUG": "false",
+    "APP_URL": "http://127.0.0.1:8104",
+    "APP_MAINTENANCE_DRIVER": "file",
+    "LOG_CHANNEL": "stack",
+    "LOG_STACK": "single",
+    "LOG_LEVEL": "warning",
+    "LOG_DEPRECATIONS_CHANNEL": "null",
+    "DB_CONNECTION": "pgsql",
+    "DB_HOST": "127.0.0.1",
+    "DB_PORT": "55432",
+    "DB_DATABASE": "bench_php",
+    "DB_USERNAME": "postgres",
+    "DB_PASSWORD": "",
+    "PGGSSENCMODE": "disable",
+    "SESSION_DRIVER": "array",
+    "CACHE_STORE": "array",
+    "QUEUE_CONNECTION": "sync",
+    "BROADCAST_CONNECTION": "null",
+    "MAIL_MAILER": "log",
+    "OCTANE_SERVER": "swoole"
+  },
+  "artifacts": [
+    "app",
+    "bootstrap",
+    "config",
+    "database",
+    "public",
+    "resources",
+    "routes",
+    "storage",
+    "vendor",
+    "bench",
+    "artisan",
+    "composer.json",
+    "composer.lock"
+  ],
+  "notes": "Stock `laravel new --php` app (no starter kit) on Laravel Octane with Swoole: 16 workers, and Octane's defaults otherwise (one task worker per core, each worker recycled after 500 requests). Every command runs through `bench/php-env`, which points `PHP_INI_SCAN_DIR` at `bench/conf.d` so that only OPcache and Swoole are loaded and Xdebug is not; JIT is PHP's default (off). `composer install --no-dev` and `artisan optimize` are the build. `PGGSSENCMODE=disable` is a macOS workaround: libpq's GSS probe crashes in forked Swoole workers.",
+  "random_keys": [
+    "APP_KEY"
+  ]
+}

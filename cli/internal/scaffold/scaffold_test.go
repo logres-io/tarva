@@ -58,3 +58,44 @@ func TestCreateScaffoldsCompleteProjectWithAppKeyAndArtisanShim(t *testing.T) {
 		t.Fatal("expected error on non-empty dir without Force")
 	}
 }
+
+func TestCreateScaffoldsTheInertiaReactStarter(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "shop")
+	if _, err := Create(Options{Name: "shop", TargetDir: dir}); err != nil {
+		t.Fatalf("Create() error: %v", err)
+	}
+
+	contains := func(rel string, wants ...string) {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatalf("%s: %v", rel, err)
+		}
+		for _, want := range wants {
+			if !strings.Contains(string(raw), want) {
+				t.Fatalf("%s does not contain %q:\n%s", rel, want, raw)
+			}
+		}
+	}
+
+	contains("package.json", `"@inertiajs/react"`, `"laravel-vite-plugin"`, `"dev": "vp dev"`, `"build": "vp build"`)
+	contains("vite.config.ts", `input: ['resources/css/app.css', 'resources/js/app.tsx']`, "inertia()", "react()", "tailwindcss()")
+	contains("tsconfig.json", `"jsx": "react-jsx"`)
+	contains("resources/views/app.jte",
+		"@param io.belac.larajava.inertia.InertiaRoot page",
+		`${lv.vite("resources/js/app.tsx", "resources/js/pages/" + page.component() + ".tsx")}`,
+		"${lv.raw(page.head())}", "${lv.raw(page.body())}")
+	contains("resources/js/app.tsx", "createInertiaApp", "serverHead: true")
+	contains("resources/js/pages/Welcome.tsx", "export default function Welcome")
+	contains("resources/js/pages/Error.tsx", "error.status", "error.message")
+	contains("resources/css/app.css", "@import 'tailwindcss';")
+	contains("public/robots.txt", "User-agent: *")
+	contains(".gitignore", "node_modules/", "public/build/", "public/hot")
+	contains("build.gradle.kts", "io.belac.larajava:larajava-views:")
+	contains("src/main/java/app/bootstrap/App.java",
+		`InertiaMiddleware.builder().errorPage("Error").build()`, `.appendToGroup("web", "inertia")`,
+		`JteViews.directory(Path.of("resources/views"))`)
+	contains("src/main/java/app/routes/Web.java", `router.middleware("web").group(`, "web.fallback(")
+	contains("src/main/java/app/handlers/Home.java", `Inertia.render("Welcome",`)
+	contains("src/test/java/app/AppTest.java", `.assertInertia("Welcome")`, `.assertInertia("Error")`)
+}

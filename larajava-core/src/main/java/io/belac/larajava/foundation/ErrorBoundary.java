@@ -34,6 +34,7 @@ final class ErrorBoundary implements UnaryOperator<Handler> {
   }
 
   Response render(Request request, Throwable error) {
+    Current.setAttribute(Current.FAILURE_ATTR, error);
     try {
       return exceptions.render(request, error, debug);
     } catch (RuntimeException e) {

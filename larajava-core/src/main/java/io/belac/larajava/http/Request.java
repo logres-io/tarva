@@ -262,14 +262,16 @@ public final class Request {
     return type != null && isJsonType(type);
   }
 
-  /// Whether the client wants JSON back: an `Accept` header naming JSON, an XHR request, or a
-  /// path under `/api`.
+  /// Whether the client wants JSON back: an `Accept` header naming JSON, an XHR request that
+  /// accepts anything, or a path under `/api`. As in Laravel, an XHR request that asks for HTML,
+  /// which is what an Inertia visit sends, does not want JSON.
   public boolean wantsJson() {
     String accept = header("Accept");
     if (accept != null && isJsonType(accept)) {
       return true;
     }
-    if ("XMLHttpRequest".equalsIgnoreCase(header("X-Requested-With"))) {
+    if ("XMLHttpRequest".equalsIgnoreCase(header("X-Requested-With"))
+        && (accept == null || accept.isEmpty() || accept.contains("*/*"))) {
       return true;
     }
     return path.equals("/api") || path.startsWith("/api/");
