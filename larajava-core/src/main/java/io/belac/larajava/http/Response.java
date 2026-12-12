@@ -221,6 +221,7 @@ public record Response(int status, List<Header> headers, ResponseBody body) {
   public byte[] bodyBytes() {
     return switch (body) {
       case BytesBody b -> b.content();
+      case ViewBody v -> v.content();
       case EmptyBody e -> new byte[0];
     };
   }

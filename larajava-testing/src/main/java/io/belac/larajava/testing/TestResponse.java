@@ -5,6 +5,7 @@ import io.belac.larajava.cookie.CookieCipher;
 import io.belac.larajava.crypt.Encrypter;
 import io.belac.larajava.http.Cookie;
 import io.belac.larajava.http.Response;
+import io.belac.larajava.http.ViewBody;
 import io.belac.larajava.json.Json;
 import io.belac.larajava.session.SessionManager;
 import java.util.Map;
@@ -96,6 +97,11 @@ public final class TestResponse {
   /// `422 Unprocessable Content`.
   public TestResponse assertUnprocessable() {
     return assertStatus(422);
+  }
+
+  /// `429 Too Many Requests`.
+  public TestResponse assertTooManyRequests() {
+    return assertStatus(429);
   }
 
   public TestResponse assertRedirect(String location) {
@@ -443,6 +449,68 @@ public final class TestResponse {
       }
     }
     return true;
+  }
+
+  // ---- Views -----------------------------------------------------------------------------
+
+  /// Asserts that this response rendered the view named `expectedName`.
+  public TestResponse assertViewIs(String expectedName) {
+    ViewBody view = requireViewBody();
+    if (!expectedName.equals(view.viewName())) {
+      fail("expected view '" + expectedName + "' but got '" + view.viewName() + "'");
+    }
+    return this;
+  }
+
+  /// Asserts that the direct view data contains a value at dot-path `path` (e.g. `"users.0.name"`).
+  public TestResponse assertViewPresent(String path) {
+    JsonNode node = viewDataAt(path);
+    if (node == null) {
+      fail("expected view data to have '" + path + "'");
+    }
+    return this;
+  }
+
+  /// Asserts that the direct view data does not contain a value at dot-path `path`.
+  public TestResponse assertViewMissing(String path) {
+    if (viewDataAt(path) != null) {
+      fail("expected view data not to have '" + path + "'");
+    }
+    return this;
+  }
+
+  /// Asserts that the direct view data at dot-path `path` equals `expected`.
+  public TestResponse assertViewHas(String path, @Nullable Object expected) {
+    JsonNode node = viewDataAt(path);
+    if (node == null) {
+      fail("no view data value at '" + path + "'");
+      return this;
+    }
+    JsonNode want = Json.tree(Json.bytes(expected));
+    if (!node.equals(want)) {
+      fail("at view data '" + path + "': expected " + want + " but got " + node);
+    }
+    return this;
+  }
+
+  private ViewBody requireViewBody() {
+    if (response.body() instanceof ViewBody v) {
+      return v;
+    }
+    fail("expected a view response, but body was " + response.body().getClass().getSimpleName());
+    throw new AssertionError("unreachable");
+  }
+
+  private @Nullable JsonNode viewDataAt(String path) {
+    ViewBody view = requireViewBody();
+    JsonNode node = Json.tree(Json.bytes(view.data()));
+    for (String part : path.split("\\.")) {
+      if (node == null) {
+        return null;
+      }
+      node = node.isArray() && isIndex(part) ? node.get(Integer.parseInt(part)) : node.get(part);
+    }
+    return node;
   }
 
   private void fail(String message) {

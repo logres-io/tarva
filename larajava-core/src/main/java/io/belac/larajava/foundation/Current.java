@@ -67,4 +67,16 @@ public final class Current {
       REQUEST.get().routed(updated);
     }
   }
+
+  /// Reads a request-scoped attribute (such as head metadata or shared view data), or null.
+  public static @Nullable Object attribute(String key) {
+    return REQUEST.isBound() ? REQUEST.get().attribute(key) : null;
+  }
+
+  /// Sets a request-scoped attribute on the active request; no-op outside a request.
+  public static void setAttribute(String key, @Nullable Object value) {
+    if (REQUEST.isBound()) {
+      REQUEST.get().setAttribute(key, value);
+    }
+  }
 }

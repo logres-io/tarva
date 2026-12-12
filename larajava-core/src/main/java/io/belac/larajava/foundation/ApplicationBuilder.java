@@ -2,6 +2,7 @@ package io.belac.larajava.foundation;
 
 import io.belac.larajava.concurrent.Threads;
 import io.belac.larajava.config.Config;
+import io.belac.larajava.rate.RateLimiter;
 import io.belac.larajava.routing.MiddlewareRegistry;
 import io.belac.larajava.routing.RouteTable;
 import io.belac.larajava.routing.Router;
@@ -83,9 +84,16 @@ public final class ApplicationBuilder {
     }
     try {
       BootContext context = new BootContext(config, clock, pools);
-      List<ServiceBinding<?>> bindings = new ArrayList<>(services.size());
+      List<ServiceBinding<?>> bindings = new ArrayList<>(services.size() + 1);
+      boolean hasRateLimiter = false;
       for (ServiceRegistration<?> s : services) {
+        if (s.key() == RateLimiter.KEY) {
+          hasRateLimiter = true;
+        }
         bindings.add(s.build(context));
+      }
+      if (!hasRateLimiter) {
+        bindings.add(new ServiceRegistration<>(RateLimiter.KEY, RateLimiter::boot).build(context));
       }
       ErrorBoundary boundary = new ErrorBoundary(exceptions, config.debug());
       RouteTable table = router.compile(middleware, boundary);

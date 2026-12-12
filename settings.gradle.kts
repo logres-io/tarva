@@ -7,5 +7,6 @@ include(
     "larajava-console",
     "larajava-database",
     "larajava-processor",
+    "larajava-views",
     "examples:hello",
 )

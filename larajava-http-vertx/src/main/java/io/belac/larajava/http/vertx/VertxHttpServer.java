@@ -3,6 +3,7 @@ package io.belac.larajava.http.vertx;
 import io.belac.larajava.http.BytesBody;
 import io.belac.larajava.http.EmptyBody;
 import io.belac.larajava.http.Header;
+import io.belac.larajava.http.ViewBody;
 import io.belac.larajava.http.Headers;
 import io.belac.larajava.http.HeadersBuilder;
 import io.belac.larajava.http.Method;
@@ -232,6 +233,12 @@ public final class VertxHttpServer implements HttpServer {
           resp.putHeader("Content-Length", Integer.toString(b.length()));
         }
         resp.end(BufferInternal.buffer(Unpooled.wrappedBuffer(b.content())));
+      }
+      case ViewBody v -> {
+        if (out.header("Content-Length") == null) {
+          resp.putHeader("Content-Length", Integer.toString(v.length()));
+        }
+        resp.end(BufferInternal.buffer(Unpooled.wrappedBuffer(v.content())));
       }
       case EmptyBody e -> {
         if (out.header("Content-Length") == null && out.status() != 204 && out.status() != 304) {

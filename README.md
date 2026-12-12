@@ -42,7 +42,8 @@ meant to become value classes are listed in [docs/threads-and-memory.md](docs/th
 | `larajava-http-vertx` | The HTTP server: one Vert.x event loop, one virtual thread per request |
 | `larajava-database` | Connections on HikariCP with virtual threads, raw queries, transactions, the query builder, the schema builder, migrations, models and relationships, pagination, database validation rules |
 | `larajava-processor` | The annotation processor: writes model metadata and input binders as plain source during `javac` |
-| `larajava-console` | `serve`, `route:list`, `about`, and the app's own commands, on picocli |
+| `larajava-views` | JTE 3.2.5 compiled, contextually auto-escaped HTML templates with package namespaces, fragments, and `JteHelpers` |
+| `larajava-console` | `serve`, `route:list`, `about`, `key:generate`, and the app's own commands, on picocli |
 | `larajava-testing` | `TestClient` (`getJson`, `postJson`, …), response assertions, `MutableClock` |
 | `examples/hello` | A posts API laid out like a Laravel Go app: `bootstrap`, `models`, `database/migrations`, `http/requests`, `handlers`, `routes` |
 
@@ -197,6 +198,16 @@ t.api.postJson("/api/posts", Map.of("title", "Taken", "body", "b", "user_id", 1)
   fingerprint invalidation and 400-day remember-me cookie), `AuthVia` stateless request guards,
   `Authenticate`, `RedirectIfAuthenticated`, `RequireVerifiedEmail`, `ModelUserProvider`, typed
   `Ability`/`GuestAbility` policies, `PasswordBroker`, `EmailVerification`, `TestClient.actingAs`.
+- **Rate limiting:** Token-bucket `RateLimit` (`attempt`, `check`, `hit`, `clear`, `remaining`),
+  `Throttle` middleware (`perSecond/Minute/Hour/Day/per`, `.and(...)`, `.bucket(...)`, `.by(...)`,
+  `.global()`, `X-RateLimit-*` & `Retry-After` headers), `TooManyAttemptsException.on(field, msg)`,
+  memory, discard and database stores (`DatabaseRateLimitStore`, `RateLimitSchema`).
+- **Views & `<head>` metadata:** Server-rendered `Head` metadata (title templates, canonical URLs,
+  Open Graph, Twitter cards, JSON-LD), pluggable `ViewEngine`, `Views` (`make`, `of`, `render`,
+  `exists`, `share`, `fragment`/`fragmentIf`, `withHtml`, `withErrors`), `Router.view(...)`,
+  `ViewHelpers` (`csrfField`, `methodField`, `old`, `error`/`errors`, `route`, `head`, `auth`,
+  `session`, `shared`), and `larajava-views` powered by JTE 3.2.5 with contextual auto-escaping,
+  namespaces and `vendor/` overrides.
 - **HTTP:** Vert.x 5 with body limits, graceful shutdown and 503 while draining.
 - **Database:** `DB.select/exec/transaction`, savepoints, retry on deadlock, `afterCommit`,
   per-connection prepared-statement cache on SQLite (and driver cache settings for

@@ -3,11 +3,13 @@ package io.belac.larajava.routing;
 import io.belac.larajava.http.Handler;
 import io.belac.larajava.http.Method;
 import io.belac.larajava.http.Middleware;
+import io.belac.larajava.view.Views;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
@@ -48,6 +50,17 @@ public final class Router {
 
   public RouteBuilder options(String uri, Handler handler) {
     return match(EnumSet.of(Method.OPTIONS), uri, handler);
+  }
+
+  /// Static view route (matching Laravel's `route.View("/about", "about")`).
+  public RouteBuilder view(String uri, String viewName) {
+    return get(uri, request -> Views.of(viewName));
+  }
+
+  /// Static view route with fixed data.
+  public RouteBuilder view(String uri, String viewName, Map<String, ?> data) {
+    Map<String, ?> copy = Map.copyOf(data);
+    return get(uri, request -> Views.of(viewName, copy));
   }
 
   /// Every method.

@@ -42,33 +42,41 @@ public final class TestClient {
   private final Set<String> removedHeaders;
   private final TestCookieJar cookies;
   private final @Nullable Authenticatable actingUser;
+  private final String remoteAddress;
 
   private TestClient(
       Application app,
       Map<String, String> headers,
       Set<String> removedHeaders,
       TestCookieJar cookies,
-      @Nullable Authenticatable actingUser) {
+      @Nullable Authenticatable actingUser,
+      String remoteAddress) {
     this.app = app;
     this.headers = headers;
     this.removedHeaders = removedHeaders;
     this.cookies = cookies;
     this.actingUser = actingUser;
+    this.remoteAddress = remoteAddress;
   }
 
   public static TestClient of(Application app) {
-    return new TestClient(app, Map.of(), Set.of(), new TestCookieJar(), null);
+    return new TestClient(app, Map.of(), Set.of(), new TestCookieJar(), null, "127.0.0.1");
   }
 
   /// A fresh browser with its own empty cookie jar against the same application.
   public TestClient newBrowser() {
-    return new TestClient(app, headers, removedHeaders, new TestCookieJar(), null);
+    return new TestClient(app, headers, removedHeaders, new TestCookieJar(), null, remoteAddress);
+  }
+
+  /// A client sharing this browser's cookies that sends requests from `ip`.
+  public TestClient withIp(String ip) {
+    return new TestClient(app, headers, removedHeaders, cookies, actingUser, ip);
   }
 
   /// A client sharing this browser's cookies that authenticates requests as `user` (works on both
   /// `AuthSession` routes and stateless `AuthVia` guards without running the guard).
   public TestClient actingAs(Authenticatable user) {
-    return new TestClient(app, headers, removedHeaders, cookies, user);
+    return new TestClient(app, headers, removedHeaders, cookies, user, remoteAddress);
   }
 
   /// A client sharing this browser's cookies that sends `name: value` on every request.
@@ -77,7 +85,7 @@ public final class TestClient {
     next.put(name, value);
     Set<String> nextRemoved = new LinkedHashSet<>(removedHeaders);
     nextRemoved.remove(name.toLowerCase(Locale.ROOT));
-    return new TestClient(app, next, nextRemoved, cookies, actingUser);
+    return new TestClient(app, next, nextRemoved, cookies, actingUser, remoteAddress);
   }
 
   /// A client sharing this browser's cookies that omits a default or previously set header (such
@@ -88,7 +96,7 @@ public final class TestClient {
     next.entrySet().removeIf(e -> e.getKey().equalsIgnoreCase(name));
     Set<String> nextRemoved = new LinkedHashSet<>(removedHeaders);
     nextRemoved.add(lower);
-    return new TestClient(app, next, nextRemoved, cookies, actingUser);
+    return new TestClient(app, next, nextRemoved, cookies, actingUser, remoteAddress);
   }
 
   /// Sets the `Referer` header, matching Laravel's `from("/posts/create")`.
@@ -223,7 +231,7 @@ public final class TestClient {
     if (contentType != null) {
       h.add("Content-Type", contentType);
     }
-    Request request = Request.of(method, target, h.build(), body, "127.0.0.1");
+    Request request = Request.of(method, target, h.build(), body, remoteAddress);
     Response response = onVirtualThread(request);
     cookies.absorb(response.cookies());
     return new TestResponse(response, findEncrypter(), findSessionManager(), cookies);
