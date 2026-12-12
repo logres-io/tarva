@@ -1,0 +1,111 @@
+package io.belac.larajava.routing;
+
+import io.belac.larajava.http.Handler;
+import io.belac.larajava.http.Method;
+import io.belac.larajava.http.Middleware;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
+
+/// Where routes are declared, as in a Laravel app's `routes/web` and `routes/api` files.
+///
+/// A `GET` route also answers `HEAD`. Literal paths win over paths with parameters, so
+/// `/posts/create` is found before `/posts/{post}` whatever the order of declaration; among
+/// routes with parameters, the first declared wins.
+public final class Router {
+
+  private final List<RouteBuilder> routes = new ArrayList<>();
+  private final Deque<GroupScope> scopes = new ArrayDeque<>();
+
+  public Router() {
+    scopes.push(GroupScope.ROOT);
+  }
+
+  public RouteBuilder get(String uri, Handler handler) {
+    return match(EnumSet.of(Method.GET), uri, handler);
+  }
+
+  public RouteBuilder post(String uri, Handler handler) {
+    return match(EnumSet.of(Method.POST), uri, handler);
+  }
+
+  public RouteBuilder put(String uri, Handler handler) {
+    return match(EnumSet.of(Method.PUT), uri, handler);
+  }
+
+  public RouteBuilder patch(String uri, Handler handler) {
+    return match(EnumSet.of(Method.PATCH), uri, handler);
+  }
+
+  public RouteBuilder delete(String uri, Handler handler) {
+    return match(EnumSet.of(Method.DELETE), uri, handler);
+  }
+
+  public RouteBuilder options(String uri, Handler handler) {
+    return match(EnumSet.of(Method.OPTIONS), uri, handler);
+  }
+
+  /// Every method.
+  public RouteBuilder any(String uri, Handler handler) {
+    return match(EnumSet.allOf(Method.class), uri, handler);
+  }
+
+  public RouteBuilder match(Set<Method> methods, String uri, Handler handler) {
+    if (methods.isEmpty()) {
+      throw new IllegalArgumentException("a route needs at least one method: " + uri);
+    }
+    RouteBuilder b = new RouteBuilder(methods, uri, handler, current());
+    routes.add(b);
+    return b;
+  }
+
+  /// Starts a group under a path prefix.
+  public RouteGroup prefix(String pathPrefix) {
+    return new RouteGroup(this).prefix(pathPrefix);
+  }
+
+  /// Starts a group with a route-name prefix.
+  public RouteGroup name(String routeNamePrefix) {
+    return new RouteGroup(this).name(routeNamePrefix);
+  }
+
+  /// Starts a group with middleware by alias or group name.
+  public RouteGroup middleware(String... names) {
+    return new RouteGroup(this).middleware(names);
+  }
+
+  /// Starts a group with middleware instances.
+  public RouteGroup middleware(Middleware... instances) {
+    return new RouteGroup(this).middleware(instances);
+  }
+
+  void within(GroupScope scope, Consumer<Router> body) {
+    scopes.push(current().nest(scope));
+    try {
+      body.accept(this);
+    } finally {
+      scopes.pop();
+    }
+  }
+
+  private GroupScope current() {
+    GroupScope s = scopes.peek();
+    return s == null ? GroupScope.ROOT : s;
+  }
+
+  /// Resolves middleware and builds the route table. Fails on duplicate routes or names and on
+  /// unknown middleware.
+  public RouteTable compile(MiddlewareRegistry registry) {
+    return RouteTable.build(routes, registry, UnaryOperator.identity());
+  }
+
+  /// [#compile(MiddlewareRegistry)], with `boundary` around each route's handler and middleware.
+  public RouteTable compile(MiddlewareRegistry registry, UnaryOperator<Handler> boundary) {
+    return RouteTable.build(routes, registry, boundary);
+  }
+}

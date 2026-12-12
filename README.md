@@ -1,0 +1,221 @@
+# Larajava
+
+Laravel on Java 27, ported from Laravel Go's design with Laravel Rust's compile-time checks: one
+virtual thread per request, services in a record instead of a container, models as records with
+generated metadata, typed inputs that must say who may send them, and Laravel's shapes for
+routes, errors, JSON, validation messages and pagination.
+
+It is built to run in little memory, with the fewest thread hand-offs and the least garbage per
+request and per query; see [docs/performance.md](docs/performance.md) and
+[docs/threads-and-memory.md](docs/threads-and-memory.md).
+
+[docs/parity.md](docs/parity.md) lists what matches Laravel and what is still missing.
+[docs/design](docs/design) holds the contract each part was built from.
+
+**Status:** built and tested on Java 27 (`temurin-27.0.1.1+4`, Gradle 9.2.0) against SQLite.
+PostgreSQL, MySQL and MariaDB SQL is generated and asserted as text only.
+
+## Requirements
+
+Java 27, no preview features. Compact object headers and G1 are its defaults, and its HTTP client
+speaks HTTP/3.
+
+```sh
+mise install                       # temurin-27, from mise.toml
+./gradlew test
+./gradlew :examples:hello:run      # http://127.0.0.1:8000
+```
+
+The wrapper pins Gradle 9.2.0. If that Gradle will not run on JDK 27 itself, either move the
+wrapper forward (`./gradlew wrapper --gradle-version <newer>`) or run Gradle on a JDK 25 by
+setting `org.gradle.java.home` in `~/.gradle/gradle.properties`; JDK 27 stays the toolchain.
+
+**Planned for March 2027:** move the build to Java 28. Value classes (JEP 401) are a preview
+feature there, so the shipped jars keep plain records until the feature is final; the records
+meant to become value classes are listed in [docs/threads-and-memory.md](docs/threads-and-memory.md).
+
+## Modules
+
+| Module | What it holds |
+|---|---|
+| `larajava-core` | Config and `.env`, routing, middleware, requests and responses, services, tasks, threads, error rendering, validation and typed inputs |
+| `larajava-http-vertx` | The HTTP server: one Vert.x event loop, one virtual thread per request |
+| `larajava-database` | Connections on HikariCP with virtual threads, raw queries, transactions, the query builder, the schema builder, migrations, models and relationships, pagination, database validation rules |
+| `larajava-processor` | The annotation processor: writes model metadata and input binders as plain source during `javac` |
+| `larajava-console` | `serve`, `route:list`, `about`, and the app's own commands, on picocli |
+| `larajava-testing` | `TestClient` (`getJson`, `postJson`, …), response assertions, `MutableClock` |
+| `examples/hello` | A posts API laid out like a Laravel Go app: `bootstrap`, `models`, `database/migrations`, `http/requests`, `handlers`, `routes` |
+
+## A tour
+
+The example app in `examples/hello` is laid out like a Laravel Go app. Every snippet below is
+taken from it.
+
+```java
+// bootstrap/App.java — like bootstrap/app.go
+return Application.configure(env)
+    .withServices(Database.KEY, Database::boot)
+    .withServices(Services.KEY, Services::boot)
+    .withMiddleware(m -> m
+        .alias("token", new RequireToken())
+        .group("api", "token"))
+    .withRouting(Web::routes)
+    .withRouting(Api::routes)
+    .withServer(VertxHttpServer.factory());
+
+// models/Post.java — a record; the processor writes Post_ with the column constants
+@Model
+public record Post(
+    long id,
+    long userId,
+    String title,
+    String body,
+    @Nullable Instant publishedAt,
+    @Nullable Instant lastCommentedAt,
+    Instant createdAt,
+    Instant updatedAt,
+    @BelongsTo @Nullable User user,
+    @HasMany @Nullable List<Comment> comments,
+    @Count("comments") @Nullable Integer commentsCount) {}
+
+// database/migrations/CreatePostsTable.java — listed in Migrations.ALL
+Schema.create("posts", table -> {
+  table.id();
+  table.foreignId("user_id").constrained().cascadeOnDelete();
+  table.string("title").unique();
+  table.text("body");
+  table.timestamp("published_at").nullable().index();
+  table.timestamp("last_commented_at").nullable();
+  table.timestamps();
+});
+
+// http/requests/StorePost.java — the compiler writes the binder, `authorize()` is mandatory
+@Input
+public record StorePost(String title, String body, long userId) implements FormRequest {
+
+  @Override
+  public Authorization authorize() {
+    return Authorization.allow();
+  }
+
+  @Override
+  public Rules rules() {
+    return Rules.of(
+        field(StorePost_.TITLE, required(), max(255), ModelRules.unique(Post.class)),
+        field(StorePost_.BODY, required()),
+        field(StorePost_.USER_ID, required(), ModelRules.exists(User.class)));
+  }
+}
+
+// http/requests/UpdatePost.java — `Sometimes<T>`: a field left out skips its rules
+@Input
+public record UpdatePost(Sometimes<String> title, Sometimes<String> body) implements FormRequest {
+
+  @Override
+  public Authorization authorize() {
+    return Authorization.allow();
+  }
+
+  @Override
+  public Rules rules() {
+    long id = Current.request().paramLong("post");
+    return Rules.of(
+        field(UpdatePost_.TITLE, required(), max(255), ModelRules.unique(Post.class).ignore(id)),
+        field(UpdatePost_.BODY, required()));
+  }
+}
+
+// handlers/Posts.java — `GET /api/posts` answers with Laravel's paginator JSON; each post is
+// written as Laravel writes a model: `user_id`, `published_at: null`, the loaded `user` and
+// `comments_count`, and no `comments` key, since they were not loaded
+public static Response index(Request request) {
+  return Response.json(Models.query(Post.class)
+      .whereNotNull(Post_.PUBLISHED_AT)
+      .latest(Post_.PUBLISHED_AT)
+      .with("user")
+      .withCount("comments")
+      .paginate(Page.fromRequest(15)));
+}
+
+// handlers/Posts.java — `POST /api/posts`: a 422 in Laravel's shape if the input is invalid
+public static Response store(Request request) {
+  StorePost form = request.validate(StorePost.class);
+  Post post = Models.create(Post.class, Values.of(
+      Post_.USER_ID, form.userId(),
+      Post_.TITLE, form.title(),
+      Post_.BODY, form.body()));
+  return Response.json(201, post);
+}
+
+// handlers/Posts.java — `PUT /api/posts/{post}`: only the fields sent are written
+public static Response update(Request request) {
+  Post post = Models.fromRoute(Post.class, "post");
+  UpdatePost form = request.validate(UpdatePost.class);
+  return Response.json(Models.update(post, Values.ofPresent(
+      Post_.TITLE, form.title(),
+      Post_.BODY, form.body())));
+}
+
+// PostsTest.java — a real SQLite file, migrated per test; the clock is injected
+t.api.postJson("/api/posts", Map.of("title", "Hello", "body", "First post", "user_id", 1))
+    .assertCreated()
+    .assertJsonPath("id", 1)
+    .assertJsonPath("user_id", 1)
+    .assertJsonPath("title", "Hello")
+    .assertJsonPath("published_at", null)
+    .assertJsonPath("created_at", "2026-12-11T09:30:00Z")
+    .assertJsonMissingPath("user")
+    .assertJsonMissingPath("comments_count");
+
+t.post("Taken", null);
+
+t.api.postJson("/api/posts", Map.of("title", "Taken", "body", "b", "user_id", 1))
+    .assertUnprocessable()
+    .assertInvalid("title", "The title has already been taken.");
+```
+
+```sh
+./gradlew :examples:hello:run --args="migrate"   # then: serve, route:list, migrate:status
+```
+
+## What is built
+
+- **Core:** `.env` and typed config; routing with parameters, constraints, groups, names, URL
+  generation, signed/temporary signed URLs (`Urls`, `ValidateSignature`) and per-route
+  `withoutMiddleware`; middleware composed once at boot with `webDefaults()` and `replace(...)`;
+  services bound through `ScopedValue`; `Tasks.all`, `Tasks.compute`, `Tasks.background`, `Lottery`;
+  Laravel's error shapes with `abortIf`/`abortUnless`; request ids.
+- **Encryption, hashing, cookies, sessions & CSRF:** `Encrypter` (`AES-256-CBC` + HMAC-SHA256,
+  `AES-128-CBC`, `AES-256-GCM`, `AES-128-GCM`, `APP_PREVIOUS_KEYS` rotation, redacted `Encrypted<T>`
+  refusing JSON serialization, `key:generate`); pure-Java bcrypt `Hasher` on `Threads.compute` with
+  redacted `Password` and `PasswordHash`; RFC 6265 `Cookie` and name-bound `EncryptCookies`;
+  `StartSession` with `memory`, `file`, `cookie` (4 KB limit) and `database` stores, dot-notation,
+  flash data and lottery GC; `PreventRequestForgery` (`Sec-Fetch-Site`, `_token`, `X-CSRF-TOKEN`,
+  `X-XSRF-TOKEN`, `XSRF-TOKEN` cookie, 403 `X-CSRF-Error: token-mismatch`).
+- **Authentication, authorization & verification:** `Auth` (`attempt`, `login`, `logout`, `user`,
+  `updatePassword`, `redirectIntended`, `currentPasswordRule`), `AuthSession` (with password
+  fingerprint invalidation and 400-day remember-me cookie), `AuthVia` stateless request guards,
+  `Authenticate`, `RedirectIfAuthenticated`, `RequireVerifiedEmail`, `ModelUserProvider`, typed
+  `Ability`/`GuestAbility` policies, `PasswordBroker`, `EmailVerification`, `TestClient.actingAs`.
+- **HTTP:** Vert.x 5 with body limits, graceful shutdown and 503 while draining.
+- **Database:** `DB.select/exec/transaction`, savepoints, retry on deadlock, `afterCommit`,
+  per-connection prepared-statement cache on SQLite (and driver cache settings for
+  PostgreSQL/MySQL/MariaDB); the query builder; the schema builder; forward-only migrations with
+  `migrate`, `migrate:fresh` and `migrate:status`.
+- **Models:** `@Model` records, compile-time typed column descriptors and predicates
+  (`TypedColumn`, `StringColumn`, `TemporalColumn`, `EncryptedColumn`), automatic `Encrypted<T>`
+  and `PasswordHash` model columns (transparent encrypt/decrypt, key-rotation re-encrypt, excluded
+  from JSON), `Models.query/find/create/update/save/delete/fromRoute`, belongs-to, has-one,
+  has-many and belongs-to-many with eager loading in one query per level, `withCount`,
+  `attach`/`detach`/`sync`, Laravel-shaped JSON.
+- **Pagination:** `paginate` and `simplePaginate` with Laravel's JSON envelope.
+- **Validation:** `@Input` records bound by generated code, `@Transform` pre-validation normalizers,
+  compile-time checked `@Input(fills = Model.class)` fill structs, lenient `@QueryInput` +
+  `@Default` query filters, about 60 rules with Laravel's messages, `authorize()` required by the
+  compiler, 422 JSON responses and web redirect-back with flashed errors and sanitized old input.
+
+## House rules
+
+Records for values, each marked `@ValueBased` so it can become a value class later without breaking callers (no `==`, no locking, no identity use); sealed types for outcomes; one top-level type
+per file, no nested classes; no reflection or scanning for wiring; code generation only at compile time, as readable source; time from an injected
+`InstantSource`; SLF4J API only in libraries, with values as key-value fields, not in the message.

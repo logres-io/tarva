@@ -1,0 +1,70 @@
+package io.belac.larajava.foundation;
+
+import io.belac.larajava.http.Request;
+import io.belac.larajava.routing.UrlGenerator;
+import io.belac.larajava.session.Session;
+import org.jspecify.annotations.Nullable;
+
+/// The application and request in scope, read from anywhere below a handler, command or task.
+///
+/// Held in `ScopedValue`s, not `ThreadLocal`s: nothing is stored per thread, and a binding
+/// ends when its scope ends.
+public final class Current {
+
+  static final ScopedValue<Application> APP = ScopedValue.newInstance();
+  static final ScopedValue<RequestScope> REQUEST = ScopedValue.newInstance();
+
+  private Current() {}
+
+  public static Application app() {
+    if (!APP.isBound()) {
+      throw new IllegalStateException(
+          "no application in scope: this runs outside a request, command or task");
+    }
+    return APP.get();
+  }
+
+  /// Whether an application is in scope: true inside a request, command or task.
+  public static boolean hasApp() {
+    return APP.isBound();
+  }
+
+  public static boolean inRequest() {
+    return REQUEST.isBound();
+  }
+
+  /// The request being served, with its route parameters once routed.
+  public static Request request() {
+    if (!REQUEST.isBound()) {
+      throw new IllegalStateException("no request in scope");
+    }
+    return REQUEST.get().request();
+  }
+
+  /// The request id, or null outside a request.
+  public static @Nullable String requestId() {
+    return REQUEST.isBound() ? REQUEST.get().requestId() : null;
+  }
+
+  public static UrlGenerator urls() {
+    return app().urls();
+  }
+
+  /// Whether a session is bound to the current request scope.
+  public static boolean hasSession() {
+    return Session.isBound();
+  }
+
+  /// The current request's session; fails on routes without `StartSession`.
+  public static Session session() {
+    return Session.current();
+  }
+
+  /// Updates the scoped request reference when middleware transforms the request (for example
+  /// decrypting cookies), keeping `Current.request()` in sync.
+  public static void updateRequest(Request updated) {
+    if (REQUEST.isBound()) {
+      REQUEST.get().routed(updated);
+    }
+  }
+}

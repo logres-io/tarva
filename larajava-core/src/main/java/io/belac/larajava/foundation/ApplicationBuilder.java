@@ -1,0 +1,100 @@
+package io.belac.larajava.foundation;
+
+import io.belac.larajava.concurrent.Threads;
+import io.belac.larajava.config.Config;
+import io.belac.larajava.routing.MiddlewareRegistry;
+import io.belac.larajava.routing.RouteTable;
+import io.belac.larajava.routing.Router;
+import io.belac.larajava.server.HttpServerFactory;
+import java.time.InstantSource;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
+
+/// Configures an [Application], like Laravel's `bootstrap/app.php`. Each `with…` call may be
+/// repeated; routes and middleware add up.
+public final class ApplicationBuilder {
+
+  private final Config config;
+  private final List<ServiceRegistration<?>> services = new ArrayList<>();
+  private final MiddlewareRegistry middleware = new MiddlewareRegistry();
+  private final Router router = new Router();
+  private InstantSource clock = InstantSource.system();
+  private @Nullable Threads threads;
+  private ExceptionHandler exceptions = new DefaultExceptionHandler();
+  private @Nullable HttpServerFactory server;
+
+  ApplicationBuilder(Config config) {
+    this.config = config;
+  }
+
+  public Config config() {
+    return config;
+  }
+
+  /// Builds a set of services once at boot and binds it for every request, command and task.
+  /// Factories run in registration order and can read earlier services from the context.
+  public <S> ApplicationBuilder withServices(ServiceKey<S> key, Function<BootContext, S> factory) {
+    services.add(new ServiceRegistration<>(key, factory));
+    return this;
+  }
+
+  public ApplicationBuilder withMiddleware(Consumer<MiddlewareRegistry> configure) {
+    configure.accept(middleware);
+    return this;
+  }
+
+  public ApplicationBuilder withRouting(Consumer<Router> routes) {
+    routes.accept(router);
+    return this;
+  }
+
+  public ApplicationBuilder withExceptionHandler(ExceptionHandler handler) {
+    this.exceptions = handler;
+    return this;
+  }
+
+  /// The clock the app and its services read; tests pass a mutable one.
+  public ApplicationBuilder withClock(InstantSource source) {
+    this.clock = source;
+    return this;
+  }
+
+  /// The thread pools; by default `THREADS_CPU` CPU threads (default: one per core).
+  public ApplicationBuilder withThreads(Threads pools) {
+    this.threads = pools;
+    return this;
+  }
+
+  public ApplicationBuilder withServer(HttpServerFactory factory) {
+    this.server = factory;
+    return this;
+  }
+
+  /// Builds services, compiles routes and middleware, and returns the app. Fails on unknown
+  /// middleware, duplicate routes or names, and failing service factories.
+  public Application build() {
+    Threads pools = threads;
+    if (pools == null) {
+      pools = Threads.create(
+          config.integer("threads.cpu", Runtime.getRuntime().availableProcessors()));
+    }
+    try {
+      BootContext context = new BootContext(config, clock, pools);
+      List<ServiceBinding<?>> bindings = new ArrayList<>(services.size());
+      for (ServiceRegistration<?> s : services) {
+        bindings.add(s.build(context));
+      }
+      ErrorBoundary boundary = new ErrorBoundary(exceptions, config.debug());
+      RouteTable table = router.compile(middleware, boundary);
+      return new Application(
+          config, clock, pools, table, middleware.global(), bindings, boundary, server,
+          context.closers());
+    } catch (RuntimeException e) {
+      pools.close();
+      throw e;
+    }
+  }
+}

@@ -1,0 +1,232 @@
+package io.belac.larajava.http;
+
+import io.belac.larajava.ValueBased;
+import io.belac.larajava.foundation.Current;
+import io.belac.larajava.json.Json;
+import io.belac.larajava.session.Session;
+import io.belac.larajava.validation.ValidationErrors;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
+
+/// An HTTP response. Immutable: every `with…` method returns a new one.
+@ValueBased
+public record Response(int status, List<Header> headers, ResponseBody body) {
+
+  public Response {
+    if (status < 100 || status > 599) {
+      throw new IllegalArgumentException("an HTTP status is 100-599, not " + status);
+    }
+    headers = List.copyOf(headers);
+  }
+
+  /// `200` with a plain-text body.
+  public static Response text(String text) {
+    return bytes(200, text.getBytes(StandardCharsets.UTF_8), "text/plain; charset=utf-8");
+  }
+
+  /// `200` with an HTML body.
+  public static Response html(String html) {
+    return bytes(200, html.getBytes(StandardCharsets.UTF_8), "text/html; charset=utf-8");
+  }
+
+  /// `200` with a value written as JSON.
+  public static Response json(Object value) {
+    return json(200, value);
+  }
+
+  /// A status with a value written as JSON.
+  public static Response json(int status, Object value) {
+    return bytes(status, Json.bytes(value), "application/json");
+  }
+
+  /// A status with raw bytes and a content type.
+  public static Response bytes(int status, byte[] content, String contentType) {
+    return new Response(
+        status, List.of(new Header("Content-Type", contentType)), new BytesBody(content));
+  }
+
+  /// A status with no body.
+  public static Response status(int status) {
+    return new Response(status, List.of(), EmptyBody.INSTANCE);
+  }
+
+  /// `204 No Content`.
+  public static Response noContent() {
+    return status(204);
+  }
+
+  /// `302 Found` to a location.
+  public static Response redirect(String location) {
+    return redirect(location, 302);
+  }
+
+  /// A redirect with a chosen status (301, 302, 303, 307 or 308).
+  public static Response redirect(String location, int status) {
+    return new Response(status, List.of(new Header("Location", location)), EmptyBody.INSTANCE);
+  }
+
+  /// A copy with another status.
+  public Response withStatus(int newStatus) {
+    return new Response(newStatus, headers, body);
+  }
+
+  /// A copy with this header set, replacing any header of the same name.
+  public Response withHeader(String name, String value) {
+    Header added = new Header(name, value);
+    int size = headers.size();
+    if (size == 0) {
+      return new Response(status, List.of(added), body);
+    }
+    if (size == 1) {
+      Header only = headers.getFirst();
+      return new Response(
+          status,
+          only.name().equalsIgnoreCase(name) ? List.of(added) : List.of(only, added),
+          body);
+    }
+    Header[] next = new Header[size + 1];
+    int n = 0;
+    for (int i = 0; i < size; i++) {
+      Header h = headers.get(i);
+      if (!h.name().equalsIgnoreCase(name)) {
+        next[n++] = h;
+      }
+    }
+    next[n++] = added;
+    return new Response(status, List.of(n == next.length ? next : Arrays.copyOf(next, n)), body);
+  }
+
+  /// A copy with this header appended without removing existing headers of the same name.
+  public Response withAddedHeader(String name, String value) {
+    Header added = new Header(name, value);
+    int size = headers.size();
+    if (size == 0) {
+      return new Response(status, List.of(added), body);
+    }
+    Header[] next = new Header[size + 1];
+    for (int i = 0; i < size; i++) {
+      next[i] = headers.get(i);
+    }
+    next[size] = added;
+    return new Response(status, List.of(next), body);
+  }
+
+  /// Attaches a cookie, replacing any cookie on this response with the same name, path and domain.
+  public Response withCookie(Cookie cookie) {
+    String formatted = cookie.toSetCookieHeader();
+    Header added = new Header("Set-Cookie", formatted);
+    int size = headers.size();
+    if (size == 0) {
+      return new Response(status, List.of(added), body);
+    }
+    Header[] next = new Header[size + 1];
+    int n = 0;
+    for (int i = 0; i < size; i++) {
+      Header h = headers.get(i);
+      if (h.name().equalsIgnoreCase("Set-Cookie")) {
+        Cookie existing = CookieCodec.parseSetCookie(h.value());
+        if (existing != null && existing.sameIdentity(cookie)) {
+          continue;
+        }
+      }
+      next[n++] = h;
+    }
+    next[n++] = added;
+    return new Response(status, List.of(n == next.length ? next : Arrays.copyOf(next, n)), body);
+  }
+
+  /// Attaches a browser-session cookie (`Cookie.session(name, value)`).
+  public Response withCookie(String name, String value) {
+    return withCookie(Cookie.session(name, value));
+  }
+
+  /// Removes a cookie by sending an expired cookie with the same name.
+  public Response withoutCookie(String name) {
+    return withCookie(Cookie.forget(name));
+  }
+
+  /// Removes a cookie by sending an expired cookie with the same name, path and domain.
+  public Response withoutCookie(Cookie cookie) {
+    return withCookie(Cookie.forget(cookie.name())
+        .withPath(cookie.path())
+        .withDomain(cookie.domain())
+        .withSecure(cookie.secure())
+        .withHttpOnly(cookie.httpOnly())
+        .withSameSite(cookie.sameSite()));
+  }
+
+  /// Every outgoing cookie on this response, in order.
+  public List<Cookie> cookies() {
+    List<Cookie> out = null;
+    for (int i = 0, n = headers.size(); i < n; i++) {
+      Header h = headers.get(i);
+      if (h.name().equalsIgnoreCase("Set-Cookie")) {
+        Cookie c = CookieCodec.parseSetCookie(h.value());
+        if (c != null) {
+          if (out == null) {
+            out = new ArrayList<>(2);
+          }
+          out.add(c);
+        }
+      }
+    }
+    return out == null ? List.of() : List.copyOf(out);
+  }
+
+  /// Flashes `key` -> `value` to the current session for the next request (commonly chained on a
+  /// redirect: `Redirect.to("/posts").with("status", "Saved.")`).
+  public Response with(String key, @Nullable Object value) {
+    Session.current().flash(key, value);
+    return this;
+  }
+
+  /// Flashes sanitized request input to the current session so a form can repopulate after a
+  /// redirect.
+  public Response withInput() {
+    Session.current().flashInput(Current.request());
+    return this;
+  }
+
+  /// Flashes a single field validation error to the current session for the next request.
+  public Response withError(String field, String message) {
+    Session.current().flashError(field, message);
+    return this;
+  }
+
+  /// Flashes validation errors to the current session for the next request.
+  public Response withErrors(ValidationErrors errors) {
+    Session.current().flashErrors(errors);
+    return this;
+  }
+
+  /// A copy with the same headers and no body (used for HEAD).
+  public Response withoutBody() {
+    return new Response(status, headers, EmptyBody.INSTANCE);
+  }
+
+  /// The first value of a header, or null.
+  public @Nullable String header(String name) {
+    for (Header h : headers) {
+      if (h.name().equalsIgnoreCase(name)) {
+        return h.value();
+      }
+    }
+    return null;
+  }
+
+  /// The body as bytes; empty for no body.
+  public byte[] bodyBytes() {
+    return switch (body) {
+      case BytesBody b -> b.content();
+      case EmptyBody e -> new byte[0];
+    };
+  }
+
+  /// The body as UTF-8 text.
+  public String bodyText() {
+    return new String(bodyBytes(), StandardCharsets.UTF_8);
+  }
+}

@@ -1,0 +1,44 @@
+package io.belac.larajava.foundation;
+
+import io.belac.larajava.http.Handler;
+import io.belac.larajava.http.Request;
+import io.belac.larajava.http.Response;
+import java.util.function.UnaryOperator;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/// Wraps each middleware layer so an exception becomes a response at the layer that threw it.
+/// Middleware outside that layer then sees a response, not an exception, as in Laravel: a global
+/// middleware adds its headers to a 404 as well as to a 200.
+final class ErrorBoundary implements UnaryOperator<Handler> {
+
+  private static final Logger LOG = LoggerFactory.getLogger(ErrorBoundary.class);
+
+  private final ExceptionHandler exceptions;
+  private final boolean debug;
+
+  ErrorBoundary(ExceptionHandler exceptions, boolean debug) {
+    this.exceptions = exceptions;
+    this.debug = debug;
+  }
+
+  @Override
+  public Handler apply(Handler inner) {
+    return request -> {
+      try {
+        return inner.handle(request);
+      } catch (Exception | StackOverflowError e) {
+        return render(request, e);
+      }
+    };
+  }
+
+  Response render(Request request, Throwable error) {
+    try {
+      return exceptions.render(request, error, debug);
+    } catch (RuntimeException e) {
+      LOG.atError().setMessage("the exception handler failed").setCause(e).log();
+      return Response.status(500);
+    }
+  }
+}
