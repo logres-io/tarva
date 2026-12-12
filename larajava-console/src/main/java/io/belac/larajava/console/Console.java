@@ -2,6 +2,7 @@ package io.belac.larajava.console;
 
 import io.belac.larajava.foundation.Application;
 import java.io.PrintWriter;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
@@ -20,12 +21,15 @@ import picocli.CommandLine;
 public final class Console {
 
   private final Application app;
+  private final GeneratorContext generatorContext;
   private final Map<String, Object> commands = new LinkedHashMap<>();
   private @Nullable PrintWriter out;
   private @Nullable PrintWriter err;
 
   private Console(Application app) {
     this.app = app;
+    this.generatorContext = new GeneratorContext(app.clock());
+    StubGenerator generator = new StubGenerator(generatorContext);
     commands.put("serve", new ServeCommand(app));
     commands.put("route:list", new RouteListCommand(app));
     commands.put("about", new AboutCommand(app));
@@ -37,10 +41,36 @@ public final class Console {
     commands.put("queue:failed", new QueueFailedCommand());
     commands.put("queue:retry", new QueueRetryCommand());
     commands.put("queue:flush", new QueueFlushCommand());
+    commands.put("make:model", new MakeModelCommand(generator));
+    commands.put("make:migration", new MakeMigrationCommand(generator));
+    commands.put("make:input", new MakeInputCommand(generator));
+    commands.put("make:handler", new MakeHandlerCommand(generator));
+    commands.put("make:middleware", new MakeMiddlewareCommand(generator));
+    commands.put("make:job", new MakeJobCommand(generator));
+    commands.put("make:mail", new MakeMailCommand(generator));
+    commands.put("make:notification", new MakeNotificationCommand(generator));
+    commands.put("make:event", new MakeEventCommand(generator));
+    commands.put("make:policy", new MakePolicyCommand(generator));
+    commands.put("make:command", new MakeCommandCommand(generator));
+    commands.put("make:test", new MakeTestCommand(generator));
   }
 
   public static Console of(Application app) {
     return new Console(app);
+  }
+
+  /// Sets the project root directory for `make:*` source generators (defaults to the current
+  /// working directory).
+  public Console projectRoot(Path root) {
+    generatorContext.setProjectRoot(root);
+    return this;
+  }
+
+  /// Sets the base Java package for `make:*` source generators (defaults to auto-detection from
+  /// `src/main/java/**/Main.java`, or `"app"`).
+  public Console basePackage(String basePackage) {
+    generatorContext.setBasePackage(basePackage);
+    return this;
   }
 
   /// Adds a picocli command (a class annotated with `@Command` that implements `Callable`).

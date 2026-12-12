@@ -29,7 +29,7 @@ final class DetachedRow extends Row {
   }
 
   @Override
-  @Nullable Object raw(int index) {
+  protected @Nullable Object raw(int index) {
     return values[index];
   }
 }

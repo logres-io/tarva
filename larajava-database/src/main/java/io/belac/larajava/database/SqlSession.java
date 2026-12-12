@@ -1,7 +1,7 @@
 package io.belac.larajava.database;
 
 /// One connection with an open transaction, used by one thread.
-interface SqlSession extends SqlRunner, AutoCloseable {
+public interface SqlSession extends SqlRunner, AutoCloseable {
 
   void savepoint(String name);
 

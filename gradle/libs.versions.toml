@@ -21,6 +21,8 @@ slf4j-simple = { module = "org.slf4j:slf4j-simple", version.ref = "slf4j" }
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 jackson-databind = { module = "tools.jackson.core:jackson-databind", version.ref = "jackson" }
 vertx-core = { module = "io.vertx:vertx-core", version.ref = "vertx" }
+vertx-pg-client = { module = "io.vertx:vertx-pg-client", version.ref = "vertx" }
+vertx-mysql-client = { module = "io.vertx:vertx-mysql-client", version.ref = "vertx" }
 picocli = { module = "info.picocli:picocli", version.ref = "picocli" }
 hikaricp = { module = "com.zaxxer:HikariCP", version.ref = "hikaricp" }
 sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite" }

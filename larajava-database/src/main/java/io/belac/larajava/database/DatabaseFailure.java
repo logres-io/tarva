@@ -28,8 +28,13 @@ public enum DatabaseFailure {
     if (dialect == Dialect.SQLITE) {
       return sqlite(e);
     }
-    String state = e.getSQLState();
-    int code = e.getErrorCode();
+    return classifySqlState(e.getSQLState(), e.getErrorCode(), dialect);
+  }
+
+  /// Classifies a server-reported SQLSTATE and optional vendor error code (shared by JDBC and
+  /// non-JDBC SQL backends such as Vert.x).
+  public static DatabaseFailure classifySqlState(
+      @org.jspecify.annotations.Nullable String state, int code, Dialect dialect) {
     if (dialect == Dialect.MYSQL || dialect == Dialect.MARIADB) {
       switch (code) {
         case 1062, 1586 -> {

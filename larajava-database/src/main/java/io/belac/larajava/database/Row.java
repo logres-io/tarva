@@ -21,7 +21,12 @@ import org.jspecify.annotations.Nullable;
 /// that is not in the result is an [IllegalArgumentException]. Dates and times are UTC.
 public abstract class Row {
 
-  Row() {}
+  protected Row() {}
+
+  /// Creates an immutable detached [Row] from pre-copied column names and values.
+  public static Row detached(String[] names, @Nullable Object[] values) {
+    return new DetachedRow(names, values);
+  }
 
   /// The number of columns.
   public abstract int columnCount();
@@ -33,7 +38,7 @@ public abstract class Row {
   public abstract Row detach();
 
   /// The driver's value at `index`, unconverted.
-  abstract @Nullable Object raw(int index);
+  protected abstract @Nullable Object raw(int index);
 
   /// The 0-based index of a column, or -1. Matches exactly first, then ignoring case.
   public int columnIndex(String column) {
@@ -341,27 +346,27 @@ public abstract class Row {
 
   // ---- Primitive reads, which a driver-backed row overrides to skip boxing ----------------
 
-  long readLong(int index) {
+  protected long readLong(int index) {
     return (Long) nonNull(index, value(index, ValueKind.LONG, Long.class));
   }
 
-  @Nullable Long readLongOrNull(int index) {
+  protected @Nullable Long readLongOrNull(int index) {
     return (Long) value(index, ValueKind.LONG, Long.class);
   }
 
-  double readDouble(int index) {
+  protected double readDouble(int index) {
     return (Double) nonNull(index, value(index, ValueKind.DOUBLE, Double.class));
   }
 
-  @Nullable Double readDoubleOrNull(int index) {
+  protected @Nullable Double readDoubleOrNull(int index) {
     return (Double) value(index, ValueKind.DOUBLE, Double.class);
   }
 
-  boolean readBool(int index) {
+  protected boolean readBool(int index) {
     return (Boolean) nonNull(index, value(index, ValueKind.BOOLEAN, Boolean.class));
   }
 
-  @Nullable Boolean readBoolOrNull(int index) {
+  protected @Nullable Boolean readBoolOrNull(int index) {
     return (Boolean) value(index, ValueKind.BOOLEAN, Boolean.class);
   }
 
@@ -378,12 +383,12 @@ public abstract class Row {
     return value;
   }
 
-  final IllegalStateException nullColumn(int index) {
+  protected final IllegalStateException nullColumn(int index) {
     return new IllegalStateException("column '" + columnName(index) + "' is NULL");
   }
 
   /// The message names the column and the type, never the value.
-  final IllegalStateException unreadable(int index, String type, @Nullable Throwable cause) {
+  protected final IllegalStateException unreadable(int index, String type, @Nullable Throwable cause) {
     return new IllegalStateException(
         "column '" + columnName(index) + "' cannot be read as " + type, cause);
   }

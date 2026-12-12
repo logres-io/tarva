@@ -37,9 +37,10 @@ result; the caller never sees a future.
   run on the Vert.x event loop already in the process.
 - **Vert.x futures directly, no Mutiny or Reactor.** A reactive wrapper is a second object per
   operation and a deeper stack to debug, and its API would never be shown to users anyway.
-- **Chosen by measurement.** The database layer will be benchmarked both ways before it is
-  fixed: JDBC with HikariCP on virtual threads (Hikari given `Threads.virtual(…)` and the shared
-  scheduler), against the Vert.x SQL client with pipelining behind the same blocking API.
+- **Chosen by measurement.** Both backends sit behind the same blocking `SqlExecutor` seam:
+  JDBC with HikariCP on virtual threads (`Database::boot`), and the non-blocking Vert.x 5 SQL
+  client with prepared-statement caching and PostgreSQL pipelining (`VertxDatabase::boot` in
+  `larajava-database-vertx`). See the PostgreSQL 18 benchmark below.
 
 ## 3. Generate code ahead of time; never weave at run time
 
@@ -123,6 +124,32 @@ highest. Selecting named columns, or using a model, avoids it.
 
 `QueryAllocationBudgetTest` compares each Larajava call against reused-statement plain JDBC and
 fails the build if the framework's overhead regresses.
+
+### PostgreSQL 18: JDBC (HikariCP + pgjdbc) vs Vert.x 5 PG Client
+
+Measured on live Docker `postgres:18-alpine` (Java 27, Apple Silicon, pool size 10, statement cache
+256, Vert.x PG 1 event loop + pipelining limit 256) via
+`mise exec -- ./gradlew :larajava-database-vertx:test -Dlarajava.benchmark=true`:
+
+| Workload | JDBC (HikariCP + pgjdbc) | Vert.x 5 PG Client | Comparison |
+|---|---:|---:|---|
+| 1T `Models.find(PgUser)` | 8,510 ops/s (p50 107 µs, p99 233 µs, 2,220 B/op) | 6,294 ops/s (p50 149 µs, p99 312 µs, 1,768 B/op caller) | JDBC +35% single-thread (no VT↔event-loop hop) |
+| 1T `Models.query(100 rows)` | 5,665 ops/s (p50 151 µs, p99 541 µs, 67,145 B/op) | 4,162 ops/s (p50 225 µs, p99 644 µs, 15,899 B/op caller) | JDBC +36% single-thread |
+| 64 VT `Models.find(PgUser)` | 32,132 ops/s (p50 303 µs, p95 10.6 ms, **p99 23.7 ms**) | **35,031 ops/s** (p50 1.77 ms, p95 **2.49 ms**, **p99 2.94 ms**) | **Vert.x +9% ops/s, 8.1× lower p99** |
+| 64 VT `Models + with(articles)` | 14,724 ops/s (p50 1.91 ms, p95 15.0 ms, **p99 23.0 ms**) | **19,445 ops/s** (p50 3.24 ms, p95 **3.95 ms**, **p99 4.44 ms**) | **Vert.x +32% ops/s, 5.2× lower p99** |
+| 16 VT `tx(update)` | 11,212 ops/s (p50 783 µs, p95 4.55 ms, **p99 10.9 ms**) | **11,294 ops/s** (p50 1.39 ms, p95 **1.87 ms**, **p99 2.12 ms**) | **Same ops/s, 5.1× lower p99** |
+
+Takeaways:
+
+- **Single-threaded / uncontended:** JDBC wins by ~35% (~40 µs lower p50) because pgjdbc writes
+  straight to the socket on the caller thread without hopping to a Netty event loop and back.
+- **Concurrent virtual-thread load exceeding pool size (typical web traffic):** Vert.x 5 PG
+  delivers up to **+32% higher throughput** on multi-query eager loads and **5×–8× lower p99 tail
+  latency** because pipelining + single-event-loop FIFO multiplexing avoids HikariCP pool-wait
+  starvation spikes.
+- Both share the exact same blocking `DB` / `Query` / `Models` API, so apps can keep JDBC for
+  SQLite/low-concurrency workloads or switch to `VertxDatabase::boot` in one line for
+  high-concurrency PostgreSQL/MySQL services.
 
 ## Still to measure
 

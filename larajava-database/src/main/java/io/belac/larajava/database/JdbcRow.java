@@ -125,7 +125,7 @@ final class JdbcRow extends Row {
   }
 
   @Override
-  long readLong(int index) {
+  protected long readLong(int index) {
     if (classOf(index) != INTEGRAL) {
       return super.readLong(index);
     }
@@ -141,7 +141,7 @@ final class JdbcRow extends Row {
   }
 
   @Override
-  @Nullable Long readLongOrNull(int index) {
+  protected @Nullable Long readLongOrNull(int index) {
     if (classOf(index) != INTEGRAL) {
       return super.readLongOrNull(index);
     }
@@ -154,7 +154,7 @@ final class JdbcRow extends Row {
   }
 
   @Override
-  double readDouble(int index) {
+  protected double readDouble(int index) {
     byte c = classOf(index);
     if (c != INTEGRAL && c != FLOATING) {
       return super.readDouble(index);
@@ -171,7 +171,7 @@ final class JdbcRow extends Row {
   }
 
   @Override
-  @Nullable Double readDoubleOrNull(int index) {
+  protected @Nullable Double readDoubleOrNull(int index) {
     byte c = classOf(index);
     if (c != INTEGRAL && c != FLOATING) {
       return super.readDoubleOrNull(index);
@@ -185,7 +185,7 @@ final class JdbcRow extends Row {
   }
 
   @Override
-  boolean readBool(int index) {
+  protected boolean readBool(int index) {
     byte c = classOf(index);
     if (c != INTEGRAL && c != BOOLEAN) {
       return super.readBool(index);
@@ -202,7 +202,7 @@ final class JdbcRow extends Row {
   }
 
   @Override
-  @Nullable Boolean readBoolOrNull(int index) {
+  protected @Nullable Boolean readBoolOrNull(int index) {
     byte c = classOf(index);
     if (c != INTEGRAL && c != BOOLEAN) {
       return super.readBoolOrNull(index);
@@ -255,7 +255,7 @@ final class JdbcRow extends Row {
   }
 
   @Override
-  @Nullable Object raw(int index) {
+  protected @Nullable Object raw(int index) {
     int c = index + 1;
     try {
       int[] t = types;

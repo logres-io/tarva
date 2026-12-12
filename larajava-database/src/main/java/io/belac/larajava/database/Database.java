@@ -59,8 +59,13 @@ public final class Database implements AutoCloseable {
   /// and its housekeeping runs on `threads.scheduler()`. Installs [ModelJsonModule] in the
   /// application's [Json] mapper, so models are written as Laravel writes them.
   public static Database open(DatabaseConfig config, Threads threads, InstantSource clock) {
+    return open(JdbcExecutor.open(config, threads), config.url().dialect(), clock);
+  }
+
+  /// Opens a [Database] backed by a custom [SqlExecutor] (such as `larajava-database-vertx`).
+  public static Database open(SqlExecutor executor, Dialect dialect, InstantSource clock) {
     Json.install(ModelJsonModule.INSTANCE);
-    return new Database(JdbcExecutor.open(config, threads), config.url().dialect(), clock);
+    return new Database(executor, dialect, clock);
   }
 
   public Dialect dialect() {

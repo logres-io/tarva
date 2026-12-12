@@ -1,0 +1,47 @@
+#!/usr/bin/env sh
+set -eu
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+
+if [ -n "${LARAJAVA_CLI:-}" ] && [ -x "$LARAJAVA_CLI" ]; then
+  exec "$LARAJAVA_CLI" "$@"
+fi
+
+if command -v lj >/dev/null 2>&1; then
+  exec lj "$@"
+fi
+
+if [ -x "$SCRIPT_DIR/../../cli/lj" ]; then
+  exec "$SCRIPT_DIR/../../cli/lj" "$@"
+fi
+
+GRADLE_ROOT="$SCRIPT_DIR"
+GRADLE_TASK="run"
+if [ -x "$SCRIPT_DIR/gradlew" ]; then
+  GRADLE="$SCRIPT_DIR/gradlew"
+elif [ -x "$SCRIPT_DIR/../../gradlew" ]; then
+  GRADLE="$SCRIPT_DIR/../../gradlew"
+  GRADLE_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)
+  REL="${SCRIPT_DIR#$GRADLE_ROOT/}"
+  MOD=":$(printf '%s' "$REL" | tr '/' ':')"
+  GRADLE_TASK="$MOD:run"
+else
+  echo "Error: neither 'lj' nor './gradlew' was found." >&2
+  exit 1
+fi
+
+ARGS=""
+for arg in "$@"; do
+  if [ -n "$ARGS" ]; then
+    ARGS="$ARGS $arg"
+  else
+    ARGS="$arg"
+  fi
+done
+
+cd "$GRADLE_ROOT"
+if [ -n "$ARGS" ]; then
+  exec "$GRADLE" -q --console=plain "$GRADLE_TASK" --args="$ARGS"
+else
+  exec "$GRADLE" -q --console=plain "$GRADLE_TASK"
+fi

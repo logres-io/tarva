@@ -6,6 +6,7 @@ include(
     "larajava-testing",
     "larajava-console",
     "larajava-database",
+    "larajava-database-vertx",
     "larajava-processor",
     "larajava-views",
     "larajava-redis",
