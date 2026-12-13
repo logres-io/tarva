@@ -63,9 +63,10 @@ func cmdNew(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	pkg := fs.String("package", "app", "Base Java package (e.g. app or com.acme.blog)")
 	db := fs.String("database", "sqlite", "Database driver: sqlite or postgres")
-	frontend := fs.String("frontend", "react", "Frontend starter: react, vue, or svelte")
+	frontend := fs.String("frontend", "react", "Frontend starter: react, vue, svelte, or datastar")
 	vue := fs.Bool("vue", false, "Use the Vue 3 + Inertia starter")
 	svelte := fs.Bool("svelte", false, "Use the Svelte 5 + Inertia starter")
+	datastar := fs.Bool("datastar", false, "Use the zero-Node Datastar 1.0.5 + Seroni UI Kit starter")
 	auth := fs.Bool("auth", false, "Include login, register, password reset, and dashboard starter pages")
 	seroniDir := fs.String("seroni-dir", "", "Local Seroni repository path for includeBuild")
 	force := fs.Bool("force", false, "Allow scaffolding into a non-empty directory")
@@ -79,6 +80,7 @@ func cmdNew(args []string, stdout, stderr io.Writer) int {
 			isBoolFlag := args[i] == "--force" || args[i] == "-force" ||
 				args[i] == "--vue" || args[i] == "-vue" ||
 				args[i] == "--svelte" || args[i] == "-svelte" ||
+				args[i] == "--datastar" || args[i] == "-datastar" ||
 				args[i] == "--auth" || args[i] == "-auth"
 			if !strings.Contains(args[i], "=") && !isBoolFlag && i+1 < len(args) {
 				i++
@@ -92,7 +94,7 @@ func cmdNew(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if len(positional) != 1 {
-		fmt.Fprintln(stderr, "Usage: seroni new <project-name> [--package=app] [--database=sqlite|postgres] [--frontend=react|vue|svelte|--vue|--svelte] [--auth] [--seroni-dir=<path>] [--force]")
+		fmt.Fprintln(stderr, "Usage: seroni new <project-name> [--package=app] [--database=sqlite|postgres] [--frontend=react|vue|svelte|datastar|--vue|--svelte|--datastar] [--auth] [--seroni-dir=<path>] [--force]")
 		return 2
 	}
 
@@ -101,6 +103,8 @@ func cmdNew(args []string, stdout, stderr io.Writer) int {
 		selectedFrontend = "vue"
 	} else if *svelte {
 		selectedFrontend = "svelte"
+	} else if *datastar {
+		selectedFrontend = "datastar"
 	}
 
 	res, err := scaffold.Create(scaffold.Options{
@@ -123,8 +127,10 @@ func cmdNew(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "  Files:   %d\n", len(res.Files))
 	fmt.Fprintf(stdout, "\nNext steps:\n")
 	fmt.Fprintf(stdout, "  cd %s\n", positional[0])
-	fmt.Fprintf(stdout, "  npm install     # the React frontend's packages\n")
-	fmt.Fprintf(stdout, "  seroni dev          # the server and Vite, restarting on changes\n")
+	if selectedFrontend != "datastar" {
+		fmt.Fprintf(stdout, "  npm install     # the %s frontend's packages\n", selectedFrontend)
+	}
+	fmt.Fprintf(stdout, "  seroni dev          # start the dev server, restarting on changes\n")
 	fmt.Fprintf(stdout, "  seroni test         # run JUnit 6 test suite\n")
 	return 0
 }

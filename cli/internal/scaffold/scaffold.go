@@ -18,7 +18,7 @@ type Options struct {
 	TargetDir   string
 	BasePackage string
 	Database    string // "sqlite" (default) or "postgres"
-	Frontend    string // "react" (default), "vue", or "svelte"
+	Frontend    string // "react" (default), "vue", "svelte", or "datastar"
 	Auth        bool   // include pre-built auth starter pages & handlers
 	SeroniDir string // optional local Seroni checkout for includeBuild + gradle wrapper copy
 	Force       bool
@@ -119,8 +119,8 @@ func Create(opts Options) (*Result, error) {
 	if frontend == "" {
 		frontend = "react"
 	}
-	if frontend != "react" && frontend != "vue" && frontend != "svelte" {
-		return nil, fmt.Errorf("unsupported frontend %q (expected react, vue, or svelte)", frontend)
+	if frontend != "react" && frontend != "vue" && frontend != "svelte" && frontend != "datastar" {
+		return nil, fmt.Errorf("unsupported frontend %q (expected react, vue, svelte, or datastar)", frontend)
 	}
 
 	dir := opts.TargetDir
@@ -161,7 +161,7 @@ func Create(opts Options) (*Result, error) {
 
 	files := map[string]string{
 		"settings.gradle.kts":       settingsGradle(name, seroniAbs),
-		"build.gradle.kts":          buildGradle(pkg, db),
+		"build.gradle.kts":          buildGradle(pkg, db, frontend),
 		"gradle.properties":         gradleProperties(),
 		"gradle/libs.versions.toml": libsVersionsToml(),
 		"mise.toml":                 "[tools]\njava = \"temurin-27\"\n",
@@ -190,11 +190,18 @@ func Create(opts Options) (*Result, error) {
 		filepath.Join("src/test/java", pkgDir, "AppTest.java"):                                 appTestJava(pkg),
 	}
 
-	for rel, content := range frontendFiles(frontend) {
-		files[filepath.FromSlash(rel)] = content
-	}
-	if opts.Auth {
-		addAuthFiles(files, pkg, pkgDir, appTitle, frontend)
+	if frontend == "datastar" {
+		files[filepath.Join("src/main/java", pkgDir, "routes", "Web.java")] = datastarWebRoutesJava(pkg, appTitle)
+		files[filepath.Join("src/main/java", pkgDir, "handlers", "Home.java")] = datastarHomeHandlerJava(pkg, appTitle)
+		files[filepath.Join("src/test/java", pkgDir, "AppTest.java")] = datastarAppTestJava(pkg, appTitle)
+		files[filepath.FromSlash("public/robots.txt")] = "User-agent: *\nDisallow:\n"
+	} else {
+		for rel, content := range frontendFiles(frontend) {
+			files[filepath.FromSlash(rel)] = content
+		}
+		if opts.Auth {
+			addAuthFiles(files, pkg, pkgDir, appTitle, frontend)
+		}
 	}
 
 	var written []string
@@ -291,10 +298,14 @@ func settingsGradle(name, seroniAbs string) string {
 	return b.String()
 }
 
-func buildGradle(pkg, db string) string {
+func buildGradle(pkg, db, frontend string) string {
 	driver := "libs.sqlite.jdbc"
 	if db == "postgres" {
 		driver = "libs.postgresql"
+	}
+	uiDep := ""
+	if frontend == "datastar" {
+		uiDep = "\n    implementation(\"dev.seroni:seroni-ui:0.1.0-SNAPSHOT\")"
 	}
 	return fmt.Sprintf(`plugins {
     application
@@ -315,7 +326,7 @@ dependencies {
     implementation("dev.seroni:seroni-http-vertx:0.1.0-SNAPSHOT")
     implementation("dev.seroni:seroni-console:0.1.0-SNAPSHOT")
     implementation("dev.seroni:seroni-database:0.1.0-SNAPSHOT")
-    implementation("dev.seroni:seroni-views:0.1.0-SNAPSHOT")
+    implementation("dev.seroni:seroni-views:0.1.0-SNAPSHOT")%s
     annotationProcessor("dev.seroni:seroni-processor:0.1.0-SNAPSHOT")
     runtimeOnly(%s)
     runtimeOnly("dev.seroni:seroni-logging:0.1.0-SNAPSHOT")
@@ -361,7 +372,7 @@ tasks.named<JavaExec>("run") {
     workingDir = projectDir
     args = listOf("serve")
 }
-`, driver, pkg)
+`, uiDep, driver, pkg)
 }
 
 func gradleProperties() string {

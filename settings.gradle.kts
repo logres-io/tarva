@@ -9,6 +9,7 @@ include(
     "seroni-database-vertx",
     "seroni-processor",
     "seroni-views",
+    "seroni-ui",
     "seroni-redis",
     "seroni-logging",
     "examples:hello",

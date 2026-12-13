@@ -181,3 +181,27 @@ func TestCreateScaffoldsAuthStarterForAllFrontends(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateScaffoldsTheDatastarUiStarter(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "hypermedia")
+	if _, err := Create(Options{Name: "hypermedia", TargetDir: dir, Frontend: "datastar"}); err != nil {
+		t.Fatalf("Create() error: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "package.json")); err == nil {
+		t.Fatal("datastar starter should not generate package.json")
+	}
+	buildBytes, err := os.ReadFile(filepath.Join(dir, "build.gradle.kts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(buildBytes), "dev.seroni:seroni-ui:") {
+		t.Fatalf("build.gradle.kts missing seroni-ui:\n%s", buildBytes)
+	}
+	webBytes, err := os.ReadFile(filepath.Join(dir, "src/main/java/app/routes/Web.java"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(webBytes), "UiViews.builder(UiAssets.bundled())") {
+		t.Fatalf("Web.java missing UiViews:\n%s", webBytes)
+	}
+}
