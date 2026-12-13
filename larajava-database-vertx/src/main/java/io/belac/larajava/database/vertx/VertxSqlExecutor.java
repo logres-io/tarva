@@ -6,6 +6,7 @@ import io.belac.larajava.database.DatabaseFailure;
 import io.belac.larajava.database.Dialect;
 import io.belac.larajava.database.ExecResult;
 import io.belac.larajava.database.QueryException;
+import io.belac.larajava.database.QueryLog;
 import io.belac.larajava.database.RowSink;
 import io.belac.larajava.database.SqlExecutor;
 import io.belac.larajava.database.SqlSession;
@@ -127,7 +128,7 @@ final class VertxSqlExecutor implements SqlExecutor {
   @Override
   public SqlSession begin() {
     ensureOpen("begin");
-    long started = System.nanoTime();
+    long started = QueryLog.started();
     SqlConnection conn = ops.await("begin", pool.getConnection());
     try {
       Transaction tx = ops.await("begin", conn.begin());

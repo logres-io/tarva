@@ -5,7 +5,12 @@ import io.belac.larajava.foundation.Current;
 import io.belac.larajava.json.Json;
 import io.belac.larajava.session.Session;
 import io.belac.larajava.validation.ValidationErrors;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -14,6 +19,14 @@ import org.jspecify.annotations.Nullable;
 /// An HTTP response. Immutable: every `with…` method returns a new one.
 @ValueBased
 public record Response(int status, List<Header> headers, ResponseBody body) {
+
+  // One list per common content type, shared by every response of that type.
+  private static final List<Header> TEXT_HEADERS =
+      List.of(new Header("Content-Type", "text/plain; charset=utf-8"));
+  private static final List<Header> HTML_HEADERS =
+      List.of(new Header("Content-Type", "text/html; charset=utf-8"));
+  private static final List<Header> JSON_HEADERS =
+      List.of(new Header("Content-Type", "application/json"));
 
   public Response {
     if (status < 100 || status > 599) {
@@ -24,12 +37,12 @@ public record Response(int status, List<Header> headers, ResponseBody body) {
 
   /// `200` with a plain-text body.
   public static Response text(String text) {
-    return bytes(200, text.getBytes(StandardCharsets.UTF_8), "text/plain; charset=utf-8");
+    return new Response(200, TEXT_HEADERS, new BytesBody(text.getBytes(StandardCharsets.UTF_8)));
   }
 
   /// `200` with an HTML body.
   public static Response html(String html) {
-    return bytes(200, html.getBytes(StandardCharsets.UTF_8), "text/html; charset=utf-8");
+    return new Response(200, HTML_HEADERS, new BytesBody(html.getBytes(StandardCharsets.UTF_8)));
   }
 
   /// `200` with a value written as JSON.
@@ -39,13 +52,120 @@ public record Response(int status, List<Header> headers, ResponseBody body) {
 
   /// A status with a value written as JSON.
   public static Response json(int status, Object value) {
-    return bytes(status, Json.bytes(value), "application/json");
+    return new Response(status, JSON_HEADERS, new BytesBody(Json.bytes(value)));
   }
 
   /// A status with raw bytes and a content type.
   public static Response bytes(int status, byte[] content, String contentType) {
     return new Response(
         status, List.of(new Header("Content-Type", contentType)), new BytesBody(content));
+  }
+
+  /// Serves a file from disk inline with its probed MIME type (404 if missing or not a file).
+  public static Response file(Path path) {
+    return file(path, probeContentType(path));
+  }
+
+  /// Serves a file from disk inline with an explicit `contentType`.
+  public static Response file(Path path, String contentType) {
+    long size = requireRegularFileSize(path);
+    return new Response(
+        200,
+        List.of(
+            new Header("Content-Type", contentType),
+            new Header("Content-Length", Long.toString(size))),
+        new FileBody(path, size));
+  }
+
+  /// Serves a file as an attachment download using its filename.
+  public static Response download(Path path) {
+    Path fileName = path.getFileName();
+    return download(path, fileName == null ? "download" : fileName.toString());
+  }
+
+  /// Serves a file as an attachment download with `downloadName`.
+  public static Response download(Path path, String downloadName) {
+    long size = requireRegularFileSize(path);
+    return new Response(
+        200,
+        List.of(
+            new Header("Content-Type", probeContentType(path)),
+            new Header("Content-Length", Long.toString(size)),
+            new Header("Content-Disposition", attachmentHeader(downloadName))),
+        new FileBody(path, size));
+  }
+
+  /// Streams a chunked response body produced by `writer`.
+  public static Response stream(String contentType, StreamWriter writer) {
+    return new Response(
+        200,
+        List.of(new Header("Content-Type", contentType)),
+        new StreamBody(writer));
+  }
+
+  /// Streams a chunked attachment download produced by `writer`.
+  public static Response streamDownload(
+      String downloadName, String contentType, StreamWriter writer) {
+    return new Response(
+        200,
+        List.of(
+            new Header("Content-Type", contentType),
+            new Header("Content-Disposition", attachmentHeader(downloadName))),
+        new StreamBody(writer));
+  }
+
+  /// Streams Server-Sent Events (`text/event-stream`) produced by `writer`.
+  public static Response streamEvents(SseWriter writer) {
+    return new Response(
+        200,
+        List.of(
+            new Header("Content-Type", "text/event-stream; charset=utf-8"),
+            new Header("Cache-Control", "no-cache"),
+            new Header("Connection", "keep-alive"),
+            new Header("X-Accel-Buffering", "no")),
+        new StreamBody(out -> writer.write(new SseStream(out))));
+  }
+
+  private static long requireRegularFileSize(Path path) {
+    if (!Files.isRegularFile(path)) {
+      throw HttpException.notFound();
+    }
+    try {
+      return Files.size(path);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  private static String probeContentType(Path path) {
+    try {
+      String detected = Files.probeContentType(path);
+      if (detected != null && !detected.isBlank()) {
+        return detected;
+      }
+    } catch (IOException ignored) {
+    }
+    String name = path.getFileName() == null ? "" : path.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+    if (name.endsWith(".txt")) return "text/plain; charset=utf-8";
+    if (name.endsWith(".html") || name.endsWith(".htm")) return "text/html; charset=utf-8";
+    if (name.endsWith(".json")) return "application/json";
+    if (name.endsWith(".csv")) return "text/csv; charset=utf-8";
+    if (name.endsWith(".pdf")) return "application/pdf";
+    if (name.endsWith(".png")) return "image/png";
+    if (name.endsWith(".jpg") || name.endsWith(".jpeg")) return "image/jpeg";
+    return "application/octet-stream";
+  }
+
+  private static String attachmentHeader(String filename) {
+    String clean = filename.replace("\r", "").replace("\n", "").replace("\"", "'").replace("\\", "_");
+    int slash = clean.lastIndexOf('/');
+    if (slash >= 0) {
+      clean = clean.substring(slash + 1);
+    }
+    if (clean.isEmpty()) {
+      clean = "download";
+    }
+    return "attachment; filename=\"" + clean + "\"";
   }
 
   /// A status with no body.
@@ -217,12 +337,31 @@ public record Response(int status, List<Header> headers, ResponseBody body) {
     return null;
   }
 
-  /// The body as bytes; empty for no body.
+  /// The body as bytes; empty for no body. For [FileBody] or [StreamBody], materializes the
+  /// full content (primarily for tests and in-memory inspection).
   public byte[] bodyBytes() {
     return switch (body) {
       case BytesBody b -> b.content();
       case ViewBody v -> v.content();
       case EmptyBody e -> new byte[0];
+      case FileBody f -> {
+        try {
+          yield Files.readAllBytes(f.path());
+        } catch (IOException e) {
+          throw new UncheckedIOException(e);
+        }
+      }
+      case StreamBody s -> {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(256);
+        try {
+          s.writer().write(out);
+        } catch (RuntimeException e) {
+          throw e;
+        } catch (Exception e) {
+          throw new IllegalStateException("stream writer failed", e);
+        }
+        yield out.toByteArray();
+      }
     };
   }
 

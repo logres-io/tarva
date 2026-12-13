@@ -3,7 +3,7 @@
 ## Purpose
 
 Provide a non-blocking, Netty/Vert.x 5 SQL client backend behind Larajava's `SqlExecutor` seam so
-PostgreSQL, MySQL, and MariaDB applications can switch between JDBC/HikariCP and Vert.x SQL with a
+PostgreSQL, MySQL, and MariaDB applications can switch between JDBC and Vert.x SQL with a
 one-line bootstrap change — keeping the exact same blocking `DB`, `Query`, `Schema`, `Migrator`,
 and `Models` API on virtual threads, with zero reactive types exposed to user code.
 
@@ -20,7 +20,7 @@ and `Models` API on virtual threads, with zero reactive types exposed to user co
 ## Wiring
 
 ```java
-// Default (JDBC + HikariCP):
+// Default (JDBC):
 Application.configure(env)
     .withServices(Database.KEY, Database::boot)
 

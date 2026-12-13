@@ -212,6 +212,23 @@ final class VertxPostgresParityTest {
             DB.in(List.of(ada.id(), grace.id())));
         assertThat(names).containsExactly("Ada", "Grace");
 
+        // whereIn with whole numbers binds one array (`= any(?::bigint[])`); other values
+        // keep one placeholder each. Both must find the same rows on either backend.
+        assertThat(Models.query(PgUser.class)
+                .whereIn("id", List.of(ada.id(), grace.id())).orderBy("id").get())
+            .extracting(PgUser::name).containsExactly("Ada", "Grace");
+        assertThat(Models.query(PgUser.class)
+                .whereIn("id", List.of(Math.toIntExact(grace.id()))).get())
+            .extracting(PgUser::name).containsExactly("Grace");
+        assertThat(Models.query(PgUser.class).whereNotIn("id", List.of(ada.id())).get())
+            .extracting(PgUser::name).containsExactly("Grace");
+        assertThat(Models.query(PgUser.class)
+                .whereIn("name", List.of("Ada", "Grace")).orderBy("id").get())
+            .extracting(PgUser::name).containsExactly("Ada", "Grace");
+        assertThat(Models.query(PgArticle.class)
+                .whereIn("pg_user_id", List.of(ada.id(), grace.id())).get())
+            .hasSize(2);
+
         // 4. Transactions, nested savepoints, rollback, afterCommit
         AtomicInteger hooksFired = new AtomicInteger();
         DB.transaction(() -> {

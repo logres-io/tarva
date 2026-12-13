@@ -89,6 +89,7 @@ final class MetaWriter {
     List<ColumnSpec> columns = model.columns();
     List<RelationSpec> relations = model.relations();
     List<CountSpec> counts = model.counts();
+    List<AggregateSpec> aggregates = model.aggregates();
 
     line("/// The model metadata of [" + self + "]: its table, columns and relationships.");
     line("@" + nullMarked);
@@ -146,6 +147,18 @@ final class MetaWriter {
     }
     lines("  private final " + list + "<" + relationCount + "> counts = " + list + ".of(",
         countItems, ");");
+    if (!aggregates.isEmpty()) {
+      String relAgg = imports.use(Names.RELATION_AGGREGATE);
+      String aggKind = imports.use(Names.AGGREGATE_KIND);
+      List<String> aggItems = new ArrayList<>();
+      for (AggregateSpec a : aggregates) {
+        String vt = imports.use(a.valueType.boxed) + ".class";
+        aggItems.add("new " + relAgg + "(\"" + a.name + "\", \"" + a.relation + "\", \""
+            + a.column + "\", " + aggKind + "." + a.kind + ", " + vt + ")");
+      }
+      lines("  private final " + list + "<" + relAgg + "> aggregates = " + list + ".of(",
+          aggItems, ");");
+    }
     line("");
     line("  private " + metaName + "() {}");
 
@@ -167,6 +180,12 @@ final class MetaWriter {
         "return " + (createdAt != null ? createdAt.constant : "null") + ";");
     method("@" + nullable + " String updatedAtColumn()",
         "return " + (updatedAt != null ? updatedAt.constant : "null") + ";");
+    if (model.softDeleteColumn != null) {
+      ColumnSpec softDelete = model.columnBySqlName(model.softDeleteColumn);
+      method("@" + nullable + " String softDeleteColumn()",
+          "return " + (softDelete != null ? softDelete.constant : "\"" + model.softDeleteColumn + "\"")
+              + ";");
+    }
 
     override("boolean isNullable(String column)");
     line("    return switch (column) {");
@@ -257,15 +276,18 @@ final class MetaWriter {
     for (CountSpec c : counts) {
       line("    out.count(" + quote(Inflector.snake(c.name)) + ", model." + c.name + "());");
     }
+    for (AggregateSpec a : aggregates) {
+      line("    out.aggregate(" + quote(Inflector.snake(a.name)) + ", model." + a.name + "());");
+    }
     line("  }");
 
-    boolean hasSecret = false;
+    boolean hasCustomWrite = false;
     boolean hasEncrypted = false;
     for (ColumnSpec c : columns) {
-      hasSecret |= c.isSecret();
+      hasCustomWrite |= c.hasCustomWrite();
       hasEncrypted |= c.isEncrypted();
     }
-    if (hasSecret) {
+    if (hasCustomWrite) {
       method("boolean hasCustomWrite()", "return true;");
       override("@" + nullable + " Object encodeColumn(String column, @" + nullable + " Object value)");
       line("    return switch (column) {");
@@ -276,6 +298,8 @@ final class MetaWriter {
           line("      case " + c.constant + " -> " + components + ".encodeEncryptedJson(value);");
         } else if (c.type == ColumnType.PASSWORD_HASH) {
           line("      case " + c.constant + " -> " + components + ".encodePasswordHash(value);");
+        } else if (c.isJson()) {
+          line("      case " + c.constant + " -> " + components + ".encodeJson(value);");
         }
       }
       line("      default -> value;");
@@ -310,6 +334,10 @@ final class MetaWriter {
     }
     line("  }");
     method(list + "<" + relationCount + "> counts()", "return counts;");
+    if (!aggregates.isEmpty()) {
+      String relAgg = imports.use(Names.RELATION_AGGREGATE);
+      method(list + "<" + relAgg + "> aggregates()", "return aggregates;");
+    }
     line("}");
     return file();
   }
@@ -403,6 +431,18 @@ final class MetaWriter {
       case PASSWORD_HASH -> components
           + (c.nullable ? ".readPasswordHashOrNull" : ".readPasswordHash")
           + "(row, " + indexField(c) + ")";
+      case JSON -> components
+          + (c.nullable ? ".readJsonOrNull" : ".readJson")
+          + "(row, " + indexField(c) + ", " + imports.use(c.encryptedType) + ".class, "
+          + metaName + "." + c.constant + ")";
+      case JSON_LIST -> components
+          + (c.nullable ? ".readJsonListOrNull" : ".readJsonList")
+          + "(row, " + indexField(c) + ", " + imports.use(c.encryptedType) + ".class, "
+          + metaName + "." + c.constant + ")";
+      case JSON_MAP -> components
+          + (c.nullable ? ".readJsonMapOrNull" : ".readJsonMap")
+          + "(row, " + indexField(c) + ", " + imports.use(c.encryptedType) + ".class, "
+          + metaName + "." + c.constant + ")";
       default -> {
         String getter = c.nullable ? c.type.nullableGetter : c.type.getter;
         String type = c.type == ColumnType.ENUM ? ", " + imports.use(c.enumType) + ".class" : "";
@@ -433,6 +473,16 @@ final class MetaWriter {
             + "> " + fieldName + " = new " + imports.use(Names.TYPED_COLUMN) + "<>(" + c.constant
             + ", " + et + ".class);";
       }
+      case JSON -> {
+        String jt = imports.use(c.encryptedType);
+        yield "public static final " + imports.use(Names.TYPED_COLUMN) + "<" + self + ", " + jt
+            + "> " + fieldName + " = new " + imports.use(Names.TYPED_COLUMN) + "<>(" + c.constant
+            + ", " + jt + ".class);";
+      }
+      case JSON_LIST, JSON_MAP ->
+          "public static final " + imports.use(Names.TYPED_COLUMN) + "<" + self + ", Object> "
+              + fieldName + " = new " + imports.use(Names.TYPED_COLUMN) + "<>(" + c.constant
+              + ", Object.class);";
       default -> {
         String bt = imports.use(c.type.boxed);
         yield "public static final " + imports.use(Names.TYPED_COLUMN) + "<" + self + ", " + bt
@@ -450,7 +500,8 @@ final class MetaWriter {
         || n.equals("dbDefaultColumns")
         || n.equals("requiredColumns")
         || n.equals("relations")
-        || n.equals("counts")) {
+        || n.equals("counts")
+        || n.equals("aggregates")) {
       return n + "_";
     }
     return n;
@@ -461,6 +512,18 @@ final class MetaWriter {
     switch (spec) {
       case CountSpec count -> {
         return components + ".intOrNull(" + value + ", \"" + count.name + "\")";
+      }
+      case AggregateSpec agg -> {
+        String nameArg = "\"" + agg.name + "\"";
+        return switch (agg.valueType) {
+          case LONG -> components + ".longOrNull(" + value + ", " + nameArg + ")";
+          case INT -> components + ".intOrNull(" + value + ", " + nameArg + ")";
+          case DOUBLE -> components + ".doubleOrNull(" + value + ", " + nameArg + ")";
+          case BOOLEAN -> components + ".boolOrNull(" + value + ", " + nameArg + ")";
+          case DECIMAL -> components + ".decimalOrNull(" + value + ", " + nameArg + ")";
+          default -> components + ".nullable(" + value + ", "
+              + imports.use(agg.valueType.boxed) + ".class, " + nameArg + ")";
+        };
       }
       case RelationSpec r -> {
         String type = imports.use(r.related);
@@ -484,6 +547,12 @@ final class MetaWriter {
               + (c.nullable ? ".encryptedJsonOrNull" : ".encryptedJson") + "(" + value + ", "
               + imports.use(c.encryptedType) + ".class, " + c.constant + ")";
           case PASSWORD_HASH -> components + ".passwordHash" + suffix + args;
+          case JSON -> components + (c.nullable ? ".nullable" : ".required") + "(" + value + ", "
+              + imports.use(c.encryptedType) + ".class, " + c.constant + ")";
+          case JSON_LIST -> components + (c.nullable ? ".jsonListOrNull" : ".jsonList") + "("
+              + value + ", " + imports.use(c.encryptedType) + ".class, " + c.constant + ")";
+          case JSON_MAP -> components + (c.nullable ? ".jsonMapOrNull" : ".jsonMap") + "("
+              + value + ", " + imports.use(c.encryptedType) + ".class, " + c.constant + ")";
           default -> components + (c.nullable ? ".nullable" : ".required") + "(" + value + ", "
               + (c.type == ColumnType.BYTES ? "byte[]" : imports.use(c.type.boxed)) + ".class, "
               + c.constant + ")";

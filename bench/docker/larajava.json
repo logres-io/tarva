@@ -23,6 +23,7 @@
     "--enable-native-access=ALL-UNNAMED",
     "-XX:+UseSerialGC",
     "-Xmx64m",
+    "-Xmn32m",
     "-XX:CICompilerCount=2",
     "-XX:+UseCompactObjectHeaders",
     "-XX:TrimNativeHeapInterval=1000",
@@ -44,5 +45,5 @@
   "artifacts": [
     "../apps/larajava/out/linux-jdbc"
   ],
-  "notes": "JDBC/HikariCP on virtual threads, on the lean JVM settings: Serial GC, a 64 MB heap cap, two JIT compiler threads, native-heap trimming once a second, `MALLOC_ARENA_MAX=2`, and an AOT cache recorded in the image's own JDK during the build. The image is the stock Temurin JDK image plus the jars and the cache."
+  "notes": "JDBC on virtual threads (Larajava's own connection pool), on the lean JVM settings: Serial GC, a 64 MB heap cap of which 32 MB is the young generation, two JIT compiler threads, native-heap trimming once a second, `MALLOC_ARENA_MAX=2`, and an AOT cache recorded in the image's own JDK during the build. The image is the stock Temurin JDK image plus the jars and the cache."
 }

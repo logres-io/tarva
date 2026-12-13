@@ -111,6 +111,10 @@ final class PathPattern {
     return isStatic;
   }
 
+  List<String> parameterNames() {
+    return List.of(paramNames);
+  }
+
   /// The path with every parameter blanked, so `/a/{x}` and `/a/{y}` compare equal.
   String shape() {
     StringBuilder sb = new StringBuilder();

@@ -56,6 +56,18 @@ public final class Current {
     return Session.isBound();
   }
 
+  /// Reads an attribute stored on the current request scope, or `null` when absent or outside a request.
+  public static @Nullable Object requestAttribute(String key) {
+    return REQUEST.isBound() ? REQUEST.get().attribute(key) : null;
+  }
+
+  /// Stores an attribute on the current request scope.
+  public static void setRequestAttribute(String key, @Nullable Object value) {
+    if (REQUEST.isBound()) {
+      REQUEST.get().setAttribute(key, value);
+    }
+  }
+
   /// The current request's session; fails on routes without `StartSession`.
   public static Session session() {
     return Session.current();

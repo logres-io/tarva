@@ -51,8 +51,12 @@ final class ModelColumns extends ClassValue<ModelShape> {
         select.append(i == 0 ? "" : ", ").append(Identifiers.quote(dialect, qualified[i]));
       }
       selects[d] = select.toString();
+      String softDelete = meta.softDeleteColumn();
+      String softDeleteClause = softDelete == null
+          ? ""
+          : " and " + Identifiers.quote(dialect, table + "." + softDelete) + " is null";
       finds[d] = "select " + select + " from " + quotedTable + " where "
-          + Identifiers.quote(dialect, table + "." + key) + " = ? limit ?";
+          + Identifiers.quote(dialect, table + "." + key) + " = ?" + softDeleteClause + " limit ?";
       saves[d] = saved.isEmpty() ? null : update(dialect, quotedTable, saved) + whereKey;
       deletes[d] = "delete from " + quotedTable + whereKey;
     }

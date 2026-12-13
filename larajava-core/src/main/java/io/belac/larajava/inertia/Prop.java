@@ -33,6 +33,10 @@ public final class Prop {
   private @Nullable Instant expires;
   private @Nullable Duration ttl;
   private boolean fresh;
+  private boolean scroll;
+  private @Nullable ScrollMetadata scrollMetadata;
+  private String scrollWrapper = "data";
+  private @Nullable LivePropConfig live;
 
   Prop(@Nullable Object value, PropLoad load) {
     this.value = value;
@@ -53,6 +57,10 @@ public final class Prop {
     copy.expires = expires;
     copy.ttl = ttl;
     copy.fresh = fresh;
+    copy.scroll = scroll;
+    copy.scrollMetadata = scrollMetadata;
+    copy.scrollWrapper = scrollWrapper;
+    copy.live = live;
     return copy;
   }
 
@@ -146,6 +154,20 @@ public final class Prop {
     return this;
   }
 
+  /// Marks this prop as an Inertia v3 infinite-scroll prop wrapping paginated data.
+  Prop scroll(@Nullable ScrollMetadata metadata, String wrapper) {
+    this.scroll = true;
+    this.scrollMetadata = metadata;
+    this.scrollWrapper = wrapper;
+    return this;
+  }
+
+  /// Associates this prop with a broadcast channel and event so the client reloads it live.
+  public Prop live(String channel, String event) {
+    this.live = new LivePropConfig(channel, event);
+    return this;
+  }
+
   /// If working the value out fails, the failure is logged and the page is sent without the
   /// prop instead of failing as a whole.
   public Prop rescue() {
@@ -210,5 +232,21 @@ public final class Prop {
 
   boolean isFresh() {
     return fresh;
+  }
+
+  boolean isScroll() {
+    return scroll;
+  }
+
+  @Nullable ScrollMetadata scrollMetadata() {
+    return scrollMetadata;
+  }
+
+  String scrollWrapper() {
+    return scrollWrapper;
+  }
+
+  @Nullable LivePropConfig live() {
+    return live;
   }
 }

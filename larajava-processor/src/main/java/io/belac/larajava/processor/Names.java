@@ -6,12 +6,19 @@ final class Names {
 
   static final String MODEL_PACKAGE = "io.belac.larajava.database.model";
   static final String MODEL = MODEL_PACKAGE + ".Model";
+  static final String SOFT_DELETES = MODEL_PACKAGE + ".SoftDeletes";
   static final String DB_DEFAULT = MODEL_PACKAGE + ".DbDefault";
   static final String BELONGS_TO = MODEL_PACKAGE + ".BelongsTo";
   static final String HAS_ONE = MODEL_PACKAGE + ".HasOne";
   static final String HAS_MANY = MODEL_PACKAGE + ".HasMany";
   static final String BELONGS_TO_MANY = MODEL_PACKAGE + ".BelongsToMany";
   static final String COUNT = MODEL_PACKAGE + ".Count";
+  static final String SUM = MODEL_PACKAGE + ".Sum";
+  static final String AVG = MODEL_PACKAGE + ".Avg";
+  static final String MIN = MODEL_PACKAGE + ".Min";
+  static final String MAX = MODEL_PACKAGE + ".Max";
+  static final String EXISTS = MODEL_PACKAGE + ".Exists";
+  static final String JSON_COLUMN = MODEL_PACKAGE + ".JsonColumn";
   static final String COLUMN = "io.belac.larajava.database.Column";
   static final String NULLABLE = "org.jspecify.annotations.Nullable";
   static final String NULL_MARKED = "org.jspecify.annotations.NullMarked";
@@ -19,6 +26,8 @@ final class Names {
   static final String MODEL_META = MODEL_PACKAGE + ".ModelMeta";
   static final String RELATION = MODEL_PACKAGE + ".Relation";
   static final String RELATION_COUNT = MODEL_PACKAGE + ".RelationCount";
+  static final String RELATION_AGGREGATE = MODEL_PACKAGE + ".RelationAggregate";
+  static final String AGGREGATE_KIND = MODEL_PACKAGE + ".AggregateKind";
   static final String KEY_TYPE = MODEL_PACKAGE + ".KeyType";
   static final String COMPONENTS = MODEL_PACKAGE + ".Components";
   static final String MODEL_JSON_WRITER = MODEL_PACKAGE + ".ModelJsonWriter";

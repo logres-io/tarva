@@ -62,16 +62,22 @@ func cmdNew(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	pkg := fs.String("package", "app", "Base Java package (e.g. app or com.acme.blog)")
 	db := fs.String("database", "sqlite", "Database driver: sqlite or postgres")
+	frontend := fs.String("frontend", "react", "Frontend starter: react, vue, or svelte")
+	vue := fs.Bool("vue", false, "Use the Vue 3 + Inertia starter")
+	svelte := fs.Bool("svelte", false, "Use the Svelte 5 + Inertia starter")
 	larajavaDir := fs.String("larajava-dir", "", "Local Larajava repository path for includeBuild")
 	force := fs.Bool("force", false, "Allow scaffolding into a non-empty directory")
 
-	// Allow flags either before or after the project name (e.g. `lj new myapp --database=postgres`).
+	// Allow flags either before or after the project name (e.g. `lj new myapp --database=postgres --vue`).
 	var positional []string
 	var flagArgs []string
 	for i := 0; i < len(args); i++ {
 		if strings.HasPrefix(args[i], "-") {
 			flagArgs = append(flagArgs, args[i])
-			if !strings.Contains(args[i], "=") && args[i] != "--force" && args[i] != "-force" && i+1 < len(args) {
+			isBoolFlag := args[i] == "--force" || args[i] == "-force" ||
+				args[i] == "--vue" || args[i] == "-vue" ||
+				args[i] == "--svelte" || args[i] == "-svelte"
+			if !strings.Contains(args[i], "=") && !isBoolFlag && i+1 < len(args) {
 				i++
 				flagArgs = append(flagArgs, args[i])
 			}
@@ -83,8 +89,15 @@ func cmdNew(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if len(positional) != 1 {
-		fmt.Fprintln(stderr, "Usage: lj new <project-name> [--package=app] [--database=sqlite|postgres] [--larajava-dir=<path>] [--force]")
+		fmt.Fprintln(stderr, "Usage: lj new <project-name> [--package=app] [--database=sqlite|postgres] [--frontend=react|vue|svelte|--vue|--svelte] [--larajava-dir=<path>] [--force]")
 		return 2
+	}
+
+	selectedFrontend := *frontend
+	if *vue {
+		selectedFrontend = "vue"
+	} else if *svelte {
+		selectedFrontend = "svelte"
 	}
 
 	res, err := scaffold.Create(scaffold.Options{
@@ -92,6 +105,7 @@ func cmdNew(args []string, stdout, stderr io.Writer) int {
 		TargetDir:   positional[0],
 		BasePackage: *pkg,
 		Database:    *db,
+		Frontend:    selectedFrontend,
 		LarajavaDir: *larajavaDir,
 		Force:       *force,
 	})

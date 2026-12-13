@@ -64,7 +64,7 @@ frontend: `resources/js/pages/Welcome.tsx` is rendered by `handlers/Home.java` t
 |---|---|
 | `larajava-core` | Config and `.env`, routing, middleware, requests and responses, services, tasks, threads, error rendering, validation and typed inputs, Inertia, Vite, public files |
 | `larajava-http-vertx` | The HTTP server: one or two Vert.x event loops (`HTTP_EVENT_LOOPS`), one virtual thread per request |
-| `larajava-database` | Connections on HikariCP with virtual threads, raw queries, transactions, the query builder, the schema builder, migrations, models and relationships, pagination, database validation rules, database session/rate-limit/cache/lock/semaphore stores |
+| `larajava-database` | Connections from a pool made for virtual threads, raw queries, transactions, the query builder, the schema builder, migrations, models and relationships, pagination, database validation rules, database session/rate-limit/cache/lock/semaphore stores |
 | `larajava-redis` | Virtual-thread-native RESP2 Redis/Valkey client (zero third-party deps, zero platform threads), `RedisCacheStore` (cache, atomic locks, Lua ZSET semaphores), `RedisRateLimitStore` |
 | `larajava-processor` | The annotation processor: writes model metadata and input binders as plain source during `javac` |
 | `larajava-views` | JTE 3.2.5 compiled, contextually auto-escaped HTML templates with package namespaces, fragments, and `JteHelpers` |

@@ -230,6 +230,16 @@ final class Grammar {
     return dialect == Dialect.SQLITE ? "" : " for update";
   }
 
+  /// `for update skip locked`; nothing on SQLite.
+  String lockForUpdateSkipLocked() {
+    return dialect == Dialect.SQLITE ? "" : " for update skip locked";
+  }
+
+  /// `for update nowait`; nothing on SQLite.
+  String lockForUpdateNoWait() {
+    return dialect == Dialect.SQLITE ? "" : " for update nowait";
+  }
+
   /// The suffix of `sharedLock()`; nothing on SQLite.
   String sharedLock() {
     return switch (dialect) {
@@ -237,6 +247,16 @@ final class Grammar {
       case MYSQL, MARIADB -> " lock in share mode";
       case SQLITE -> "";
     };
+  }
+
+  /// `for share skip locked`; nothing on SQLite.
+  String sharedLockSkipLocked() {
+    return dialect == Dialect.SQLITE ? "" : " for share skip locked";
+  }
+
+  /// `for share nowait`; nothing on SQLite.
+  String sharedLockNoWait() {
+    return dialect == Dialect.SQLITE ? "" : " for share nowait";
   }
 
   // ---- Reads -----------------------------------------------------------------------------
@@ -254,6 +274,36 @@ final class Grammar {
   }
 
   private void selectInto(SqlBuilder out, Query q, int limit) {
+    List<UnionClause> unions = q.unions();
+    if (unions != null && !unions.isEmpty()) {
+      boolean parenArms = dialect != Dialect.SQLITE;
+      if (parenArms) {
+        out.append('(');
+      }
+      selectBase(out, q);
+      if (parenArms) {
+        out.append(')');
+      }
+      for (UnionClause u : unions) {
+        out.append(u.all() ? " union all " : " union ");
+        if (parenArms) {
+          out.append('(').append(u.sql()).append(')');
+        } else {
+          out.append(u.sql());
+        }
+      }
+      orders(out, q);
+      limitOffset(out, limit, q.offsetValue());
+      out.append(q.lock());
+      return;
+    }
+    selectBase(out, q);
+    orders(out, q);
+    limitOffset(out, limit, q.offsetValue());
+    out.append(q.lock());
+  }
+
+  private void selectBase(SqlBuilder out, Query q) {
     out.append(q.isDistinct() ? "select distinct " : "select ");
     if (q.columns().isEmpty()) {
       out.append('*');
@@ -261,14 +311,35 @@ final class Grammar {
       out.append(q.columns());
     }
     from(out, q, null, null);
-    orders(out, q);
-    limitOffset(out, limit, q.offsetValue());
-    out.append(q.lock());
   }
 
   /// One column of the query's rows (for `value` and `pluck`).
   SqlBuilder column(Query q, String column, int limit) {
     SqlBuilder out = statement(q, limitArgs(limit, q.offsetValue()));
+    List<UnionClause> unions = q.unions();
+    if (unions != null && !unions.isEmpty()) {
+      boolean parenArms = dialect != Dialect.SQLITE;
+      if (parenArms) {
+        out.append('(');
+      }
+      select(out.append(q.isDistinct() ? "select distinct " : "select "), column);
+      from(out, q, null, null);
+      if (parenArms) {
+        out.append(')');
+      }
+      for (UnionClause u : unions) {
+        out.append(u.all() ? " union all " : " union ");
+        if (parenArms) {
+          out.append('(').append(u.sql()).append(')');
+        } else {
+          out.append(u.sql());
+        }
+      }
+      orders(out, q);
+      limitOffset(out, limit, q.offsetValue());
+      out.append(q.lock());
+      return out;
+    }
     select(out.append(q.isDistinct() ? "select distinct " : "select "), column);
     from(out, q, null, null);
     orders(out, q);
@@ -296,17 +367,16 @@ final class Grammar {
     return out;
   }
 
-  /// `select count(*)` of the rows a grouped or distinct query returns.
+  /// `select count(*)` of the rows a grouped, distinct, or unioned query returns.
   SqlBuilder countRows(Query q) {
     SqlBuilder out = statement(q, 0, 64);
     out.append("select count(*)").append(aggregateAlias).append(" from (");
-    out.append(q.isDistinct() ? "select distinct " : "select ");
-    if (q.columns().isEmpty()) {
-      out.append('*');
+    List<UnionClause> unions = q.unions();
+    if (unions != null && !unions.isEmpty()) {
+      selectInto(out, q, -1);
     } else {
-      out.append(q.columns());
+      selectBase(out, q);
     }
-    from(out, q, null, null);
     return out.append(") as ").append(wrap("aggregate_table"));
   }
 
@@ -325,6 +395,84 @@ final class Grammar {
     out.append(" order by ").append(quotedKey).append(" asc");
     limitOffset(out, size, -1);
     return out.append(q.lock());
+  }
+
+  /// One keyset page for `cursorPaginate`: applies the cursor comparison across `orders`,
+  /// orders in forward or reversed direction, and limits to `size + 1` rows.
+  SqlBuilder cursorPage(
+      Query q,
+      List<OrderSpec> orders,
+      @Nullable List<@Nullable Object> cursorValues,
+      boolean reverse,
+      int limit) {
+    SqlBuilder out = statement(q, (cursorValues == null ? 0 : orders.size() * 2) + 1, 64);
+    out.append(q.isDistinct() ? "select distinct " : "select ");
+    if (q.columns().isEmpty()) {
+      out.append('*');
+    } else {
+      out.append(q.columns());
+    }
+    SqlBuilder sub = q.fromSub();
+    if (sub != null) {
+      out.append(" from (").append(sub).append(") as ").append(wrap(q.table()));
+    } else {
+      table(out.append(" from "), q.tableName());
+    }
+    if (!q.joins().isEmpty()) {
+      out.append(q.joins());
+    }
+    boolean hasWheres = !q.wheres().isEmpty();
+    if (cursorValues != null) {
+      out.append(" where ");
+      if (hasWheres) {
+        out.append('(').append(q.wheres()).append(") and (");
+      }
+      appendCursorCondition(out, orders, cursorValues, reverse, 0);
+      if (hasWheres) {
+        out.append(')');
+      }
+    } else if (hasWheres) {
+      out.append(" where ").append(q.wheres());
+    }
+    if (!q.groups().isEmpty()) {
+      out.append(" group by ").append(q.groups());
+    }
+    if (!q.havings().isEmpty()) {
+      out.append(" having ").append(q.havings());
+    }
+    out.append(" order by ");
+    for (int i = 0; i < orders.size(); i++) {
+      if (i > 0) {
+        out.append(", ");
+      }
+      OrderSpec spec = orders.get(i);
+      boolean asc = reverse ? !spec.ascending() : spec.ascending();
+      name(out, spec.column()).append(asc ? " asc" : " desc");
+    }
+    limitOffset(out, limit, -1);
+    return out.append(q.lock());
+  }
+
+  private void appendCursorCondition(
+      SqlBuilder out,
+      List<OrderSpec> orders,
+      List<@Nullable Object> values,
+      boolean reverse,
+      int index) {
+    OrderSpec spec = orders.get(index);
+    boolean asc = reverse ? !spec.ascending() : spec.ascending();
+    String op = asc ? " > " : " < ";
+    Object value = values.get(index);
+    if (index == orders.size() - 1) {
+      name(out, spec.column()).append(op).value(value);
+      return;
+    }
+    out.append('(');
+    name(out, spec.column()).append(op).value(value);
+    out.append(" or (");
+    name(out, spec.column()).append(" = ").value(value).append(" and ");
+    appendCursorCondition(out, orders, values, reverse, index + 1);
+    out.append("))");
   }
 
   /// A builder for a statement on `q`, sized for its parts so the text is not copied as it
@@ -346,7 +494,12 @@ final class Grammar {
   /// ` from t joins where … group by … having …`; `afterKey`, when given, adds `and key > ?`
   /// to the wheres.
   private void from(SqlBuilder out, Query q, @Nullable String afterKey, @Nullable Object after) {
-    table(out.append(" from "), q.tableName());
+    SqlBuilder sub = q.fromSub();
+    if (sub != null) {
+      out.append(" from (").append(sub).append(") as ").append(wrap(q.table()));
+    } else {
+      table(out.append(" from "), q.tableName());
+    }
     if (!q.joins().isEmpty()) {
       out.append(q.joins());
     }

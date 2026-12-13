@@ -1,9 +1,16 @@
 package io.belac.larajava.routing;
 
 import io.belac.larajava.http.Handler;
+import io.belac.larajava.http.HttpException;
 import io.belac.larajava.http.Method;
 import io.belac.larajava.http.Middleware;
 import io.belac.larajava.http.PathParams;
+import io.belac.larajava.http.Response;
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -96,7 +103,50 @@ public final class RouteTable {
         b.excludedMiddlewareNames(),
         b.excludedMiddlewareTypes(),
         label);
-    return compose(chain, b.handler(), boundary);
+    Handler target = b.handler();
+    long maxBytes = b.maxBodyBytes();
+    if (maxBytes >= 0) {
+      Handler inner = target;
+      target = request -> {
+        if (request.body().length > maxBytes) {
+          throw new HttpException(413, "Payload Too Large");
+        }
+        return inner.handle(request);
+      };
+    }
+    Duration timeout = b.timeout();
+    if (timeout != null) {
+      Handler inner = target;
+      long timeoutMs = Math.max(1L, timeout.toMillis());
+      target = request -> {
+        CompletableFuture<Response> cf = new CompletableFuture<>();
+        io.belac.larajava.foundation.ScopeSnapshot snap =
+            io.belac.larajava.foundation.ScopeSnapshot.capture(true);
+        Thread worker = Thread.startVirtualThread(() -> {
+          try {
+            cf.complete(snap.call(() -> inner.handle(request)));
+          } catch (Throwable t) {
+            cf.completeExceptionally(t);
+          }
+        });
+        try {
+          return cf.get(timeoutMs, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+          worker.interrupt();
+          throw new HttpException(504, "Gateway Timeout");
+        } catch (ExecutionException e) {
+          Throwable cause = e.getCause();
+          if (cause instanceof Exception ex) {
+            throw ex;
+          }
+          if (cause instanceof Error err) {
+            throw err;
+          }
+          throw new IllegalStateException(cause);
+        }
+      };
+    }
+    return compose(chain, target, boundary);
   }
 
   /// Wraps a handler in middleware, first in the list outermost. Built once, not per request.

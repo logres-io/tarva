@@ -21,8 +21,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 ///   hashing passwords, resizing images, compressing large payloads.
 /// - **Timers** run on one scheduler whose worker is a virtual thread.
 ///
-/// Libraries get their threads from here too. A connection pool such as HikariCP is handed
-/// [#virtual(String)] as its thread factory and [#scheduler()] for housekeeping, so it never
+/// Libraries get their threads from here too. The database connection pool, for one, uses
+/// [#virtual(String)] for its helpers and [#scheduler()] for housekeeping, so it never
 /// starts platform threads of its own.
 public final class Threads implements AutoCloseable {
 

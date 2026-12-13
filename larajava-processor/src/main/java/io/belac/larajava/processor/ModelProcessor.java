@@ -21,6 +21,8 @@ public final class ModelProcessor extends AbstractProcessor {
 
   /// Models waiting for a later round, by qualified name.
   private final List<String> deferred = new ArrayList<>();
+  /// Model records and generated metadata types collected across rounds for GraalVM metadata.
+  private final List<String> nativeTypes = new ArrayList<>();
 
   public ModelProcessor() {}
 
@@ -49,6 +51,10 @@ public final class ModelProcessor extends AbstractProcessor {
       models.addAll(round.getElementsAnnotatedWith(model));
     }
     if (round.processingOver()) {
+      NativeMetadataWriter.writeReflectConfig(
+          processingEnv,
+          "META-INF/native-image/larajava-models/reflect-config.json",
+          nativeTypes);
       return false;
     }
     ModelReader reader = new ModelReader(processingEnv);
@@ -67,9 +73,13 @@ public final class ModelProcessor extends AbstractProcessor {
 
   /// Writes `<Name>_` and `<Name>_Rows`.
   private void write(ModelSpec spec) {
-    write(spec, MetaWriter.qualified(spec, MetaWriter.className(spec)), MetaWriter.write(spec));
-    write(spec, MetaWriter.qualified(spec, MetaWriter.rowsClassName(spec)),
-        MetaWriter.writeRows(spec));
+    String metaName = MetaWriter.qualified(spec, MetaWriter.className(spec));
+    String rowsName = MetaWriter.qualified(spec, MetaWriter.rowsClassName(spec));
+    write(spec, metaName, MetaWriter.write(spec));
+    write(spec, rowsName, MetaWriter.writeRows(spec));
+    nativeTypes.add(spec.type.getQualifiedName().toString());
+    nativeTypes.add(metaName);
+    nativeTypes.add(rowsName);
   }
 
   private void write(ModelSpec spec, String name, String source) {

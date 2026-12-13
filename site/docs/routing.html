@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Routing · Seroni</title>
+<link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+<script>document.documentElement.dataset.theme = localStorage.getItem('theme') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="bar">
+    <button class="icon-btn menu-btn" type="button" aria-label="Show the navigation">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+    <a class="brand" href="../index.html" aria-label="Seroni home"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#f5a524"/><path d="M21.5 11.2c-1-1.7-2.9-2.7-5.3-2.7-3.200 0-5.400 1.700-5.400 4.200 0 5.300 8.700 2.600 8.700 6.300 0 1.300-1.300 2.200-3.200 2.200-2 0-3.500-.9-4.300-2.500" fill="none" stroke="#1d1400" stroke-width="3" stroke-linecap="round"/></svg>Seroni</a>
+    <nav aria-label="Main">
+      <a href="installation.html" aria-current="true">Documentation</a>
+      <a href="../index.html#performance">Performance</a>
+    </nav>
+    <div class="right">
+      <label class="search" for="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.500-3.500"/></svg>
+        <input id="search" type="search" placeholder="Filter the pages" autocomplete="off">
+        <kbd>/</kbd>
+      </label>
+      <button class="icon-btn theme" type="button" aria-label="Switch between light and dark">
+        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/></svg>
+        <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.500A8 8 0 0 1 9.500 4a8 8 0 1 0 10.500 10.500z"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<div class="docs">
+  <aside class="side" aria-label="Documentation pages">
+<select class="version" id="version" aria-label="Version"><option>0.1 (snapshot)</option></select>
+<h4>Prologue</h4><ul>
+<li><span>Release notes</span></li>
+<li><span>Parity with Laravel</span></li>
+<li><span>Contributing</span></li>
+</ul>
+<h4>Getting started</h4><ul>
+<li><a href="installation.html">Installation</a></li>
+<li><span>Configuration</span></li>
+<li><span>Directory structure</span></li>
+<li><span>The CLI</span></li>
+<li><span>Deployment</span></li>
+</ul>
+<h4>The basics</h4><ul>
+<li><a href="routing.html" aria-current="page">Routing</a></li>
+<li><span>Middleware</span></li>
+<li><span>Requests</span></li>
+<li><span>Responses</span></li>
+<li><span>Validation</span></li>
+<li><span>Error handling</span></li>
+<li><span>Logging</span></li>
+</ul>
+<h4>Database</h4><ul>
+<li><span>Getting started</span></li>
+<li><span>Query builder</span></li>
+<li><span>Pagination</span></li>
+<li><span>Migrations</span></li>
+<li><span>Seeding and factories</span></li>
+</ul>
+<h4>Models</h4><ul>
+<li><span>Defining models</span></li>
+<li><span>Relationships</span></li>
+<li><span>Eager loading</span></li>
+<li><span>Soft deletes</span></li>
+</ul>
+<h4>Digging deeper</h4><ul>
+<li><span>Console commands</span></li>
+<li><span>Cache</span></li>
+<li><span>Events</span></li>
+<li><span>File storage</span></li>
+<li><span>HTTP client</span></li>
+<li><span>Mail</span></li>
+<li><span>Notifications</span></li>
+<li><span>Processes</span></li>
+<li><span>Queues</span></li>
+<li><span>Rate limiting</span></li>
+<li><span>Task scheduling</span></li>
+</ul>
+<h4>Frontend</h4><ul>
+<li><span>Views</span></li>
+<li><span>Inertia and Vite</span></li>
+</ul>
+<h4>Security</h4><ul>
+<li><span>Authentication</span></li>
+<li><span>Authorization</span></li>
+<li><span>Sessions</span></li>
+<li><span>Hashing</span></li>
+<li><span>Signed URLs</span></li>
+</ul>
+<h4>Performance</h4><ul>
+<li><span>Threads and memory</span></li>
+<li><span>Benchmarks</span></li>
+<li><span>Native image</span></li>
+</ul>
+<h4>Testing</h4><ul>
+<li><span>Getting started</span></li>
+<li><span>HTTP tests</span></li>
+<li><span>Database tests</span></li>
+</ul>
+<p class="hint">Greyed pages are planned and not written yet.</p>
+  </aside>
+
+  <main class="page">
+    <article class="prose">
+      <span class="crumb">The basics</span>
+      <h1>Routing</h1>
+      <p class="lead">Routes map a URI to a handler. They are ordinary Java, registered in one place and checked by the compiler.</p>
+<h2 id="basic">Basic routing<a class="anchor" href="#basic" aria-label="Link to this section">#</a></h2>
+<p>A route is a URI and a handler. A handler takes the <code>Request</code> and returns a <code>Response</code>; it can be a lambda or a reference to a static method.</p>
+<div class="code"><div class="code-head"><span class="file">app/routes/Web.java</span><button class="copy" type="button">Copy</button></div><pre><code><span class="k">public final class</span> <span class="t">Web</span> {
+
+  <span class="k">public static void</span> routes(<span class="t">Router</span> router) {
+    router.get(<span class="s">"/"</span>, request -> <span class="t">Response</span>.html(<span class="s">"&lt;h1&gt;Hello&lt;/h1&gt;"</span>))
+        .name(<span class="s">"home"</span>);
+
+    router.get(<span class="s">"/hello/{name}"</span>, <span class="t">Greetings</span>::show).name(<span class="s">"hello"</span>);
+  }
+}</code></pre></div>
+<p>Route files are plain classes. The app lists them where it boots:</p>
+<div class="code"><div class="code-head"><span class="file">app/bootstrap/App.java</span><button class="copy" type="button">Copy</button></div><pre><code><span class="k">return</span> <span class="t">Application</span>.configure(env)
+    .withRouting(<span class="t">Web</span>::routes)
+    .withRouting(<span class="t">Api</span>::routes)
+    .withServer(<span class="t">VertxHttpServer</span>.factory());</code></pre></div>
+<div class="callout"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.500v.500"/></svg></span><p>Nothing is found by scanning. A route exists because <code>App.java</code> names the class that registers it, so what the app serves can be read from the code.</p></div>
+<h3 id="methods">The router's methods<a class="anchor" href="#methods" aria-label="Link to this section">#</a></h3>
+<p>There is one method for each HTTP verb, <code>any</code> for all of them and <code>match</code> for a set.</p>
+<div class="code"><div class="code-head"><span class="file">Router</span><button class="copy" type="button">Copy</button></div><pre><code>router.get(uri, handler);
+router.post(uri, handler);
+router.put(uri, handler);
+router.patch(uri, handler);
+router.delete(uri, handler);
+router.options(uri, handler);
+
+router.any(<span class="s">"/ping"</span>, <span class="t">Ping</span>::answer);
+router.match(<span class="t">Set</span>.of(<span class="t">Method</span>.GET, <span class="t">Method</span>.POST), <span class="s">"/search"</span>, <span class="t">Search</span>::run);</code></pre></div>
+<h3 id="views">Routes that only render<a class="anchor" href="#views" aria-label="Link to this section">#</a></h3>
+<p>A route that does nothing but render a view or an Inertia page needs no handler.</p>
+<div class="code"><div class="code-head"><span class="file">app/routes/Web.java</span><button class="copy" type="button">Copy</button></div><pre><code>router.view(<span class="s">"/about"</span>, <span class="s">"about"</span>);
+router.inertia(<span class="s">"/"</span>, <span class="s">"Welcome"</span>);</code></pre></div>
+<h2 id="parameters">Route parameters<a class="anchor" href="#parameters" aria-label="Link to this section">#</a></h2>
+<p>A segment in braces is a parameter. Read it from the request by name.</p>
+<div class="code"><div class="code-head"><span class="file">app/handlers/Greetings.java</span><button class="copy" type="button">Copy</button></div><pre><code>router.get(<span class="s">"/hello/{name}"</span>, <span class="t">Greetings</span>::show);
+
+<span class="c">/// GET /hello/{name}</span>
+<span class="k">public static</span> <span class="t">Response</span> show(<span class="t">Request</span> request) {
+  <span class="t">String</span> name = request.param(<span class="s">"name"</span>);
+  <span class="k">return</span> <span class="t">Response</span>.text(<span class="s">"Hello, "</span> + name);
+}</code></pre></div>
+<h3 id="constraints">Constraints<a class="anchor" href="#constraints" aria-label="Link to this section">#</a></h3>
+<p>A constraint limits what a parameter matches. A request that does not match goes on to the next route, and to a 404 when there is none.</p>
+<div class="code"><div class="code-head"><span class="file">app/routes/Web.java</span><button class="copy" type="button">Copy</button></div><pre><code>router.get(<span class="s">"/hello/{name}"</span>, <span class="t">Greetings</span>::show).whereAlpha(<span class="s">"name"</span>);
+router.get(<span class="s">"/primes/{limit}"</span>, <span class="t">Primes</span>::count).whereNumber(<span class="s">"limit"</span>);</code></pre></div>
+<h2 id="named">Named routes<a class="anchor" href="#named" aria-label="Link to this section">#</a></h2>
+<p>Give a route a name, then refer to it by that name when you redirect or build a URL. The URI can change without the callers changing.</p>
+<div class="code"><div class="code-head"><span class="file">app/routes/Web.java</span><button class="copy" type="button">Copy</button></div><pre><code>router.get(<span class="s">"/hello/{name}"</span>, <span class="t">Greetings</span>::show).name(<span class="s">"hello"</span>);
+
+router.get(<span class="s">"/hi/{name}"</span>, request ->
+    <span class="t">Redirect</span>.route(<span class="s">"hello"</span>, <span class="s">"name"</span>, request.param(<span class="s">"name"</span>)));</code></pre></div>
+<h2 id="groups">Groups<a class="anchor" href="#groups" aria-label="Link to this section">#</a></h2>
+<p>A group shares a URI prefix, a name prefix and middleware among its routes. Groups nest.</p>
+<div class="code"><div class="code-head"><span class="file">app/routes/Api.java</span><button class="copy" type="button">Copy</button></div><pre><code>router.prefix(<span class="s">"/api"</span>).name(<span class="s">"api."</span>).group(api -> {
+  api.get(<span class="s">"/posts"</span>, <span class="t">Posts</span>::index).name(<span class="s">"posts.index"</span>);
+  api.get(<span class="s">"/posts/{post}"</span>, <span class="t">Posts</span>::show).name(<span class="s">"posts.show"</span>);
+
+  api.middleware(<span class="s">"api"</span>).group(secured -> {
+    secured.post(<span class="s">"/posts"</span>, <span class="t">Posts</span>::store).name(<span class="s">"posts.store"</span>);
+    secured.delete(<span class="s">"/posts/{post}"</span>, <span class="t">Posts</span>::destroy).name(<span class="s">"posts.destroy"</span>);
+  });
+});</code></pre></div>
+<p>The two secured routes are <code>POST /api/posts</code> and <code>DELETE /api/posts/{post}</code>, named <code>api.posts.store</code> and <code>api.posts.destroy</code>, behind the <code>api</code> middleware group.</p>
+<h2 id="binding">Route-model binding<a class="anchor" href="#binding" aria-label="Link to this section">#</a></h2>
+<p>Ask for the model a parameter names. When the value is not a key, or no row has it, the request answers 404 and your handler does not continue.</p>
+<div class="code"><div class="code-head"><span class="file">app/handlers/Posts.java</span><button class="copy" type="button">Copy</button></div><pre><code><span class="c">/// GET /api/posts/{post}</span>
+<span class="k">public static</span> <span class="t">Response</span> show(<span class="t">Request</span> request) {
+  <span class="t">Post</span> post = <span class="t">Models</span>.fromRoute(<span class="t">Post</span>.<span class="k">class</span>, <span class="s">"post"</span>);
+  <span class="k">return</span> <span class="t">Response</span>.json(post);
+}</code></pre></div>
+<h2 id="fallback">Fallback route<a class="anchor" href="#fallback" aria-label="Link to this section">#</a></h2>
+<p>The fallback handles a request that no other route matched.</p>
+<div class="code"><div class="code-head"><span class="file">app/routes/Web.java</span><button class="copy" type="button">Copy</button></div><pre><code>router.fallback(request -> <span class="t">Response</span>.text(<span class="s">"Nothing here."</span>));</code></pre></div>
+<h2 id="listing">Listing the routes<a class="anchor" href="#listing" aria-label="Link to this section">#</a></h2>
+<div class="code"><div class="code-head"><span class="file">Terminal</span><button class="copy" type="button">Copy</button></div><pre><code data-copy="./artisan route:list"><span class="p">$ </span>./artisan route:list</code></pre></div>
+<h2 id="from-laravel">Coming from Laravel<a class="anchor" href="#from-laravel" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>Laravel</th><th>Seroni</th></tr></thead><tbody><tr><td><code>Route::get('/posts', [PostController::class, 'index'])</code></td><td><code>router.get("/posts", Posts::index)</code></td></tr><tr><td><code>Route::prefix('api')-&gt;group(...)</code></td><td><code>router.prefix("/api").group(api -&gt; ...)</code></td></tr><tr><td><code>-&gt;name('posts.show')</code></td><td><code>.name("posts.show")</code></td></tr><tr><td><code>-&gt;whereNumber('id')</code></td><td><code>.whereNumber("id")</code></td></tr><tr><td><code>Route::fallback(...)</code></td><td><code>router.fallback(...)</code></td></tr><tr><td><code>php artisan route:list</code></td><td><code>./artisan route:list</code></td></tr></tbody></table></div>
+      <nav class="pager" aria-label="Pages"><a href="installation.html"><small>Previous</small><b>Installation</b></a></nav>
+    </article>
+  </main>
+
+  <aside class="toc" aria-label="On this page">
+    <h4>On this page</h4>
+    <ul>
+<li><a href="#basic">Basic routing</a>
+<ul>
+<li><a href="#methods">The router's methods</a></li>
+<li><a href="#views">Routes that only render</a></li>
+</ul></li>
+<li><a href="#parameters">Route parameters</a>
+<ul>
+<li><a href="#constraints">Constraints</a></li>
+</ul></li>
+<li><a href="#named">Named routes</a>
+</li>
+<li><a href="#groups">Groups</a>
+</li>
+<li><a href="#binding">Route-model binding</a>
+</li>
+<li><a href="#fallback">Fallback route</a>
+</li>
+<li><a href="#listing">Listing the routes</a>
+</li>
+<li><a href="#from-laravel">Coming from Laravel</a>
+</li>
+    </ul>
+  </aside>
+</div>
+
+<script src="../assets/site.js"></script>
+</body>
+</html>

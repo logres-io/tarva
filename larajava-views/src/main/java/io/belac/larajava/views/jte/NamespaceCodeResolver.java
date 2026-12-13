@@ -6,8 +6,13 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /// JTE [CodeResolver] supporting a primary views directory plus package namespaces (`vendor/<ns>/`
@@ -51,6 +56,35 @@ final class NamespaceCodeResolver implements CodeResolver {
   @Override
   public boolean exists(String name) {
     return locate(name) != null;
+  }
+
+  @Override
+  public List<String> resolveAllTemplateNames() {
+    Set<String> names = new LinkedHashSet<>();
+    collectJteFiles(root, "", names);
+    for (Map.Entry<String, Path> entry : namespaces.entrySet()) {
+      collectJteFiles(entry.getValue(), "_ns/" + entry.getKey() + "/", names);
+    }
+    return new ArrayList<>(names);
+  }
+
+  private static void collectJteFiles(Path base, String prefix, Set<String> out) {
+    if (!Files.isDirectory(base)) {
+      return;
+    }
+    try (Stream<Path> stream = Files.walk(base)) {
+      stream
+          .filter(Files::isRegularFile)
+          .forEach(
+              file -> {
+                String rel = base.relativize(file).toString().replace('\\', '/');
+                if (rel.endsWith(".jte")) {
+                  out.add(prefix + rel);
+                }
+              });
+    } catch (IOException e) {
+      throw new UncheckedIOException("failed to scan templates in " + base, e);
+    }
   }
 
   private @Nullable Path locate(String templatePath) {

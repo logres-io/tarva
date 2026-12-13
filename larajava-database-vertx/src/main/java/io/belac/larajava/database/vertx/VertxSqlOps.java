@@ -36,7 +36,7 @@ final class VertxSqlOps {
   }
 
   void query(SqlClient client, String sql, @Nullable Object[] args, RowSink sink) {
-    long started = System.nanoTime();
+    long started = QueryLog.started();
     try {
       String wireSql = wireSql(sql);
       Tuple tuple = VertxTuples.bind(args, dialect);
@@ -54,7 +54,7 @@ final class VertxSqlOps {
   }
 
   ExecResult update(SqlClient client, String sql, @Nullable Object[] args) {
-    long started = System.nanoTime();
+    long started = QueryLog.started();
     try {
       String wireSql = wireSql(sql);
       Tuple tuple = VertxTuples.bind(args, dialect);
@@ -74,7 +74,7 @@ final class VertxSqlOps {
   }
 
   void script(SqlClient client, String sql) {
-    long started = System.nanoTime();
+    long started = QueryLog.started();
     try {
       await(sql, client.query(sql).execute());
     } finally {

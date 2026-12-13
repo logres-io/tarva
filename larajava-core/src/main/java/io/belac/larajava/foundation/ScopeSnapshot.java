@@ -10,15 +10,15 @@ import org.jspecify.annotations.Nullable;
 /// Scoped values reach other threads only through `StructuredTaskScope`, which is still a preview
 /// API, so tasks re-bind them from this snapshot instead.
 @ValueBased
-record ScopeSnapshot(@Nullable Application app, @Nullable RequestScope request) {
+public record ScopeSnapshot(@Nullable Application app, @Nullable RequestScope request) {
 
-  static ScopeSnapshot capture(boolean withRequest) {
+  public static ScopeSnapshot capture(boolean withRequest) {
     Application a = Current.APP.isBound() ? Current.APP.get() : null;
     RequestScope r = withRequest && Current.REQUEST.isBound() ? Current.REQUEST.get() : null;
     return new ScopeSnapshot(a, r);
   }
 
-  <T> T call(Callable<T> task) throws Exception {
+  public <T> T call(Callable<T> task) throws Exception {
     Application a = app;
     if (a == null) {
       return task.call();

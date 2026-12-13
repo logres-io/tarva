@@ -26,6 +26,9 @@ application {
     applicationDefaultJvmArgs = listOf(
         "-XX:+UseSerialGC",
         "-XX:MaxRAMPercentage=75",
+        // Serial GC starts with a young generation of 3 MB and keeps it while little
+        // survives; under load that is hundreds of collections a second.
+        "-XX:NewSize=32m",
         "-XX:+UseCompactObjectHeaders",
         "-XX:CICompilerCount=2",
         "-XX:+UseStringDeduplication",

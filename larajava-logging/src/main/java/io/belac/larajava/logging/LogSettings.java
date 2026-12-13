@@ -1,6 +1,7 @@
 package io.belac.larajava.logging;
 
 import io.belac.larajava.config.Env;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -31,13 +32,27 @@ public final class LogSettings {
   private final boolean json;
   private final String[] prefixes;
   private final int[] thresholds;
+  private final Path path;
+  private final int dailyDays;
+  private final List<String> stack;
 
-  private LogSettings(int threshold, String channel, boolean json, String[] prefixes, int[] thresholds) {
+  private LogSettings(
+      int threshold,
+      String channel,
+      boolean json,
+      String[] prefixes,
+      int[] thresholds,
+      Path path,
+      int dailyDays,
+      List<String> stack) {
     this.threshold = threshold;
     this.channel = channel;
     this.json = json;
     this.prefixes = prefixes;
     this.thresholds = thresholds;
+    this.path = path;
+    this.dailyDays = dailyDays;
+    this.stack = List.copyOf(stack);
   }
 
   /// The defaults: `info` and above, as text, to standard error.
@@ -47,7 +62,10 @@ public final class LogSettings {
         "stderr",
         false,
         new String[] {"io.netty", "io.vertx"},
-        new int[] {Level.WARN.toInt(), Level.WARN.toInt()});
+        new int[] {Level.WARN.toInt(), Level.WARN.toInt()},
+        Path.of("storage/logs/larajava.log"),
+        14,
+        List.of("stderr"));
   }
 
   /// Reads the `LOG_*` variables. A value that is not understood falls back to its default: a
@@ -55,10 +73,40 @@ public final class LogSettings {
   public static LogSettings from(Env env) {
     int threshold = threshold(env.get("LOG_LEVEL"), Level.INFO.toInt());
     String channel = lower(env.get("LOG_CHANNEL"), "stderr");
-    if (!channel.equals("stdout") && !channel.equals("null")) {
+    if (!channel.equals("stdout")
+        && !channel.equals("null")
+        && !channel.equals("file")
+        && !channel.equals("single")
+        && !channel.equals("daily")
+        && !channel.equals("stack")) {
       channel = "stderr";
     }
     boolean json = lower(env.get("LOG_FORMAT"), "text").equals("json");
+    String rawPath = env.get("LOG_PATH");
+    Path logPath = rawPath != null && !rawPath.isBlank()
+        ? Path.of(rawPath.strip())
+        : Path.of("storage/logs/larajava.log");
+    int days = 14;
+    String rawDays = env.get("LOG_DAYS");
+    if (rawDays != null && !rawDays.isBlank()) {
+      try {
+        days = Math.max(1, Integer.parseInt(rawDays.strip()));
+      } catch (NumberFormatException ignored) {
+      }
+    }
+    List<String> stackChannels = new ArrayList<>();
+    String rawStack = env.get("LOG_STACK");
+    if (rawStack != null && !rawStack.isBlank()) {
+      for (String part : rawStack.split(",")) {
+        String c = part.strip().toLowerCase(Locale.ROOT);
+        if (!c.isEmpty() && !c.equals("stack")) {
+          stackChannels.add(c);
+        }
+      }
+    }
+    if (stackChannels.isEmpty()) {
+      stackChannels.add("stderr");
+    }
     List<String> prefixes = new ArrayList<>(List.of("io.netty", "io.vertx"));
     List<Integer> thresholds = new ArrayList<>(List.of(Level.WARN.toInt(), Level.WARN.toInt()));
     String overrides = env.get("LOG_LEVELS");
@@ -76,26 +124,39 @@ public final class LogSettings {
     for (int i = 0; i < levels.length; i++) {
       levels[i] = thresholds.get(i);
     }
-    return new LogSettings(threshold, channel, json, prefixes.toArray(new String[0]), levels);
+    return new LogSettings(
+        threshold, channel, json, prefixes.toArray(new String[0]), levels, logPath, days, stackChannels);
   }
 
   /// The same settings with another lowest level.
   public LogSettings withLevel(Level level) {
-    return new LogSettings(level.toInt(), channel, json, prefixes, thresholds);
+    return new LogSettings(level.toInt(), channel, json, prefixes, thresholds, path, dailyDays, stack);
   }
 
   /// The same settings written as JSON, or as text.
   public LogSettings withJson(boolean asJson) {
-    return new LogSettings(threshold, channel, asJson, prefixes, thresholds);
+    return new LogSettings(threshold, channel, asJson, prefixes, thresholds, path, dailyDays, stack);
   }
 
-  /// `stderr`, `stdout` or `null`.
+  /// `stderr`, `stdout`, `file`/`single`, `daily`, `stack`, or `null`.
   public String channel() {
     return channel;
   }
 
   public boolean json() {
     return json;
+  }
+
+  public Path path() {
+    return path;
+  }
+
+  public int dailyDays() {
+    return dailyDays;
+  }
+
+  public List<String> stack() {
+    return stack;
   }
 
   /// The lowest level a logger of this name writes, as an SLF4J level number. The longest

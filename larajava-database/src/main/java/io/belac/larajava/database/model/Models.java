@@ -34,7 +34,35 @@ import org.jspecify.annotations.Nullable;
 /// loaded lazily: an unloaded one is `null`; load it with `with(...)` or [#load].
 public final class Models {
 
+  private static final ScopedValue<Boolean> SUPPRESS_EVENTS = ScopedValue.newInstance();
+
   private Models() {}
+
+  // ---- Hooks & events --------------------------------------------------------------------
+
+  /// The lifecycle hook registry on the bound database.
+  public static ModelHooks hooks() {
+    return DB.connection().hooks();
+  }
+
+  /// Registers a lifecycle [ModelObserver] for `type` on the bound database.
+  public static <T> void observe(Class<T> type, ModelObserver<T> observer) {
+    DB.connection().hooks().observe(type, observer);
+  }
+
+  /// Runs `body` without invoking model observers or dispatching [ModelEvent]s.
+  public static <R extends @Nullable Object> R withoutEvents(Callable<R> body) throws Exception {
+    return ScopedValue.where(SUPPRESS_EVENTS, Boolean.TRUE).call(body::call);
+  }
+
+  /// Runs `body` without invoking model observers or dispatching [ModelEvent]s.
+  public static void withoutEvents(Runnable body) {
+    ScopedValue.where(SUPPRESS_EVENTS, Boolean.TRUE).run(body);
+  }
+
+  private static boolean eventsSuppressed() {
+    return SUPPRESS_EVENTS.isBound() && SUPPRESS_EVENTS.get();
+  }
 
   // ---- Reading ---------------------------------------------------------------------------
 
@@ -150,40 +178,53 @@ public final class Models {
 
   public static <T> T create(Class<T> type, Values values) {
     ModelMeta<T> meta = ModelMeta.of(type);
+    Database db = DB.connection();
+    boolean suppress = eventsSuppressed();
+    boolean hasHooks = !suppress && db.hooks().hasObservers(type);
+    Values effective = hasHooks ? db.hooks().beforeCreate(type, values) : values;
     boolean uuid = meta.keyType() == KeyType.UUID;
     String key = meta.keyColumn();
     boolean raw = false;
-    for (int i = 0; i < values.size(); i++) {
-      String column = values.column(i);
+    for (int i = 0; i < effective.size(); i++) {
+      String column = effective.column(i);
       requireColumn(meta, column);
       if (!uuid && column.equals(key)) {
         throw new IllegalArgumentException(
             meta.type().getSimpleName() + ": the key '" + key + "' is assigned by the database");
       }
-      raw |= values.value(i) instanceof Raw;
+      raw |= effective.value(i) instanceof Raw;
     }
-    List<String> missing = missing(values, meta.requiredColumns());
+    List<String> missing = missing(effective, meta.requiredColumns());
     if (!missing.isEmpty()) {
       throw new IllegalArgumentException(
           meta.type().getSimpleName() + ": create needs a value for " + String.join(", ", missing));
     }
-    Database db = DB.connection();
-    Values row = withGenerated(db, meta, values);
+    Values row = withGenerated(db, meta, effective);
     Query insert = ModelQueryLog.table(db, meta.table());
     boolean customWrite = meta.hasCustomWrite();
-    if (raw || !missing(values, meta.dbDefaultColumns()).isEmpty()) {
+    T created;
+    if (raw || !missing(effective, meta.dbDefaultColumns()).isEmpty()) {
       Values dbRow = customWrite ? encodeValues(meta, row) : row;
       Object id = uuid ? insertUuid(insert, dbRow, key) : insert.insertGetId(dbRow);
-      return find(type, id);
+      created = find(type, id);
+    } else {
+      // Built before the insert, so a value of the wrong type fails before any SQL.
+      T model = meta.fromValues(row);
+      Values dbRow = customWrite ? encodeModelValues(meta, row, model) : row;
+      if (uuid) {
+        insertUuid(insert, dbRow, key);
+        created = model;
+      } else {
+        created = meta.with(model, key, insert.insertGetId(dbRow));
+      }
     }
-    // Built before the insert, so a value of the wrong type fails before any SQL.
-    T model = meta.fromValues(row);
-    Values dbRow = customWrite ? encodeModelValues(meta, row, model) : row;
-    if (uuid) {
-      insertUuid(insert, dbRow, key);
-      return model;
+    if (hasHooks) {
+      db.hooks().afterCreate(type, created);
     }
-    return meta.with(model, key, insert.insertGetId(dbRow));
+    if (!suppress && ModelEvents.isDispatcherBound()) {
+      ModelEvents.dispatch(new ModelCreated<>(created));
+    }
+    return created;
   }
 
   /// `values` with the timestamps not given and, for a UUID key, a new key.
@@ -240,6 +281,146 @@ public final class Models {
     return firstOrCreate(type, attributes, Values.of());
   }
 
+  /// Bulk-inserts `rows` for `type` in chunks (500 per statement), validating columns and
+  /// required fields, populating timestamps and UUID v7 keys, and encoding custom columns.
+  /// Does not fire per-model observers/events. Returns the number of rows inserted.
+  public static <T> int insertMany(Class<T> type, List<Values> rows) {
+    if (rows.isEmpty()) {
+      return 0;
+    }
+    ModelMeta<T> meta = ModelMeta.of(type);
+    Database db = DB.connection();
+    List<Values> prepared = prepareBulkRows(db, meta, rows);
+    int chunkSize = 500;
+    for (int i = 0; i < prepared.size(); i += chunkSize) {
+      List<Values> slice = prepared.subList(i, Math.min(i + chunkSize, prepared.size()));
+      ModelQueryLog.table(db, meta.table()).insert(slice.toArray(new Values[0]));
+    }
+    return prepared.size();
+  }
+
+  /// Creates and returns every row in `rows` through [#create(Class, Values)] (running observers
+  /// and dispatching events for each).
+  public static <T> List<T> createMany(Class<T> type, List<Values> rows) {
+    if (rows.isEmpty()) {
+      return List.of();
+    }
+    List<T> created = new ArrayList<>(rows.size());
+    for (Values row : rows) {
+      created.add(create(type, row));
+    }
+    return created;
+  }
+
+  /// Bulk-upserts `rows` for `type`, validating columns, populating timestamps and UUID v7 keys,
+  /// and encoding custom columns. When `updateColumns` is non-null and the model has `updated_at`,
+  /// `updated_at` is included in the update list automatically.
+  public static <T> long upsert(
+      Class<T> type,
+      List<Values> rows,
+      List<String> uniqueBy,
+      @Nullable List<String> updateColumns) {
+    if (rows.isEmpty()) {
+      return 0;
+    }
+    ModelMeta<T> meta = ModelMeta.of(type);
+    for (String col : uniqueBy) {
+      requireColumn(meta, col);
+    }
+    List<String> effectiveUpdate = updateColumns;
+    if (updateColumns != null) {
+      for (String col : updateColumns) {
+        requireColumn(meta, col);
+      }
+      String updatedAt = meta.updatedAtColumn();
+      if (updatedAt != null && !updateColumns.isEmpty() && !updateColumns.contains(updatedAt)) {
+        List<String> copy = new ArrayList<>(updateColumns.size() + 1);
+        copy.addAll(updateColumns);
+        copy.add(updatedAt);
+        effectiveUpdate = copy;
+      }
+    }
+    Database db = DB.connection();
+    List<Values> prepared = prepareBulkRows(db, meta, rows);
+    return ModelQueryLog.table(db, meta.table()).upsert(prepared, uniqueBy, effectiveUpdate);
+  }
+
+  private static <T> List<Values> prepareBulkRows(
+      Database db, ModelMeta<T> meta, List<Values> rows) {
+    boolean uuid = meta.keyType() == KeyType.UUID;
+    String key = meta.keyColumn();
+    boolean customWrite = meta.hasCustomWrite();
+    List<Values> prepared = new ArrayList<>(rows.size());
+    for (Values input : rows) {
+      for (int i = 0; i < input.size(); i++) {
+        String col = input.column(i);
+        requireColumn(meta, col);
+        if (!uuid && col.equals(key)) {
+          throw new IllegalArgumentException(
+              meta.type().getSimpleName() + ": the key '" + key + "' is assigned by the database");
+        }
+      }
+      List<String> missing = missing(input, meta.requiredColumns());
+      if (!missing.isEmpty()) {
+        throw new IllegalArgumentException(
+            meta.type().getSimpleName() + ": bulk write needs a value for "
+                + String.join(", ", missing));
+      }
+      Values withGen = withGenerated(db, meta, input);
+      prepared.add(customWrite ? encodeValues(meta, withGen) : withGen);
+    }
+    return prepared;
+  }
+
+  /// Extracts the attributes of `model` for cloning, omitting the primary key, timestamps
+  /// (`created_at`, `updated_at`), soft-delete column, and any `exceptColumns`.
+  public static <T> Values replicateAttributes(T model, String... exceptColumns) {
+    ModelMeta<T> meta = metaOf(model);
+    for (String col : exceptColumns) {
+      requireColumn(meta, col);
+    }
+    Values all = meta.values(model);
+    String key = meta.keyColumn();
+    String createdAt = meta.createdAtColumn();
+    String updatedAt = meta.updatedAtColumn();
+    String softDelete = meta.softDeleteColumn();
+    @Nullable Object[] pairs = new Object[all.size() * 2];
+    int n = 0;
+    for (int i = 0; i < all.size(); i++) {
+      String col = all.column(i);
+      if (col.equals(key)
+          || col.equals(createdAt)
+          || col.equals(updatedAt)
+          || col.equals(softDelete)
+          || contains(exceptColumns, col)) {
+        continue;
+      }
+      pairs[n++] = col;
+      pairs[n++] = all.value(i);
+    }
+    return Values.of(Arrays.copyOf(pairs, n));
+  }
+
+  /// Persists a clone of `model` with a fresh primary key and timestamps, omitting `exceptColumns`.
+  public static <T> T replicate(T model, String... exceptColumns) {
+    return replicate(model, Values.of(), exceptColumns);
+  }
+
+  /// Persists a clone of `model` with `overrides` applied and `exceptColumns` omitted.
+  public static <T> T replicate(T model, Values overrides, String... exceptColumns) {
+    ModelMeta<T> meta = metaOf(model);
+    return create(meta.type(), replicateAttributes(model, exceptColumns).with(overrides));
+  }
+
+  private static boolean contains(String[] array, String target) {
+    for (String s : array) {
+      if (s.equals(target)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// The first model matching every column of `attributes` updated with `values`, or a new one
   /// created from both.
   public static <T> T updateOrCreate(Class<T> type, Values attributes, Values values) {
@@ -276,8 +457,12 @@ public final class Models {
 
   public static <T> T update(T model, Values values) {
     ModelMeta<T> meta = metaOf(model);
-    for (int i = 0; i < values.size(); i++) {
-      String column = values.column(i);
+    Database db = DB.connection();
+    boolean suppress = eventsSuppressed();
+    boolean hasHooks = !suppress && db.hooks().hasObservers(meta.type());
+    Values effective = hasHooks ? db.hooks().beforeUpdate(meta.type(), model, values) : values;
+    for (int i = 0; i < effective.size(); i++) {
+      String column = effective.column(i);
       requireColumn(meta, column);
       if (column.equals(meta.keyColumn()) || column.equals(meta.createdAtColumn())) {
         throw new IllegalArgumentException(
@@ -286,13 +471,13 @@ public final class Models {
     }
     Object key = Keys.savedKey(meta, model, "update");
     T updated = model;
-    @Nullable Object[] changes = new Object[values.size() * 2 + 2];
+    @Nullable Object[] changes = new Object[effective.size() * 2 + 2];
     int n = 0;
     boolean raw = false;
     boolean customWrite = meta.hasCustomWrite();
-    for (int i = 0; i < values.size(); i++) {
-      String column = values.column(i);
-      Object value = values.value(i);
+    for (int i = 0; i < effective.size(); i++) {
+      String column = effective.column(i);
+      Object value = effective.value(i);
       Object sqlValue = value;
       if (value instanceof Raw) {
         raw = true;
@@ -310,16 +495,22 @@ public final class Models {
     if (n == 0) {
       return model;
     }
-    Database db = DB.connection();
     String updatedAt = meta.updatedAtColumn();
-    if (updatedAt != null && !values.has(updatedAt)) {
+    if (updatedAt != null && !effective.has(updatedAt)) {
       Instant now = now(db);
       updated = meta.with(updated, updatedAt, now);
       changes[n++] = updatedAt;
       changes[n++] = now;
     }
     writeRow(db, meta, key, Values.of(Arrays.copyOf(changes, n)));
-    return raw ? find(meta.type(), key) : updated;
+    T result = raw ? find(meta.type(), key) : updated;
+    if (hasHooks) {
+      db.hooks().afterUpdate(meta.type(), model, result);
+    }
+    if (!suppress && ModelEvents.isDispatcherBound()) {
+      ModelEvents.dispatch(new ModelUpdated<>(model, result));
+    }
+    return result;
   }
 
   /// Writes every column of `model` except the key and `created_at`, refreshing `updated_at`,
@@ -329,6 +520,19 @@ public final class Models {
     ModelMeta<T> meta = metaOf(model);
     Object key = Keys.savedKey(meta, model, "save");
     Database db = DB.connection();
+    boolean suppress = eventsSuppressed();
+    boolean hasHooks = !suppress && db.hooks().hasObservers(meta.type());
+    if (hasHooks) {
+      Values hookChanges = db.hooks().beforeUpdate(meta.type(), model, meta.values(model));
+      T modified = model;
+      for (int i = 0; i < hookChanges.size(); i++) {
+        String col = hookChanges.column(i);
+        if (!col.equals(meta.keyColumn()) && !col.equals(meta.createdAtColumn())) {
+          modified = meta.with(modified, col, hookChanges.value(i));
+        }
+      }
+      model = modified;
+    }
     String updatedAt = meta.updatedAtColumn();
     T saved = updatedAt == null ? model : meta.with(model, updatedAt, now(db));
     boolean customWrite = meta.hasCustomWrite();
@@ -352,6 +556,12 @@ public final class Models {
       if (db.exec(sql, args).rowsAffected() == 0) {
         throw new NotFoundException();
       }
+      if (hasHooks) {
+        db.hooks().afterUpdate(meta.type(), model, saved);
+      }
+      if (!suppress && ModelEvents.isDispatcherBound()) {
+        ModelEvents.dispatch(new ModelUpdated<>(model, saved));
+      }
       return saved;
     }
     Values all = meta.values(saved);
@@ -370,6 +580,12 @@ public final class Models {
       }
     }
     writeRow(db, meta, key, Values.of(Arrays.copyOf(pairs, n)));
+    if (hasHooks) {
+      db.hooks().afterUpdate(meta.type(), model, saved);
+    }
+    if (!suppress && ModelEvents.isDispatcherBound()) {
+      ModelEvents.dispatch(new ModelUpdated<>(model, saved));
+    }
     return saved;
   }
 
@@ -422,21 +638,137 @@ public final class Models {
     }
   }
 
-  // ---- Deleting --------------------------------------------------------------------------
+  // ---- Deleting & soft deletes -----------------------------------------------------------
 
-  /// Deletes the row of `model`; returns whether there was one.
+  /// Deletes the row of `model`; for `@SoftDeletes` models, stamps the soft-delete column
+  /// instead of issuing SQL `DELETE`. Returns whether a row was affected.
   public static <T> boolean delete(T model) {
     ModelMeta<T> meta = metaOf(model);
     Object key = Keys.savedKey(meta, model, "delete");
     Database db = DB.connection();
-    // `table(…).whereEq(key column, key).delete()`, written once per model and dialect.
-    String sql = ModelColumns.of(meta.type()).delete(db.dialect());
-    ModelQueryLog.record(sql);
-    return db.exec(sql, key).rowsAffected() > 0;
+    boolean suppress = eventsSuppressed();
+    boolean hasHooks = !suppress && db.hooks().hasObservers(meta.type());
+    if (hasHooks) {
+      db.hooks().beforeDelete(meta.type(), model);
+    }
+    String softDelete = meta.softDeleteColumn();
+    boolean deleted;
+    T deletedModel = model;
+    if (softDelete != null) {
+      Instant now = now(db);
+      Values set = Values.of(softDelete, now);
+      deletedModel = meta.with(deletedModel, softDelete, now);
+      String updatedAt = meta.updatedAtColumn();
+      if (updatedAt != null) {
+        set = set.with(updatedAt, now);
+        deletedModel = meta.with(deletedModel, updatedAt, now);
+      }
+      deleted = ModelQueryLog.table(db, meta.table())
+          .whereEq(meta.keyColumn(), key)
+          .whereNull(softDelete)
+          .update(set) > 0;
+    } else {
+      // `table(…).whereEq(key column, key).delete()`, written once per model and dialect.
+      String sql = ModelColumns.of(meta.type()).delete(db.dialect());
+      ModelQueryLog.record(sql);
+      deleted = db.exec(sql, key).rowsAffected() > 0;
+    }
+    if (deleted) {
+      if (hasHooks) {
+        db.hooks().afterDelete(meta.type(), deletedModel);
+      }
+      if (!suppress && ModelEvents.isDispatcherBound()) {
+        ModelEvents.dispatch(new ModelDeleted<>(deletedModel));
+      }
+    }
+    return deleted;
   }
 
-  /// Deletes the rows with these keys; returns how many were deleted.
+  /// Permanently removes the row of `model` with SQL `DELETE`, even for `@SoftDeletes` models.
+  public static <T> boolean forceDelete(T model) {
+    ModelMeta<T> meta = metaOf(model);
+    Object key = Keys.savedKey(meta, model, "forceDelete");
+    Database db = DB.connection();
+    boolean suppress = eventsSuppressed();
+    boolean hasHooks = !suppress && db.hooks().hasObservers(meta.type());
+    if (hasHooks) {
+      db.hooks().beforeForceDelete(meta.type(), model);
+    }
+    String sql = ModelColumns.of(meta.type()).delete(db.dialect());
+    ModelQueryLog.record(sql);
+    boolean deleted = db.exec(sql, key).rowsAffected() > 0;
+    if (deleted) {
+      if (hasHooks) {
+        db.hooks().afterForceDelete(meta.type(), model);
+      }
+      if (!suppress && ModelEvents.isDispatcherBound()) {
+        ModelEvents.dispatch(new ModelForceDeleted<>(model));
+      }
+    }
+    return deleted;
+  }
+
+  /// Restores a soft-deleted model by clearing its soft-delete column and refreshing `updated_at`.
+  /// Throws [IllegalArgumentException] if the model does not use `@SoftDeletes`, or
+  /// [NotFoundException] when the row is gone.
+  public static <T> T restore(T model) {
+    ModelMeta<T> meta = metaOf(model);
+    String softDelete = meta.softDeleteColumn();
+    if (softDelete == null) {
+      throw new IllegalArgumentException(
+          meta.type().getSimpleName() + " does not use @SoftDeletes");
+    }
+    Object key = Keys.savedKey(meta, model, "restore");
+    Database db = DB.connection();
+    boolean suppress = eventsSuppressed();
+    boolean hasHooks = !suppress && db.hooks().hasObservers(meta.type());
+    if (hasHooks) {
+      db.hooks().beforeRestore(meta.type(), model);
+    }
+    Values set = Values.of(softDelete, null);
+    T restored = meta.with(model, softDelete, null);
+    String updatedAt = meta.updatedAtColumn();
+    if (updatedAt != null) {
+      Instant now = now(db);
+      set = set.with(updatedAt, now);
+      restored = meta.with(restored, updatedAt, now);
+    }
+    writeRow(db, meta, key, set);
+    if (hasHooks) {
+      db.hooks().afterRestore(meta.type(), restored);
+    }
+    if (!suppress && ModelEvents.isDispatcherBound()) {
+      ModelEvents.dispatch(new ModelRestored<>(restored));
+    }
+    return restored;
+  }
+
+  /// Whether `model` uses `@SoftDeletes` and its soft-delete column is non-null.
+  public static <T> boolean trashed(T model) {
+    ModelMeta<T> meta = metaOf(model);
+    String softDelete = meta.softDeleteColumn();
+    return softDelete != null && meta.value(model, softDelete) != null;
+  }
+
+  /// Deletes the rows with these keys (soft-deleting for `@SoftDeletes` models); returns how
+  /// many rows were affected.
   public static <T> long destroy(Class<T> type, Object... ids) {
+    if (ids.length == 0) {
+      return 0;
+    }
+    ModelMeta<T> meta = ModelMeta.of(type);
+    if (meta.softDeleteColumn() != null) {
+      long deleted = 0;
+      for (List<Object> chunk : Keys.chunks(Arrays.asList(ids))) {
+        deleted += query(type).whereIn(meta.keyColumn(), chunk).delete();
+      }
+      return deleted;
+    }
+    return forceDestroy(type, ids);
+  }
+
+  /// Permanently removes the rows with these keys via SQL `DELETE`, even for `@SoftDeletes` models.
+  public static <T> long forceDestroy(Class<T> type, Object... ids) {
     if (ids.length == 0) {
       return 0;
     }
@@ -558,8 +890,8 @@ public final class Models {
     return Values.of(pairs);
   }
 
-  /// The database clock, to the microsecond, so a value read back equals the value written.
-  private static Instant now(Database db) {
-    return db.clock().instant().truncatedTo(ChronoUnit.MICROS);
+  /// The database clock truncated to the database's configured [io.belac.larajava.database.TimePrecision].
+  static Instant now(Database db) {
+    return db.now();
   }
 }

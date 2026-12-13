@@ -37,7 +37,7 @@ final class Jdbc {
   }
 
   void query(Connection c, String sql, @Nullable Object[] args, RowSink sink) {
-    long started = System.nanoTime();
+    long started = QueryLog.started();
     ConnectionStatements statements =
         cache != null && StatementCache.isCacheable(sql) ? cache.statementsFor(c) : null;
     StatementSlot slot = null;
@@ -67,7 +67,7 @@ final class Jdbc {
   }
 
   ExecResult update(Connection c, String sql, @Nullable Object[] args) {
-    long started = System.nanoTime();
+    long started = QueryLog.started();
     boolean keys = dialect != Dialect.POSTGRES && isInsert(sql);
     boolean cacheable = cache != null && StatementCache.isCacheable(sql);
     ConnectionStatements statements = cacheable ? cache.statementsFor(c) : null;
@@ -109,7 +109,7 @@ final class Jdbc {
   }
 
   void script(Connection c, String sql) {
-    long started = System.nanoTime();
+    long started = QueryLog.started();
     try (Statement s = c.createStatement()) {
       if (dialect == Dialect.SQLITE) {
         s.executeUpdate(sql); // sqlite-jdbc runs every statement only through executeUpdate
@@ -212,6 +212,7 @@ final class Jdbc {
         }
       }
       case byte[] b -> ps.setBytes(i, b);
+      case long[] a -> ps.setObject(i, a); // PostgreSQL only: `= any(?::bigint[])`
       case Enum<?> e -> ps.setString(i, e.name());
       default -> throw new IllegalArgumentException(
           "cannot bind a " + value.getClass().getName() + " (argument " + i + "): bind a String, "

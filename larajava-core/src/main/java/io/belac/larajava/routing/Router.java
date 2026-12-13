@@ -124,6 +124,40 @@ public final class Router {
     return new RouteGroup(this).middleware(instances);
   }
 
+  /// Registers a RESTful resource (`index`, `create`, `store`, `show`, `edit`, `update`,
+  /// `destroy`), supporting dot-nested names such as `"photos.comments"`.
+  public Router resource(String name, Consumer<ResourceBuilder> configure) {
+    ResourceBuilder rb = new ResourceBuilder(name, false, false);
+    configure.accept(rb);
+    rb.register(this);
+    return this;
+  }
+
+  /// Registers an API RESTful resource (omitting `create` and `edit`).
+  public Router apiResource(String name, Consumer<ResourceBuilder> configure) {
+    ResourceBuilder rb = new ResourceBuilder(name, false, true);
+    configure.accept(rb);
+    rb.register(this);
+    return this;
+  }
+
+  /// Registers a singleton resource (`show`, `edit`, `update`, plus optional `creatable()` /
+  /// `destroyable()`).
+  public Router singleton(String name, Consumer<ResourceBuilder> configure) {
+    ResourceBuilder rb = new ResourceBuilder(name, true, false);
+    configure.accept(rb);
+    rb.register(this);
+    return this;
+  }
+
+  /// Registers an API singleton resource (`show`, `update`).
+  public Router apiSingleton(String name, Consumer<ResourceBuilder> configure) {
+    ResourceBuilder rb = new ResourceBuilder(name, true, true);
+    configure.accept(rb);
+    rb.register(this);
+    return this;
+  }
+
   void within(GroupScope scope, Consumer<Router> body) {
     scopes.push(current().nest(scope));
     try {

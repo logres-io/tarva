@@ -73,18 +73,31 @@ final class ModelReader {
     for (int i = 0; i < specs.length; i++) {
       RecordComponentElement c = elementsOf.get(i);
       List<RelationKind> kinds = relationKinds(c);
+      boolean hasCount = Mirrors.has(c, Names.COUNT);
+      boolean hasAgg = hasAggregateAnnotation(c);
       if (kinds.size() > 1) {
         error(c, "'" + c.getSimpleName() + "' has more than one relationship annotation: keep one");
       } else if (kinds.isEmpty()) {
-        specs[i] = Mirrors.has(c, Names.COUNT) ? count(c) : column(c, columnOwners);
-        if (specs[i] instanceof ColumnSpec column && column.name.equals("id")) {
-          keyColumn = column.column;
-          keyType = column.type == ColumnType.UUID ? "UUID" : "LONG";
+        if (hasCount && hasAgg) {
+          error(c, "'" + c.getSimpleName() + "' cannot combine @Count with another aggregate annotation");
+        } else if (hasCount) {
+          specs[i] = count(c);
+        } else if (hasAgg) {
+          specs[i] = aggregate(c);
+        } else {
+          specs[i] = column(c, columnOwners);
+          if (specs[i] instanceof ColumnSpec column && column.name.equals("id")) {
+            keyColumn = column.column;
+            keyType = column.type == ColumnType.UUID ? "UUID" : "LONG";
+          }
         }
-      } else if (Mirrors.has(c, Names.COUNT)) {
-        error(c, "'" + c.getSimpleName() + "' cannot be both a @Count and a relationship: keep one");
+      } else if (hasCount || hasAgg) {
+        error(c, "'" + c.getSimpleName() + "' cannot be both an aggregate and a relationship: keep one");
       } else if (Mirrors.has(c, Names.COLUMN) || Mirrors.has(c, Names.DB_DEFAULT)) {
         error(c, "@Column and @DbDefault apply to columns, not to relationship '"
+            + c.getSimpleName() + "'");
+      } else if (Mirrors.has(c, Names.JSON_COLUMN)) {
+        error(c, "@JsonColumn applies to columns, not to relationship '"
             + c.getSimpleName() + "'");
       }
     }
@@ -104,19 +117,49 @@ final class ModelReader {
     for (int i = 0; i < specs.length; i++) {
       RecordComponentElement c = elementsOf.get(i);
       List<RelationKind> kinds = relationKinds(c);
-      if (kinds.size() == 1 && !Mirrors.has(c, Names.COUNT)) {
+      if (kinds.size() == 1 && !Mirrors.has(c, Names.COUNT) && !hasAggregateAnnotation(c)) {
         specs[i] = relation(type, c, kinds.get(0), keyColumn, ownColumns);
         relationNames.add(c.getSimpleName().toString());
       }
     }
     checkCounts(type, elementsOf, specs, relationNames);
+    checkAggregates(type, elementsOf, specs, relationNames);
     checkNames(elementsOf, specs);
+    String softDeleteColumn = checkSoftDeletes(type, elementsOf, specs);
     if (failed) {
       return null;
     }
     List<ComponentSpec> components = new ArrayList<>();
     Collections.addAll(components, specs);
-    return new ModelSpec(type, packageOf(type), table, keyColumn, keyType, components);
+    return new ModelSpec(
+        type, packageOf(type), table, keyColumn, keyType, softDeleteColumn, components);
+  }
+
+  private String checkSoftDeletes(
+      TypeElement type, List<? extends RecordComponentElement> elementsOf, ComponentSpec[] specs) {
+    AnnotationMirror sd = Mirrors.find(type, Names.SOFT_DELETES);
+    if (sd == null) {
+      return null;
+    }
+    String column = Mirrors.string(elements, sd, "column");
+    if (column.isEmpty()) {
+      column = "deleted_at";
+    } else if (!isName(column)) {
+      error(type, "'" + column + "' is not a valid @SoftDeletes column name: use letters, digits and _");
+      return null;
+    }
+    for (int i = 0; i < specs.length; i++) {
+      if (specs[i] instanceof ColumnSpec col && col.column.equals(column)) {
+        if (col.type != ColumnType.INSTANT || !col.nullable) {
+          error(elementsOf.get(i), "@SoftDeletes column '" + column
+              + "' must be a @Nullable Instant");
+        }
+        return column;
+      }
+    }
+    error(type, "@SoftDeletes on " + type.getSimpleName()
+        + " needs a @Nullable Instant column '" + column + "'");
+    return null;
   }
 
   private CountSpec count(RecordComponentElement c) {
@@ -128,6 +171,92 @@ final class ModelReader {
       error(c, "@Column and @DbDefault apply to columns, not to count '" + name + "'");
     }
     return new CountSpec(name, Mirrors.string(elements, Mirrors.find(c, Names.COUNT), "value"));
+  }
+
+  private static boolean hasAggregateAnnotation(Element c) {
+    return Mirrors.has(c, Names.SUM)
+        || Mirrors.has(c, Names.AVG)
+        || Mirrors.has(c, Names.MIN)
+        || Mirrors.has(c, Names.MAX)
+        || Mirrors.has(c, Names.EXISTS);
+  }
+
+  private AggregateSpec aggregate(RecordComponentElement c) {
+    String name = c.getSimpleName().toString();
+    String kind = null;
+    AnnotationMirror mirror = null;
+    int found = 0;
+    if (Mirrors.has(c, Names.SUM)) { kind = "SUM"; mirror = Mirrors.find(c, Names.SUM); found++; }
+    if (Mirrors.has(c, Names.AVG)) { kind = "AVG"; mirror = Mirrors.find(c, Names.AVG); found++; }
+    if (Mirrors.has(c, Names.MIN)) { kind = "MIN"; mirror = Mirrors.find(c, Names.MIN); found++; }
+    if (Mirrors.has(c, Names.MAX)) { kind = "MAX"; mirror = Mirrors.find(c, Names.MAX); found++; }
+    if (Mirrors.has(c, Names.EXISTS)) { kind = "EXISTS"; mirror = Mirrors.find(c, Names.EXISTS); found++; }
+    if (found > 1) {
+      error(c, "'" + name + "' has more than one aggregate annotation: keep one");
+    }
+    if (Mirrors.has(c, Names.COLUMN) || Mirrors.has(c, Names.DB_DEFAULT) || Mirrors.has(c, Names.JSON_COLUMN)) {
+      error(c, "@Column, @DbDefault and @JsonColumn apply to columns, not to aggregate '" + name + "'");
+    }
+    String relation = kind.equals("EXISTS")
+        ? Mirrors.string(elements, mirror, "value")
+        : Mirrors.string(elements, mirror, "relation");
+    String col = kind.equals("EXISTS") ? "" : Mirrors.string(elements, mirror, "column");
+    if (!kind.equals("EXISTS") && !isName(col)) {
+      error(c, "'" + col + "' is not a valid column name for @" + kind);
+    }
+    TypeMirror type = c.asType();
+    ColumnType valueType = columnType(type);
+    if (!isNullable(c) || type.getKind().isPrimitive()) {
+      error(c, "aggregate '" + name + "' must be @Nullable (and boxed, not primitive)");
+    } else if (kind.equals("EXISTS")) {
+      if (valueType != ColumnType.BOOLEAN) {
+        error(c, "@Exists goes on a @Nullable Boolean: declare '" + name + "' as @Nullable Boolean");
+      }
+    } else if (kind.equals("SUM")) {
+      if (valueType != ColumnType.DECIMAL && valueType != ColumnType.LONG
+          && valueType != ColumnType.INT && valueType != ColumnType.DOUBLE) {
+        error(c, "@Sum goes on @Nullable BigDecimal, Long, Integer, or Double");
+      }
+    } else if (kind.equals("AVG")) {
+      if (valueType != ColumnType.DOUBLE && valueType != ColumnType.DECIMAL) {
+        error(c, "@Avg goes on @Nullable Double or BigDecimal");
+      }
+    } else {
+      if (valueType != ColumnType.DECIMAL && valueType != ColumnType.LONG
+          && valueType != ColumnType.INT && valueType != ColumnType.DOUBLE
+          && valueType != ColumnType.INSTANT && valueType != ColumnType.LOCAL_DATE
+          && valueType != ColumnType.LOCAL_DATE_TIME && valueType != ColumnType.STRING) {
+        error(c, "@" + kind + " goes on a @Nullable scalar numeric, temporal, or String type");
+      }
+    }
+    return new AggregateSpec(
+        name, relation, col, kind, valueType == null ? ColumnType.STRING : valueType);
+  }
+
+  private void checkAggregates(
+      TypeElement type,
+      List<? extends RecordComponentElement> elementsOf,
+      ComponentSpec[] specs,
+      Set<String> relationNames) {
+    Map<String, String> seen = new HashMap<>();
+    for (int i = 0; i < specs.length; i++) {
+      if (!(specs[i] instanceof AggregateSpec agg)) {
+        continue;
+      }
+      if (!relationNames.contains(agg.relation)) {
+        List<String> names = new ArrayList<>(relationNames);
+        Collections.sort(names);
+        error(elementsOf.get(i), "@" + agg.kind + " names '" + agg.relation
+            + "', which is not a relationship of " + type.getSimpleName()
+            + (names.isEmpty() ? ": add the relationship" : ": use one of " + names));
+      }
+      String key = agg.kind + ":" + agg.relation + ":" + agg.column;
+      String other = seen.putIfAbsent(key, agg.name);
+      if (other != null) {
+        error(elementsOf.get(i), "duplicate @" + agg.kind + " for '" + agg.relation
+            + "' (already on '" + other + "')");
+      }
+    }
   }
 
   private ColumnSpec column(RecordComponentElement c, Map<String, String> columnOwners) {
@@ -142,13 +271,57 @@ final class ModelReader {
     TypeMirror type = c.asType();
     boolean primitive = type.getKind().isPrimitive();
     boolean nullable = isNullable(c);
-    ColumnType columnType = columnType(type);
-    TypeElement enumType = columnType == ColumnType.ENUM
-        ? (TypeElement) ((DeclaredType) type).asElement()
-        : null;
-    TypeElement encryptedType = columnType == ColumnType.ENCRYPTED_JSON
-        ? encryptedPayloadType(type)
-        : null;
+    boolean jsonCol = Mirrors.has(c, Names.JSON_COLUMN);
+    ColumnType columnType;
+    TypeElement enumType = null;
+    TypeElement encryptedType = null;
+    if (jsonCol) {
+      if (primitive) {
+        error(c, "@JsonColumn cannot be used on primitive '" + name + "'");
+        columnType = ColumnType.STRING;
+      } else if (type.getKind() != TypeKind.DECLARED) {
+        error(c, "@JsonColumn on '" + name + "' requires a class, record, List<T>, or Map<String, V>");
+        columnType = ColumnType.STRING;
+      } else {
+        DeclaredType dt = (DeclaredType) type;
+        TypeElement raw = (TypeElement) dt.asElement();
+        String qn = raw.getQualifiedName().toString();
+        if (qn.equals(Names.LIST)) {
+          TypeMirror elem = listElement(type);
+          if (elem == null) {
+            error(c, "@JsonColumn List on '" + name + "' needs a concrete element type List<T>");
+            columnType = ColumnType.STRING;
+          } else {
+            columnType = ColumnType.JSON_LIST;
+            encryptedType = (TypeElement) ((DeclaredType) elem).asElement();
+          }
+        } else if (qn.equals(Names.MAP)) {
+          List<? extends TypeMirror> args = dt.getTypeArguments();
+          if (args.size() != 2 || !isType(args.get(0), "java.lang.String")
+              || args.get(1).getKind() != TypeKind.DECLARED) {
+            error(c, "@JsonColumn Map on '" + name + "' must be Map<String, V> with concrete V");
+            columnType = ColumnType.STRING;
+          } else {
+            columnType = ColumnType.JSON_MAP;
+            encryptedType = (TypeElement) ((DeclaredType) args.get(1)).asElement();
+          }
+        } else if (!dt.getTypeArguments().isEmpty()) {
+          error(c, "@JsonColumn on '" + name + "' supports concrete types, List<T>, or Map<String, V>");
+          columnType = ColumnType.STRING;
+        } else {
+          columnType = ColumnType.JSON;
+          encryptedType = raw;
+        }
+      }
+    } else {
+      columnType = columnType(type);
+      enumType = columnType == ColumnType.ENUM
+          ? (TypeElement) ((DeclaredType) type).asElement()
+          : null;
+      encryptedType = columnType == ColumnType.ENCRYPTED_JSON
+          ? encryptedPayloadType(type)
+          : null;
+    }
     if (columnType == null) {
       error(c, "unsupported column type " + typeName(type) + " for '" + name + "': " + SUPPORTED_TYPES
           + ", or mark it as a relationship");
@@ -344,7 +517,7 @@ final class ModelReader {
     String key = "id";
     Set<String> columns = new HashSet<>();
     for (RecordComponentElement c : type.getRecordComponents()) {
-      if (!relationKinds(c).isEmpty() || Mirrors.has(c, Names.COUNT)) {
+      if (!relationKinds(c).isEmpty() || Mirrors.has(c, Names.COUNT) || hasAggregateAnnotation(c)) {
         continue;
       }
       AnnotationMirror columnAnnotation = Mirrors.find(c, Names.COLUMN);

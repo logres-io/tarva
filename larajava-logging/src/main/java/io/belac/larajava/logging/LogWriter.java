@@ -1,13 +1,15 @@
 package io.belac.larajava.logging;
 
+import io.belac.larajava.context.Context;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.InstantSource;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.event.KeyValuePair;
@@ -22,13 +24,13 @@ import org.slf4j.event.Level;
 /// each key-value pair, and `error` and `trace` for an exception.
 final class LogWriter {
 
-  private final @Nullable OutputStream out;
+  private final @Nullable LogSink sink;
   private final boolean json;
   private final InstantSource clock;
   private final ReentrantLock lock = new ReentrantLock();
 
-  LogWriter(@Nullable OutputStream out, boolean json, InstantSource clock) {
-    this.out = out;
+  LogWriter(@Nullable LogSink sink, boolean json, InstantSource clock) {
+    this.sink = sink;
     this.json = json;
     this.clock = clock;
   }
@@ -39,21 +41,22 @@ final class LogWriter {
       @Nullable String message,
       @Nullable List<KeyValuePair> pairs,
       @Nullable Throwable error) {
-    if (out == null) {
+    if (sink == null) {
       return;
     }
+    Instant now = clock.instant();
+    Map<String, Object> ctx = Context.all();
     StringBuilder line = new StringBuilder(160);
-    String time = clock.instant().truncatedTo(ChronoUnit.MILLIS).toString();
+    String time = now.truncatedTo(ChronoUnit.MILLIS).toString();
     if (json) {
-      json(line, time, level, logger, message, pairs, error);
+      json(line, time, level, logger, message, ctx, pairs, error);
     } else {
-      text(line, time, level, logger, message, pairs, error);
+      text(line, time, level, logger, message, ctx, pairs, error);
     }
     byte[] bytes = line.toString().getBytes(StandardCharsets.UTF_8);
     lock.lock();
     try {
-      out.write(bytes);
-      out.flush();
+      sink.write(bytes, now);
     } catch (IOException e) {
       // Nowhere left to report it.
     } finally {
@@ -67,6 +70,7 @@ final class LogWriter {
       Level level,
       String logger,
       @Nullable String message,
+      Map<String, Object> ctx,
       @Nullable List<KeyValuePair> pairs,
       @Nullable Throwable error) {
     line.append(time).append(' ').append(level.name());
@@ -74,20 +78,29 @@ final class LogWriter {
       line.append(' ');
     }
     line.append(' ').append(logger).append(" - ").append(message == null ? "" : message);
+    if (!ctx.isEmpty()) {
+      for (Map.Entry<String, Object> e : ctx.entrySet()) {
+        appendTextPair(line, e.getKey(), e.getValue());
+      }
+    }
     if (pairs != null) {
       for (KeyValuePair pair : pairs) {
-        line.append(' ').append(pair.key).append('=');
-        String value = String.valueOf(pair.value);
-        if (plain(value)) {
-          line.append(value);
-        } else {
-          quote(line, value);
-        }
+        appendTextPair(line, pair.key, pair.value);
       }
     }
     line.append('\n');
     if (error != null) {
       line.append(trace(error));
+    }
+  }
+
+  private static void appendTextPair(StringBuilder line, String key, @Nullable Object rawValue) {
+    line.append(' ').append(key).append('=');
+    String value = String.valueOf(rawValue);
+    if (plain(value)) {
+      line.append(value);
+    } else {
+      quote(line, value);
     }
   }
 
@@ -97,25 +110,21 @@ final class LogWriter {
       Level level,
       String logger,
       @Nullable String message,
+      Map<String, Object> ctx,
       @Nullable List<KeyValuePair> pairs,
       @Nullable Throwable error) {
     line.append("{\"time\":\"").append(time).append("\",\"level\":\"").append(level.name()).append("\",\"logger\":");
     quote(line, logger);
     line.append(",\"message\":");
     quote(line, message == null ? "" : message);
+    if (!ctx.isEmpty()) {
+      for (Map.Entry<String, Object> e : ctx.entrySet()) {
+        appendJsonPair(line, e.getKey(), e.getValue());
+      }
+    }
     if (pairs != null) {
       for (KeyValuePair pair : pairs) {
-        line.append(',');
-        quote(line, pair.key);
-        line.append(':');
-        Object value = pair.value;
-        if (value instanceof Number || value instanceof Boolean) {
-          line.append(value);
-        } else if (value == null) {
-          line.append("null");
-        } else {
-          quote(line, value.toString());
-        }
+        appendJsonPair(line, pair.key, pair.value);
       }
     }
     if (error != null) {
@@ -125,6 +134,19 @@ final class LogWriter {
       quote(line, trace(error));
     }
     line.append("}\n");
+  }
+
+  private static void appendJsonPair(StringBuilder line, String key, @Nullable Object value) {
+    line.append(',');
+    quote(line, key);
+    line.append(':');
+    if (value instanceof Number || value instanceof Boolean) {
+      line.append(value);
+    } else if (value == null) {
+      line.append("null");
+    } else {
+      quote(line, value.toString());
+    }
   }
 
   private static String trace(Throwable error) {

@@ -41,19 +41,18 @@ final class StatementCache {
     if (capacity <= 0) {
       return null;
     }
-    Connection physical = unwrap(c);
-    ConnectionStatements existing = perConnection.get(physical);
+    ConnectionStatements existing = perConnection.get(c);
     if (existing != null) {
       return existing;
     }
     purgeClosed();
-    ConnectionStatements created = new ConnectionStatements(physical, capacity, epoch.get());
-    ConnectionStatements raced = perConnection.putIfAbsent(physical, created);
+    ConnectionStatements created = new ConnectionStatements(c, capacity, epoch.get());
+    ConnectionStatements raced = perConnection.putIfAbsent(c, created);
     return raced != null ? raced : created;
   }
 
   void evict(Connection c) {
-    ConnectionStatements removed = perConnection.remove(unwrap(c));
+    ConnectionStatements removed = perConnection.remove(c);
     if (removed != null) {
       removed.closeAll();
     }
@@ -147,14 +146,6 @@ final class StatementCache {
       return c.isClosed();
     } catch (SQLException e) {
       return true;
-    }
-  }
-
-  private static Connection unwrap(Connection c) {
-    try {
-      return c.unwrap(Connection.class);
-    } catch (SQLException e) {
-      return c;
     }
   }
 

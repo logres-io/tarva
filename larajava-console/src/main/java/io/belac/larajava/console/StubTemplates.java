@@ -374,6 +374,41 @@ final class StubTemplates {
     return out.toString();
   }
 
+  static String factory(
+      String packageName, String className, String modelFqn, String modelSimple) {
+    return "package " + packageName + ";\n\n"
+        + "import " + modelFqn + ";\n"
+        + "import io.belac.larajava.database.Values;\n"
+        + "import io.belac.larajava.database.factory.Factory;\n"
+        + "import io.belac.larajava.database.factory.FakeData;\n\n"
+        + "/// Model factory for [" + modelSimple + "].\n"
+        + "public final class " + className + " extends Factory<" + modelSimple + "> {\n\n"
+        + "  public static " + className + " factory() {\n"
+        + "    return new " + className + "();\n"
+        + "  }\n\n"
+        + "  @Override\n"
+        + "  protected Class<" + modelSimple + "> modelType() {\n"
+        + "    return " + modelSimple + ".class;\n"
+        + "  }\n\n"
+        + "  @Override\n"
+        + "  protected Values definition(FakeData fake) {\n"
+        + "    return Values.of();\n"
+        + "  }\n"
+        + "}\n";
+  }
+
+  static String seeder(String packageName, String className) {
+    return "package " + packageName + ";\n\n"
+        + "import io.belac.larajava.database.seeding.Seeder;\n\n"
+        + "/// Database seeder `" + className + "`.\n"
+        + "public final class " + className + " implements Seeder {\n\n"
+        + "  @Override\n"
+        + "  public void run() throws Exception {\n"
+        + "    // Seed records using Models, DB, or Factories.\n"
+        + "  }\n"
+        + "}\n";
+  }
+
   static String command(String packageName, String className, String commandName) {
     return "package " + packageName + ";\n\n"
         + "import java.util.concurrent.Callable;\n"

@@ -30,6 +30,14 @@ final class VertxTuples {
     return tuple;
   }
 
+  private static Long[] boxed(long[] values) {
+    Long[] boxed = new Long[values.length];
+    for (int i = 0; i < values.length; i++) {
+      boxed[i] = values[i];
+    }
+    return boxed;
+  }
+
   private static @Nullable Object convert(@Nullable Object value, int position, Dialect dialect) {
     return switch (value) {
       case null -> null;
@@ -50,6 +58,7 @@ final class VertxTuples {
       case LocalTime t -> t;
       case UUID u -> dialect == Dialect.POSTGRES ? u : u.toString();
       case byte[] b -> Buffer.buffer(b);
+      case long[] a -> boxed(a); // PostgreSQL only: `= any($1::bigint[])`
       case Enum<?> e -> e.name();
       default -> throw new IllegalArgumentException(
           "cannot bind a " + value.getClass().getName() + " (argument " + position + "): bind a "

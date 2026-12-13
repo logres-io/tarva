@@ -52,6 +52,11 @@ public interface ModelMeta<T> extends RowMapper<T> {
   /// The column of an `updatedAt` component, or null when the model has none.
   @Nullable String updatedAtColumn();
 
+  /// The soft-delete timestamp column for `@SoftDeletes` models, or null when hard-deleted.
+  default @Nullable String softDeleteColumn() {
+    return null;
+  }
+
   /// Whether `column` accepts `NULL` (its component is `@Nullable`). Throws
   /// [IllegalArgumentException] for an unknown column.
   boolean isNullable(String column);
@@ -109,6 +114,11 @@ public interface ModelMeta<T> extends RowMapper<T> {
   /// Every [Count] component, in component order.
   List<RelationCount> counts();
 
+  /// Every related aggregate component (`@Sum`, `@Avg`, `@Min`, `@Max`, `@Exists`), in order.
+  default List<RelationAggregate> aggregates() {
+    return List.of();
+  }
+
   /// Writes the properties of `model` as Laravel writes a model: every column under its column
   /// name in component order (`null` included), then each loaded relationship and each filled
   /// count under the snake_case of its component name (`comments`, `comments_count`). The
@@ -120,6 +130,18 @@ public interface ModelMeta<T> extends RowMapper<T> {
     for (RelationCount count : counts()) {
       if (count.relation().equals(relation)) {
         return count.component();
+      }
+    }
+    return null;
+  }
+
+  /// The aggregate component matching `(relation, column, kind)`, or null when there is none.
+  default @Nullable String aggregateComponent(String relation, String column, AggregateKind kind) {
+    for (RelationAggregate agg : aggregates()) {
+      if (agg.relation().equals(relation)
+          && agg.column().equals(column)
+          && agg.kind() == kind) {
+        return agg.component();
       }
     }
     return null;

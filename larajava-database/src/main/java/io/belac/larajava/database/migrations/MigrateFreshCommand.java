@@ -1,10 +1,13 @@
 package io.belac.larajava.database.migrations;
 
 import io.belac.larajava.database.DB;
+import io.belac.larajava.database.seeding.DatabaseSeeders;
+import io.belac.larajava.database.seeding.Seeder;
 import java.io.PrintWriter;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
@@ -15,6 +18,7 @@ import picocli.CommandLine.Spec;
 final class MigrateFreshCommand implements Callable<Integer> {
 
   private final Supplier<List<Migration>> migrations;
+  private final @Nullable Supplier<DatabaseSeeders> seeders;
 
   @Spec
   @SuppressWarnings("NullAway.Init")
@@ -23,8 +27,18 @@ final class MigrateFreshCommand implements Callable<Integer> {
   @Option(names = "--force", description = "Run in production.")
   boolean force;
 
+  @Option(names = "--seed", description = "Run the default database seeder after migrating.")
+  boolean seed;
+
   MigrateFreshCommand(Supplier<List<Migration>> migrations) {
+    this(migrations, null);
+  }
+
+  MigrateFreshCommand(
+      Supplier<List<Migration>> migrations,
+      @Nullable Supplier<DatabaseSeeders> seeders) {
     this.migrations = migrations;
+    this.seeders = seeders;
   }
 
   @Override
@@ -38,6 +52,16 @@ final class MigrateFreshCommand implements Callable<Integer> {
       List<String> ran = new Migrator(DB.connection(), migrations.get()).fresh();
       out.println("Dropped all tables.");
       ran.forEach(name -> out.println("Migrated: " + name));
+      if (seed) {
+        if (seeders == null || seeders.get().defaultSeeder() == null) {
+          err.println("No default seeder is registered for --seed.");
+          err.flush();
+          return 1;
+        }
+        Seeder s = seeders.get().defaultSeeder();
+        s.run();
+        out.println("Seeded: " + s.name());
+      }
       out.flush();
       return 0;
     } catch (Exception e) {

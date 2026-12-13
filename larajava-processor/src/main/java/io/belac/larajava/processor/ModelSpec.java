@@ -14,6 +14,8 @@ final class ModelSpec {
   final String keyColumn;
   /// `LONG` or `UUID`, the name of the runtime `KeyType` constant.
   final String keyType;
+  /// The soft-delete column name if `@SoftDeletes` is present, else null.
+  final String softDeleteColumn;
   /// Every component, in declaration order.
   final List<ComponentSpec> components;
 
@@ -23,6 +25,7 @@ final class ModelSpec {
       String table,
       String keyColumn,
       String keyType,
+      String softDeleteColumn,
       List<ComponentSpec> components) {
     this.type = type;
     this.packageName = packageName;
@@ -30,6 +33,7 @@ final class ModelSpec {
     this.table = table;
     this.keyColumn = keyColumn;
     this.keyType = keyType;
+    this.softDeleteColumn = softDeleteColumn;
     this.components = List.copyOf(components);
   }
 
@@ -63,10 +67,30 @@ final class ModelSpec {
     return out;
   }
 
+  List<AggregateSpec> aggregates() {
+    List<AggregateSpec> out = new ArrayList<>();
+    for (ComponentSpec c : components) {
+      if (c instanceof AggregateSpec agg) {
+        out.add(agg);
+      }
+    }
+    return out;
+  }
+
   /// The column of the component `name`, or null.
   ColumnSpec column(String name) {
     for (ColumnSpec c : columns()) {
       if (c.name.equals(name)) {
+        return c;
+      }
+    }
+    return null;
+  }
+
+  /// The column with SQL name `sqlColumn`, or null.
+  ColumnSpec columnBySqlName(String sqlColumn) {
+    for (ColumnSpec c : columns()) {
+      if (c.column.equals(sqlColumn)) {
         return c;
       }
     }

@@ -134,7 +134,7 @@ class DatabaseTest {
       started.removeAll(before);
       assertThat(started).noneMatch(name -> {
         String n = name.toLowerCase(Locale.ROOT);
-        return n.contains("hikari") || n.contains("housekeeper") || n.contains("larajava-");
+        return n.contains("db-pool") || n.contains("housekeeper") || n.contains("larajava-");
       });
     } finally {
       db.close();

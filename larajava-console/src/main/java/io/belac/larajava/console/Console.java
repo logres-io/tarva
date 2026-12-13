@@ -53,6 +53,8 @@ public final class Console {
     commands.put("make:policy", new MakePolicyCommand(generator));
     commands.put("make:command", new MakeCommandCommand(generator));
     commands.put("make:test", new MakeTestCommand(generator));
+    commands.put("make:factory", new MakeFactoryCommand(generator));
+    commands.put("make:seeder", new MakeSeederCommand(generator));
   }
 
   public static Console of(Application app) {

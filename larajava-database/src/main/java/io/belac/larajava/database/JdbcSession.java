@@ -3,8 +3,6 @@ package io.belac.larajava.database;
 import java.sql.Connection;
 import java.sql.SQLException;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /// A transaction on one pooled connection.
 ///
@@ -14,18 +12,18 @@ import org.slf4j.LoggerFactory;
 /// next transaction at once. Other databases use the JDBC calls.
 final class JdbcSession implements SqlSession {
 
-  private static final Logger LOG = LoggerFactory.getLogger(Database.class);
-
   private final JdbcExecutor executor;
   private final Jdbc jdbc;
+  private final PooledConnection pooled;
   private final Connection connection;
   private final boolean sqlite;
   private boolean open = true;
 
-  JdbcSession(JdbcExecutor executor, Jdbc jdbc, Connection connection) {
+  JdbcSession(JdbcExecutor executor, Jdbc jdbc, PooledConnection pooled) {
     this.executor = executor;
     this.jdbc = jdbc;
-    this.connection = connection;
+    this.pooled = pooled;
+    this.connection = pooled.connection;
     this.sqlite = jdbc.dialect() == Dialect.SQLITE;
   }
 
@@ -76,7 +74,7 @@ final class JdbcSession implements SqlSession {
     if (sqlite) {
       jdbc.script(connection, sql);
     } else {
-      long started = System.nanoTime();
+      long started = QueryLog.started();
       try {
         if (commit) {
           connection.commit();
@@ -95,14 +93,9 @@ final class JdbcSession implements SqlSession {
   @Override
   public void close() {
     if (open) {
-      executor.discard(connection);
-      return;
-    }
-    try {
-      connection.close();
-    } catch (SQLException e) {
-      // The transaction has ended; failing to hand back the connection must not fail it.
-      LOG.atWarn().setMessage("returning a connection to the pool failed").setCause(e).log();
+      executor.discard(pooled);
+    } else {
+      executor.finishTransaction(pooled);
     }
   }
 }

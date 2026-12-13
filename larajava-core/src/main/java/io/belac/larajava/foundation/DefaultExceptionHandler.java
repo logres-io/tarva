@@ -6,10 +6,12 @@ import io.belac.larajava.http.Request;
 import io.belac.larajava.http.Response;
 import io.belac.larajava.session.Session;
 import io.belac.larajava.validation.ValidationException;
+import io.belac.larajava.view.Views;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -27,8 +29,39 @@ public final class DefaultExceptionHandler implements ExceptionHandler {
 
   private static final Logger LOG = LoggerFactory.getLogger(DefaultExceptionHandler.class);
 
+  private final @Nullable ExceptionConfiguration config;
+
+  public DefaultExceptionHandler() {
+    this(null);
+  }
+
+  public DefaultExceptionHandler(@Nullable ExceptionConfiguration config) {
+    this.config = config;
+  }
+
   @Override
   public Response render(Request request, Throwable error, boolean debug) {
+    boolean ignored = config != null && config.isIgnored(error);
+    if (!ignored && !(error instanceof HttpException)) {
+      if (config != null) {
+        config.report(error);
+      }
+      LOG.atError()
+          .setMessage("request failed")
+          .addKeyValue("method", request.method())
+          .addKeyValue("path", request.path())
+          .addKeyValue("request_id", Current.requestId())
+          .setCause(error)
+          .log();
+    } else if (!ignored && config != null) {
+      config.report(error);
+    }
+    if (config != null) {
+      Response custom = config.renderCustom(request, error);
+      if (custom != null) {
+        return custom;
+      }
+    }
     if (error instanceof ValidationException invalid && !request.wantsJson() && Session.isBound()) {
       Session session = Session.current();
       session.flashErrors(invalid.errors());
@@ -43,13 +76,6 @@ public final class DefaultExceptionHandler implements ExceptionHandler {
     } else {
       status = 500;
       message = "Server Error";
-      LOG.atError()
-          .setMessage("request failed")
-          .addKeyValue("method", request.method())
-          .addKeyValue("path", request.path())
-          .addKeyValue("request_id", Current.requestId())
-          .setCause(error)
-          .log();
     }
     boolean fault = !(error instanceof HttpException);
     boolean showFault = debug && fault;
@@ -68,6 +94,9 @@ public final class DefaultExceptionHandler implements ExceptionHandler {
         body.put("trace", trace(error));
       }
       response = Response.json(status, body);
+    } else if (config != null && config.errorViewFor(status) != null && !showFault) {
+      String viewName = config.errorViewFor(status);
+      response = Views.of(viewName, Map.of("status", status, "message", message)).withStatus(status);
     } else {
       String shown = status == 403 || status == 422 || showFault ? message : reason(status);
       StringBuilder html = new StringBuilder(256)

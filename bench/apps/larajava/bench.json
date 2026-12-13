@@ -22,6 +22,7 @@
     "--enable-native-access=ALL-UNNAMED",
     "-XX:+UseSerialGC",
     "-Xmx64m",
+    "-Xmn32m",
     "-XX:CICompilerCount=2",
     "-XX:+UseCompactObjectHeaders",
     "-XX:AOTCache=out/jdbc/app.aot",
@@ -43,5 +44,5 @@
   "artifacts": [
     "out/jdbc"
   ],
-  "notes": "JDBC/HikariCP on virtual threads, on a JVM sized for a small server instead of this machine: Serial GC, a 64 MB heap cap, two JIT compiler threads (the JVM picks four here, from the core count) and an AOT cache recorded during the build. `MallocSpaceEfficient=1` asks macOS's allocator to give freed memory back. The JDK is not counted in the package size."
+  "notes": "JDBC on virtual threads (Larajava's own connection pool), on a JVM sized for a small server instead of this machine: Serial GC, a 64 MB heap cap of which 32 MB is the young generation, two JIT compiler threads (the JVM picks four here, from the core count) and an AOT cache recorded during the build. `MallocSpaceEfficient=1` asks macOS's allocator to give freed memory back. The JDK is not counted in the package size."
 }

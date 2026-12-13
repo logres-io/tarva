@@ -2,6 +2,7 @@ package io.belac.larajava.database.vertx;
 
 import io.belac.larajava.database.Database;
 import io.belac.larajava.database.ExecResult;
+import io.belac.larajava.database.QueryLog;
 import io.belac.larajava.database.RowSink;
 import io.belac.larajava.database.SqlSession;
 import io.vertx.sqlclient.SqlConnection;
@@ -59,7 +60,7 @@ final class VertxSqlSession implements SqlSession {
 
   @Override
   public void commit() {
-    long started = System.nanoTime();
+    long started = QueryLog.started();
     try {
       ops.await("commit", transaction.commit());
       open = false;
@@ -73,7 +74,7 @@ final class VertxSqlSession implements SqlSession {
     if (!open) {
       return;
     }
-    long started = System.nanoTime();
+    long started = QueryLog.started();
     try {
       ops.await("rollback", transaction.rollback());
       open = false;

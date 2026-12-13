@@ -13,6 +13,7 @@ final class InertiaHeaders {
   static final String EXCEPT_ONCE = "X-Inertia-Except-Once-Props";
   static final String LOCATION = "X-Inertia-Location";
   static final String REDIRECT = "X-Inertia-Redirect";
+  static final String INFINITE_SCROLL_MERGE_INTENT = "X-Inertia-Infinite-Scroll-Merge-Intent";
 
   private InertiaHeaders() {}
 }

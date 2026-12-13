@@ -82,6 +82,12 @@ final class InertiaPage {
     if (!resolver.onceProps.isEmpty()) {
       page.put("onceProps", resolver.onceProps);
     }
+    if (!resolver.scrollProps.isEmpty()) {
+      page.put("scrollProps", resolver.scrollProps);
+    }
+    if (!resolver.liveProps.isEmpty()) {
+      page.put("liveProps", resolver.liveProps);
+    }
     Session session = request.hasSession() ? request.session() : null;
     if (session != null && session.exists(CLEAR_HISTORY_KEY)) {
       session.forget(CLEAR_HISTORY_KEY);

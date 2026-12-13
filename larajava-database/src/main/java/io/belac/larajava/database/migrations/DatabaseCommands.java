@@ -1,6 +1,7 @@
 package io.belac.larajava.database.migrations;
 
 import io.belac.larajava.console.Console;
+import io.belac.larajava.database.seeding.DatabaseSeeders;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -25,5 +26,23 @@ public final class DatabaseCommands {
         .command("migrate", new MigrateCommand(migrations))
         .command("migrate:fresh", new MigrateFreshCommand(migrations))
         .command("migrate:status", new MigrateStatusCommand(migrations));
+  }
+
+  /// Registers migrations together with database seeders, enabling `db:seed` and `--seed` on
+  /// `migrate` and `migrate:fresh`.
+  public static Console register(
+      Console console,
+      Supplier<List<Migration>> migrations,
+      Supplier<DatabaseSeeders> seeders) {
+    return console
+        .command("migrate", new MigrateCommand(migrations, seeders))
+        .command("migrate:fresh", new MigrateFreshCommand(migrations, seeders))
+        .command("migrate:status", new MigrateStatusCommand(migrations))
+        .command("db:seed", new DbSeedCommand(seeders));
+  }
+
+  /// Registers only `db:seed`.
+  public static Console registerSeeders(Console console, Supplier<DatabaseSeeders> seeders) {
+    return console.command("db:seed", new DbSeedCommand(seeders));
   }
 }

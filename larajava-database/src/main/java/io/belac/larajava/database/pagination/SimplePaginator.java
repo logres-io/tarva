@@ -1,6 +1,8 @@
 package io.belac.larajava.database.pagination;
 
 import com.fasterxml.jackson.annotation.JsonValue;
+import io.belac.larajava.inertia.ScrollMetadata;
+import io.belac.larajava.inertia.Scrollable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -16,7 +18,7 @@ import org.jspecify.annotations.Nullable;
 /// Written as JSON it has Laravel's shape and key order: `current_page`, `current_page_url`,
 /// `data`, `first_page_url`, `from`, `next_page_url`, `path`, `per_page`, `prev_page_url`,
 /// `to`. URLs are built as [Paginator]'s are.
-public final class SimplePaginator<T extends @Nullable Object> {
+public final class SimplePaginator<T extends @Nullable Object> implements Scrollable {
 
   private final List<T> items;
   private final boolean hasMore;
@@ -41,6 +43,14 @@ public final class SimplePaginator<T extends @Nullable Object> {
   /// The rows of this page, read-only.
   public List<T> items() {
     return items;
+  }
+
+  @Override
+  public ScrollMetadata scrollMetadata() {
+    int current = page.number();
+    Integer prev = current > 1 ? current - 1 : null;
+    Integer next = hasMore ? current + 1 : null;
+    return new ScrollMetadata(page.parameter(), prev, next, current, "data");
   }
 
   /// The rows per page.

@@ -1,5 +1,6 @@
 package io.belac.larajava.queue;
 
+import io.belac.larajava.context.Context;
 import io.belac.larajava.foundation.Application;
 import io.belac.larajava.json.Json;
 import io.belac.larajava.rate.TooManyAttemptsException;
@@ -174,10 +175,12 @@ public final class QueueWorker {
       return;
     }
 
+    JobEnvelope envelope;
     Object payload;
     try {
+      envelope = JobEnvelope.decode(job.payloadJson());
       payload =
-          Json.read(job.payloadJson().getBytes(StandardCharsets.UTF_8), reg.payloadType());
+          Json.read(envelope.payloadJson().getBytes(StandardCharsets.UTF_8), reg.payloadType());
     } catch (Exception e) {
       driver.fail(job, e);
       LOG.atError()
@@ -204,10 +207,14 @@ public final class QueueWorker {
     try {
       ScopedValue.where(JobContext.CURRENT, ctx)
           .call(
-              () -> {
-                reg.invoke(payload);
-                return null;
-              });
+              () ->
+                  Context.scope(
+                      envelope.visible(),
+                      envelope.hidden(),
+                      () -> {
+                        reg.invoke(payload);
+                        return null;
+                      }));
       handleReturn(manager, driver, reg, job, payload, ctx);
     } catch (TooManyAttemptsException throttled) {
       handleRateLimited(manager, driver, reg, job, payload, throttled);

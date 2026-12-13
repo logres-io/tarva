@@ -1,12 +1,15 @@
 package io.belac.larajava.foundation;
 
+import io.belac.larajava.broadcast.BroadcastManager;
 import io.belac.larajava.cache.CacheManager;
 import io.belac.larajava.concurrent.Threads;
 import io.belac.larajava.config.Config;
 import io.belac.larajava.event.EventDispatcher;
+import io.belac.larajava.feature.FeatureManager;
 import io.belac.larajava.httpclient.HttpClientService;
 import io.belac.larajava.mail.MailManager;
 import io.belac.larajava.notification.NotificationManager;
+import io.belac.larajava.oauth.OAuthManager;
 import io.belac.larajava.process.ProcessService;
 import io.belac.larajava.queue.QueueManager;
 import io.belac.larajava.rate.RateLimiter;
@@ -16,6 +19,7 @@ import io.belac.larajava.routing.Router;
 import io.belac.larajava.schedule.Schedule;
 import io.belac.larajava.server.HttpServerFactory;
 import io.belac.larajava.storage.StorageManager;
+import io.belac.larajava.telemetry.Tracer;
 import io.belac.larajava.vite.Vite;
 import java.time.InstantSource;
 import java.util.ArrayList;
@@ -67,6 +71,15 @@ public final class ApplicationBuilder {
     return this;
   }
 
+  /// Configures exception reporting (`reportable`), ignoring (`dontReport`), custom rendering
+  /// (`renderable`), and custom error views (`errorView`), as Laravel's `withExceptions`.
+  public ApplicationBuilder withExceptions(Consumer<ExceptionConfiguration> configure) {
+    ExceptionConfiguration cfg = new ExceptionConfiguration();
+    configure.accept(cfg);
+    this.exceptions = new DefaultExceptionHandler(cfg);
+    return this;
+  }
+
   /// The clock the app and its services read; tests pass a mutable one.
   public ApplicationBuilder withClock(InstantSource source) {
     this.clock = source;
@@ -106,6 +119,10 @@ public final class ApplicationBuilder {
       boolean hasNotifications = false;
       boolean hasStorage = false;
       boolean hasVite = false;
+      boolean hasBroadcast = false;
+      boolean hasFeatures = false;
+      boolean hasOAuth = false;
+      boolean hasTracer = false;
       for (ServiceRegistration<?> s : services) {
         if (s.key() == RateLimiter.KEY) {
           hasRateLimiter = true;
@@ -129,6 +146,14 @@ public final class ApplicationBuilder {
           hasStorage = true;
         } else if (s.key() == Vite.KEY) {
           hasVite = true;
+        } else if (s.key() == BroadcastManager.KEY) {
+          hasBroadcast = true;
+        } else if (s.key() == FeatureManager.KEY) {
+          hasFeatures = true;
+        } else if (s.key() == OAuthManager.KEY) {
+          hasOAuth = true;
+        } else if (s.key() == Tracer.KEY) {
+          hasTracer = true;
         }
         bindings.add(s.build(context));
       }
@@ -175,6 +200,21 @@ public final class ApplicationBuilder {
       }
       if (!hasVite) {
         bindings.add(new ServiceRegistration<>(Vite.KEY, Vite::boot).build(context));
+      }
+      if (!hasBroadcast) {
+        bindings.add(
+            new ServiceRegistration<>(BroadcastManager.KEY, BroadcastManager::boot).build(context));
+      }
+      if (!hasFeatures) {
+        bindings.add(
+            new ServiceRegistration<>(FeatureManager.KEY, FeatureManager::boot).build(context));
+      }
+      if (!hasOAuth) {
+        bindings.add(
+            new ServiceRegistration<>(OAuthManager.KEY, OAuthManager::boot).build(context));
+      }
+      if (!hasTracer) {
+        bindings.add(new ServiceRegistration<>(Tracer.KEY, Tracer::boot).build(context));
       }
       ErrorBoundary boundary = new ErrorBoundary(exceptions, config.debug());
       RouteTable table = router.compile(middleware, boundary);

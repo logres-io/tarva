@@ -1,14 +1,19 @@
 package io.belac.larajava.queue;
 
+import io.belac.larajava.context.Context;
 import io.belac.larajava.foundation.AfterCommit;
 import io.belac.larajava.foundation.BootContext;
 import io.belac.larajava.foundation.ServiceKey;
 import io.belac.larajava.json.Json;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,6 +36,11 @@ public final class QueueManager {
       new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, JobRegistration<?>> jobsByName =
       new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<String, Consumer<Throwable>> chainFailureCallbacks =
+      new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<String, BatchCallbacks> batchCallbacks =
+      new ConcurrentHashMap<>();
+  private volatile BatchRepository batchRepository = new MemoryBatchRepository();
   private volatile @Nullable QueueFake fake;
 
   public QueueManager(
@@ -42,6 +52,7 @@ public final class QueueManager {
     this.defaultQueue = defaultQueue;
     this.defaultAfterCommit = defaultAfterCommit;
     this.clock = clock;
+    registerInternalJobs();
   }
 
   public static QueueManagerBuilder builder() {
@@ -55,6 +66,55 @@ public final class QueueManager {
   public QueueManager registerDriver(String name, QueueDriver driver) {
     drivers.put(name, driver);
     return this;
+  }
+
+  public QueueManager batchRepository(BatchRepository repository) {
+    this.batchRepository = repository;
+    return this;
+  }
+
+  public BatchRepository batches() {
+    return batchRepository;
+  }
+
+  public PendingChain chain(List<?> jobs) {
+    return new PendingChain(this, jobs);
+  }
+
+  public PendingBatch batch(List<?> jobs) {
+    return new PendingBatch(this, jobs);
+  }
+
+  public @Nullable Batch findBatch(String id) {
+    return batchRepository.find(id);
+  }
+
+  public Batch cancelBatch(String id) {
+    Batch cancelled = batchRepository.cancel(id, clock.instant());
+    BatchCallbacks cbs = batchCallbacks.remove(id);
+    if (cbs != null) {
+      cbs.fireFinishedIfFirst(cancelled);
+    }
+    return cancelled;
+  }
+
+  /// Dynamically appends jobs to an existing uncancelled batch.
+  public Batch addToBatch(
+      String batchId,
+      List<?> jobs,
+      @Nullable String queueOverride,
+      @Nullable String connectionOverride) {
+    Batch existing = batchRepository.find(batchId);
+    if (existing == null) {
+      throw new QueueException("unknown batch id: " + batchId);
+    }
+    if (existing.cancelled()) {
+      return existing;
+    }
+    List<BatchJobPayload> payloads = serializeBatchJobs(batchId, jobs);
+    Batch updated = batchRepository.addJobs(batchId, payloads.size());
+    dispatchBatchPayloads(payloads, queueOverride, connectionOverride);
+    return updated;
   }
 
   public QueueManager registerJob(JobRegistration<?> registration) {
@@ -185,7 +245,7 @@ public final class QueueManager {
       return;
     }
 
-    String payloadJson = Json.string(payload);
+    String payloadJson = JobEnvelope.encode(Json.string(payload));
     Runnable pushAction = () -> {
       Instant now = clock.instant();
       Instant availableAt = delay.isZero() ? now : now.plus(delay);
@@ -224,7 +284,20 @@ public final class QueueManager {
       ScopedValue.where(JobContext.CURRENT, ctx)
           .call(
               () -> {
-                reg.invoke(payload);
+                if (Context.isBound()) {
+                  reg.invoke(payload);
+                } else {
+                  Context.scope(
+                      () -> {
+                        try {
+                          reg.invoke(payload);
+                        } catch (RuntimeException re) {
+                          throw re;
+                        } catch (Exception e) {
+                          throw new QueueException("synchronous job failed", e);
+                        }
+                      });
+                }
                 return null;
               });
       if (ctx.isFailed()) {
@@ -285,6 +358,188 @@ public final class QueueManager {
       throw e;
     }
     throw new QueueException("synchronous job failed", err);
+  }
+
+  void dispatchChain(
+      List<Object> jobs,
+      @Nullable String queueOverride,
+      @Nullable String connectionOverride,
+      Duration delay,
+      @Nullable Boolean afterCommitOverride,
+      @Nullable Consumer<Throwable> failureCallback) {
+    if (jobs.isEmpty()) {
+      return;
+    }
+    List<ChainStep> steps = new ArrayList<>(jobs.size());
+    for (Object job : jobs) {
+      JobRegistration<?> reg = requireRegistration(job);
+      steps.add(new ChainStep(reg.name(), Json.string(job)));
+    }
+    String chainId = UUID.randomUUID().toString();
+    if (failureCallback != null) {
+      chainFailureCallbacks.put(chainId, failureCallback);
+    }
+    ChainPayload first =
+        new ChainPayload(chainId, steps, 0, queueOverride, connectionOverride);
+    dispatch(first, queueOverride, connectionOverride, delay, afterCommitOverride);
+  }
+
+  Batch dispatchBatch(
+      String name,
+      List<Object> jobs,
+      boolean allowFailures,
+      @Nullable String queueOverride,
+      @Nullable String connectionOverride,
+      BatchCallbacks callbacks) {
+    String batchId = UUID.randomUUID().toString();
+    List<BatchJobPayload> payloads = serializeBatchJobs(batchId, jobs);
+    Batch batch =
+        batchRepository.create(batchId, name, payloads.size(), allowFailures, clock.instant());
+    if (payloads.isEmpty()) {
+      callbacks.fireFinishedIfFirst(batch);
+      return batch;
+    }
+    batchCallbacks.put(batchId, callbacks);
+    dispatchBatchPayloads(payloads, queueOverride, connectionOverride);
+    Batch latest = batchRepository.find(batchId);
+    return latest != null ? latest : batch;
+  }
+
+  private List<BatchJobPayload> serializeBatchJobs(String batchId, List<?> jobs) {
+    List<BatchJobPayload> payloads = new ArrayList<>(jobs.size());
+    for (Object job : jobs) {
+      JobRegistration<?> reg = requireRegistration(job);
+      payloads.add(new BatchJobPayload(batchId, reg.name(), Json.string(job)));
+    }
+    return payloads;
+  }
+
+  private void dispatchBatchPayloads(
+      List<BatchJobPayload> payloads,
+      @Nullable String queueOverride,
+      @Nullable String connectionOverride) {
+    String targetConnection = connectionOverride != null ? connectionOverride : defaultConnection;
+    boolean isSync = driver(targetConnection) instanceof SyncQueueDriver;
+    for (BatchJobPayload payload : payloads) {
+      if (isSync) {
+        try {
+          dispatch(payload, queueOverride, connectionOverride, Duration.ZERO, null);
+        } catch (RuntimeException ignored) {
+          // Failure already recorded and onFailure/finallyDo hooks invoked by executeSync.
+        }
+      } else {
+        dispatch(payload, queueOverride, connectionOverride, Duration.ZERO, null);
+      }
+    }
+  }
+
+  private void registerInternalJobs() {
+    JobDefinitionBuilder<ChainPayload> chainBuilder = new JobDefinitionBuilder<>(ChainPayload.class);
+    chainBuilder
+        .name("larajava.chain")
+        .tries(1)
+        .handle(this::handleChainStep)
+        .failed(this::handleChainFailure);
+    registerJob(chainBuilder.build());
+
+    JobDefinitionBuilder<BatchJobPayload> batchBuilder =
+        new JobDefinitionBuilder<>(BatchJobPayload.class);
+    batchBuilder
+        .name("larajava.batch.job")
+        .tries(1)
+        .handle(this::handleBatchJob)
+        .failed(this::handleBatchFailure);
+    registerJob(batchBuilder.build());
+  }
+
+  private void handleChainStep(ChainPayload payload) throws Exception {
+    ChainStep step = payload.steps().get(payload.index());
+    JobRegistration<?> reg = findJob(step.jobName());
+    if (reg == null) {
+      throw new QueueException("unregistered job in chain: " + step.jobName());
+    }
+    Object inner = Json.read(step.payloadJson().getBytes(StandardCharsets.UTF_8), reg.payloadType());
+    reg.invoke(inner);
+    if (JobContext.isBound() && (JobContext.current().isFailed() || JobContext.current().isReleased())) {
+      return;
+    }
+    int nextIndex = payload.index() + 1;
+    if (nextIndex < payload.steps().size()) {
+      ChainPayload next =
+          new ChainPayload(
+              payload.chainId(),
+              payload.steps(),
+              nextIndex,
+              payload.queue(),
+              payload.connection());
+      dispatch(next, payload.queue(), payload.connection(), Duration.ZERO, null);
+    } else {
+      chainFailureCallbacks.remove(payload.chainId());
+    }
+  }
+
+  private void handleChainFailure(ChainPayload payload, Throwable error) {
+    ChainStep step = payload.steps().get(payload.index());
+    JobRegistration<?> reg = findJob(step.jobName());
+    if (reg != null) {
+      try {
+        Object inner =
+            Json.read(step.payloadJson().getBytes(StandardCharsets.UTF_8), reg.payloadType());
+        invokeFailureHook(reg, inner, error);
+      } catch (Exception ignored) {
+      }
+    }
+    Consumer<Throwable> callback = chainFailureCallbacks.remove(payload.chainId());
+    if (callback != null) {
+      callback.accept(error);
+    }
+  }
+
+  private void handleBatchJob(BatchJobPayload payload) throws Exception {
+    Batch current = batchRepository.find(payload.batchId());
+    if (current == null || current.cancelled()) {
+      return;
+    }
+    JobRegistration<?> reg = findJob(payload.jobName());
+    if (reg == null) {
+      throw new QueueException("unregistered job in batch: " + payload.jobName());
+    }
+    Object inner = Json.read(payload.payloadJson().getBytes(StandardCharsets.UTF_8), reg.payloadType());
+    reg.invoke(inner);
+    if (JobContext.isBound() && (JobContext.current().isFailed() || JobContext.current().isReleased())) {
+      return;
+    }
+    Batch updated = batchRepository.recordSuccess(payload.batchId(), clock.instant());
+    BatchCallbacks cbs = batchCallbacks.get(payload.batchId());
+    if (cbs != null) {
+      cbs.fireProgress(updated);
+      if (updated.finished()) {
+        batchCallbacks.remove(payload.batchId());
+        cbs.fireFinishedIfFirst(updated);
+      }
+    }
+  }
+
+  private void handleBatchFailure(BatchJobPayload payload, Throwable error) {
+    JobRegistration<?> reg = findJob(payload.jobName());
+    if (reg != null) {
+      try {
+        Object inner =
+            Json.read(payload.payloadJson().getBytes(StandardCharsets.UTF_8), reg.payloadType());
+        invokeFailureHook(reg, inner, error);
+      } catch (Exception ignored) {
+      }
+    }
+    String jobId = JobContext.isBound() ? JobContext.current().jobId() : UUID.randomUUID().toString();
+    Batch updated = batchRepository.recordFailure(payload.batchId(), jobId, clock.instant());
+    BatchCallbacks cbs = batchCallbacks.get(payload.batchId());
+    if (cbs != null) {
+      cbs.fireFailure(updated, error);
+      if (updated.finished()) {
+        batchCallbacks.remove(payload.batchId());
+        cbs.fireFinishedIfFirst(updated);
+      }
+    }
   }
 
   void installFake(@Nullable QueueFake queueFake) {

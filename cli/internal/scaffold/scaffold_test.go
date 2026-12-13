@@ -99,3 +99,39 @@ func TestCreateScaffoldsTheInertiaReactStarter(t *testing.T) {
 	contains("src/main/java/app/handlers/Home.java", `Inertia.render("Welcome",`)
 	contains("src/test/java/app/AppTest.java", `.assertInertia("Welcome")`, `.assertInertia("Error")`)
 }
+
+func TestCreateScaffoldsVueAndSvelteStarters(t *testing.T) {
+	vueDir := filepath.Join(t.TempDir(), "vue-app")
+	if _, err := Create(Options{Name: "vue-app", TargetDir: vueDir, Frontend: "vue"}); err != nil {
+		t.Fatalf("Create(vue) error: %v", err)
+	}
+	vuePkg, err := os.ReadFile(filepath.Join(vueDir, "package.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(vuePkg), `"@inertiajs/vue3"`) {
+		t.Fatalf("vue package.json missing @inertiajs/vue3:\n%s", vuePkg)
+	}
+	if _, err := os.Stat(filepath.Join(vueDir, "resources/js/pages/Welcome.vue")); err != nil {
+		t.Fatalf("missing Welcome.vue: %v", err)
+	}
+
+	svelteDir := filepath.Join(t.TempDir(), "svelte-app")
+	if _, err := Create(Options{Name: "svelte-app", TargetDir: svelteDir, Frontend: "svelte"}); err != nil {
+		t.Fatalf("Create(svelte) error: %v", err)
+	}
+	sveltePkg, err := os.ReadFile(filepath.Join(svelteDir, "package.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(sveltePkg), `"@inertiajs/svelte"`) {
+		t.Fatalf("svelte package.json missing @inertiajs/svelte:\n%s", sveltePkg)
+	}
+	if _, err := os.Stat(filepath.Join(svelteDir, "resources/js/pages/Welcome.svelte")); err != nil {
+		t.Fatalf("missing Welcome.svelte: %v", err)
+	}
+
+	if _, err := Create(Options{Name: "bad", TargetDir: filepath.Join(t.TempDir(), "bad"), Frontend: "angular"}); err == nil {
+		t.Fatal("expected error for unsupported frontend")
+	}
+}

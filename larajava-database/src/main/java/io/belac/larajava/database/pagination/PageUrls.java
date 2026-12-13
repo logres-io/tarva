@@ -66,15 +66,23 @@ record PageUrls(
 
   /// The URL of page `page`: the path, the [#query] parameters, then the page number.
   String url(int page) {
-    StringBuilder sb = new StringBuilder(path.length() + 32).append(path);
+    return url(Integer.toString(page));
+  }
+
+  /// The URL carrying `parameter = value` (URL-encoded).
+  String url(String value) {
+    StringBuilder sb = new StringBuilder(path.length() + value.length() + 32).append(path);
     sb.append(path.indexOf('?') >= 0 ? '&' : '?');
     for (Map.Entry<String, List<String>> e : query.entrySet()) {
       String name = UrlCodec.encodeQuery(e.getKey());
-      for (String value : e.getValue()) {
-        sb.append(name).append('=').append(UrlCodec.encodeQuery(value)).append('&');
+      for (String v : e.getValue()) {
+        sb.append(name).append('=').append(UrlCodec.encodeQuery(v)).append('&');
       }
     }
-    return sb.append(UrlCodec.encodeQuery(parameter)).append('=').append(page).toString();
+    return sb.append(UrlCodec.encodeQuery(parameter))
+        .append('=')
+        .append(UrlCodec.encodeQuery(value))
+        .toString();
   }
 
   /// These URLs carrying the request's query string too, except the page number.

@@ -2,14 +2,14 @@
 
 As of 13 December 2026. Written for Andrew and any new agent session that picks this up.
 
-Larajava is a faithful port of Laravel to Java 27, at **770 passing Java tests + 12 passing Go CLI
+Larajava is a faithful port of Laravel to Java 27, at **838 passing Java tests + 13 passing Go CLI
 tests** (0 failed, 0 skipped, 0 compiler warnings) on Java 27 (`temurin-27.0.1.1+4`, Gradle 9.2.0,
 Go 1.27), living directly in `~/Developer/larajava` on Andrew's Mac. It has been measured
 against Laravel Go, Rust and PHP on the same app (`bench/`, results in `docs/performance.md`):
 throughput cold and warm, memory, context switches and system calls per request, on a JVM
 and as a GraalVM native image, on the Mac and with each app held to four CPUs in Linux
-containers. `lj new` makes an Inertia + React + TypeScript + Tailwind app, as `laravel new` does
-for Go and Rust.
+containers. `lj new` makes an Inertia v3 + React, Vue 3 (`--vue`), or Svelte 5 (`--svelte`) +
+TypeScript + Tailwind app, as `laravel new` does for Go and Rust.
 
 ## Resuming after a restart
 
@@ -22,7 +22,7 @@ A new session then does this, in order:
 1. Read `HANDOVER.md`, `README.md`, and `docs/parity.md`, plus the House rules section of
    `docs/design/database.md`.
 2. Run the verification suite directly on the Mac (`mise exec -- ./gradlew build --no-build-cache`
-   and `cd cli && go test -count=1 ./...`) and confirm **770 Java tests + 12 Go CLI tests** pass
+   and `cd cli && go test -count=1 ./...`) and confirm **838 Java tests + 13 Go CLI tests** pass
    with 0 failures and 0 warnings before changing anything.
 3. Pick up the first item under **Next steps** (or ask Andrew which area he wants next if multiple
    options remain).
@@ -32,7 +32,7 @@ A new session then does this, in order:
 | What | Where | Notes |
 |---|---|---|
 | Project source | `~/Developer/larajava` | Git repo on `main`, no remote, nothing pushed. `git log --oneline` has the history; the working tree is clean after each batch Andrew asks to be committed. |
-| Design contracts | `docs/design/` | 21 contracts: `benchmarks.md`, `inertia-and-vite.md`, `database.md`, `models.md`, `pagination.md`, `validation.md`, `sessions.md`, `auth.md`, `rust-ergonomics.md`, `rate-limiting.md`, `views.md`, `http-client.md`, `processes.md`, `cache.md`, `events.md`, `queues.md`, `schedule.md`, `mail-and-notifications.md`, `storage.md`, `cli-and-console.md`, `vertx-sql.md`. |
+| Design contracts | `docs/design/` | 25 contracts: `benchmarks.md`, `inertia-and-vite.md`, `database.md`, `database-depth.md`, `http-and-routing.md`, `broadcasting.md`, `observability-and-extras.md`, `models.md`, `pagination.md`, `validation.md`, `sessions.md`, `auth.md`, `rust-ergonomics.md`, `rate-limiting.md`, `views.md`, `http-client.md`, `processes.md`, `cache.md`, `events.md`, `queues.md`, `schedule.md`, `mail-and-notifications.md`, `storage.md`, `cli-and-console.md`, `vertx-sql.md`. |
 | Parity matrix | `docs/parity.md` | Every Laravel area marked `Done`, `Partial`, or `Missing`. |
 | Memory & thread notes | `docs/performance.md`, `docs/threads-and-memory.md` | Allocation figures and records marked `@ValueBased` for future JEP 401 value classes. |
 | Local toolchains | `mise.toml`, `/opt/homebrew/bin/` | `temurin-27.0.1.1+4` via `mise`, Gradle 9.2.0 wrapper, Go 1.27.4, and `/opt/homebrew/bin/redis-server` (used automatically by `larajava-redis` tests). |
@@ -57,6 +57,11 @@ Earlier design notes (Claude Docs):
 - `bfe6eaa` — Add Artisan `make:*` generators, Go `lj` CLI / `./artisan` shim, and Vert.x 5 SQL backend (`larajava-database-vertx`) with live PostgreSQL 18 parity tests and JDBC benchmark
 - `9946935` — Add Inertia v3 + Vite, React starter in `lj new`, and the cross-framework benchmark
 - *(13 December 2026)* — Benchmark follow-up: memory, context switches, cold and warm throughput, lean JVM settings, AOT cache, GraalVM native image (plain and profile-guided), the four-CPU Linux run, `larajava-logging` in place of Logback, `HTTP_EVENT_LOOPS`, `IO_TRANSPORT`, native access on every JVM launch
+- *(13 December 2026)* — Larajava's own JDBC connection pool in place of HikariCP, `= any(?::bigint[])` for `whereIn` on PostgreSQL, a direct ISO-8601 writer for `Instant` in JSON, a 32 MB young generation in the lean JVM settings, JDK Flight Recorder profile of the read routes, and the four-CPU run repeated on the result
+- *(13 December 2026)* — Database, models & testing depth (`docs/design/database-depth.md`): `@SoftDeletes` (`withTrashed`, `onlyTrashed`, `restore`, `forceDelete`, `trashed`), model lifecycle observers & events (`ModelObserver`, `ModelHooks`, `Models.observe`, `Models.withoutEvents`, sealed `ModelEvent`), query subqueries/unions/`inOrderOf`/`skipLocked`/`noWait`, relationship existence filters (`has`, `doesntHave`, `whereHas`, `whereDoesntHave`, `whereRelation`), related aggregates (`@Sum`/`@Avg`/`@Min`/`@Max`/`@Exists` + `withSum`/`Avg`/`Min`/`Max`/`Exists`), `@JsonColumn`, `DB_TIME_PRECISION`, keyset `cursorPaginate` (`Cursor`, `CursorPage`, `CursorPaginator`), bulk writes (`insertMany`, `createMany`, `upsert`, `replicate`), `Factory<T>` + `FakeData`, `Seeder` + `db:seed` + `migrate --seed` + `make:factory`/`make:seeder`, `DatabaseAssertions`, named connections (`DatabaseManager`, `DB.using`), read/write replicas (`ReadWriteSqlExecutor`, `DB_READ_URL`, `DB_STICKY`), and `RedisSessionStore` / `RedisSessions`
+- *(13 December 2026)* — HTTP, Uploads, Streaming, Routing & Exception Hooks (`docs/design/http-and-routing.md`): RFC 7578 multipart uploads (`UploadedFile` with magic-byte sniffing, `FileRules`), file/download/streaming/SSE responses (`Response.file`/`download`/`stream`/`streamDownload`/`streamEvents`, Vert.x `sendFile` & chunked VT streaming), resource & singleton routes (`Router.resource`/`apiResource`/`singleton`/`apiSingleton`), typed `RouteRef`, parameterized middleware (`name:arg`), per-route `maxBodyBytes` (413) & `timeout` (504), and `ApplicationBuilder.withExceptions(...)` (`dontReport`, `reportable`, `renderable`, `errorView`)
+- *(13 December 2026)* — Broadcasting & WebSockets (`docs/design/broadcasting.md`): Reverb/Pusher Protocol v7 WebSocket server in `larajava-http-vertx` (`/app/{appKey}`), public/private/presence channels (`BroadcastHub`, HMAC-SHA256 `/broadcasting/auth`, `ShouldBroadcast` + `AfterCommit`, `BroadcastFake`), and Redis Pub/Sub fan-out (`RedisBroadcaster`)
+- *(13 December 2026)* — Observability, Utilities, Extras & Packaging (`docs/design/observability-and-extras.md`): `Context` (`ScopedValue` + lazy request-scope anchor + queue propagation), `larajava-logging` `file`/`daily`/`stack` channels + automatic `Context` emission, `Str` & `Time` helpers, pure-Java RFC 7693 BLAKE2b + RFC 9106 Argon2id + multi-driver `Hasher`, Queue chains & batches (`Queue.chain`/`batch`), Feature Flags (`Feature`, `MemoryFeatureStore`, `DatabaseFeatureStore`, `FeatureFake`), OAuth / Social login (`GitHubProvider`, `GoogleProvider`, `GenericOAuthProvider`, PKCE S256 + state, `OAuthFake`), zero-dep OpenTelemetry tracing (W3C `traceparent`, `TracingMiddleware`, outbound `Http` injection, `OtlpHttpSpanExporter`), Inertia v3 scroll & live props (`Inertia.scroll`/`live`, `Scrollable` paginators), build-time JTE precompilation (`JteViewEngine.precompile` + `JteViews.precompiled`/`precompiledFromClasspath`), processor-generated GraalVM `reflect-config.json` metadata, and Vue 3 (`--vue`) & Svelte 5 (`--svelte`) starters in `lj new`
 
 ## Standing instructions
 
@@ -70,7 +75,8 @@ Andrew gave these during the build, and all of them still apply:
 - **Threads:** virtual threads for anything I/O, platform threads only for genuine CPU work. Keep
   hand-offs between platform and virtual threads, and context switches, to a minimum.
 - **Libraries' threads:** a library takes its threads from Larajava and does not make its own.
-  HikariCP is passed a virtual-thread factory and Larajava's virtual scheduler.
+  Where a library would bring platform threads or per-thread state, Larajava does without it:
+  the database connection pool is its own.
 - **Hidden machinery:** reactive code (Mutiny or similar) is allowed where it buys performance or
   memory, as long as the user of the framework never sees it.
 - **Code generation:** ahead-of-time generation only where it is essential for ergonomics or
@@ -108,10 +114,10 @@ House rules taken from Andrew's flowcatalyst repos also bind all code:
 | Build | Gradle with the Kotlin DSL, version catalog in `gradle/libs.versions.toml`, wrapper pinned to 9.2.0 |
 | Java | Source level 27, no preview. Records meant to become value classes carry `@io.belac.larajava.ValueBased`, guarded by `ValueBasedContractTest`. |
 | HTTP server | Vert.x 5.2.3: event loops for I/O (`HTTP_EVENT_LOOPS`: two with four or more cores, else one; one server per loop on the same port), one virtual thread per request, the response written back on the event loop. Two thread hand-offs per request. `IO_TRANSPORT` picks `nio` (default), `epoll` or `io_uring`. |
-| JVM launch | Always with `--enable-native-access=ALL-UNNAMED` (`lj`, scaffolded and example `applicationDefaultJvmArgs`, test JVMs, benchmark manifests). Without it Netty on Java 25+ frees buffers by closing a shared arena, which stops every thread; Larajava warns at start-up when it is missing. In a native image, which has no such flag, Larajava selects Netty's pooled allocator. On Linux `lj` also sets `MALLOC_ARENA_MAX=2` and `-XX:TrimNativeHeapInterval=1000`. |
+| JVM launch | Always with `--enable-native-access=ALL-UNNAMED` (`lj`, scaffolded and example `applicationDefaultJvmArgs`, test JVMs, benchmark manifests). Without it Netty on Java 25+ frees buffers by closing a shared arena, which stops every thread; Larajava warns at start-up when it is missing. In a native image, which has no such flag, Larajava selects Netty's pooled allocator. On Linux `lj` also sets `MALLOC_ARENA_MAX=2` and `-XX:TrimNativeHeapInterval=1000`. Serial GC always gets `-XX:NewSize=32m` (without it: hundreds of collections a second under load). |
 | Ambient state | `ScopedValue` for the app, request, services, session, transaction, and job context. No `ThreadLocal`. |
 | Threads | `Threads` in `larajava-core`: virtual threads for I/O, a small platform pool for CPU work, one scheduler. |
-| Database | Public `SqlExecutor` SPI with two backends: JDBC/HikariCP 7.1.0 with virtual threads + per-connection `StatementCache` (`Database::boot`), and non-blocking Vert.x 5 SQL client (`larajava-database-vertx`, `VertxDatabase::boot`) with PostgreSQL pipelining & prepared-statement caching. |
+| Database | Public `SqlExecutor` SPI with two backends: JDBC on virtual threads through Larajava's own `ConnectionPool` (no `ThreadLocal`, no proxies, no threads; HikariCP removed 13 December 2026) with a per-connection `StatementCache` on SQLite (`Database::boot`), and non-blocking Vert.x 5 SQL client (`larajava-database-vertx`, `VertxDatabase::boot`) with PostgreSQL pipelining & prepared-statement caching. |
 | Code generation | `larajava-processor` writes `<Model>_` (metadata & typed columns), `<Model>_Rows` (row mapper), and `<Input>_` (binder) as plain source. No run-time reflection. |
 | JSON | Jackson 3.3.0 through one shared mapper, `Json`: snake_case names, absent values left out. |
 | Console & CLI | picocli 4.7.7 in `larajava-console` + zero-dependency Go binary `lj` (`cli/`) + `./artisan` POSIX shim. |
@@ -124,29 +130,29 @@ House rules taken from Andrew's flowcatalyst repos also bind all code:
 ## Current state
 
 All core framework foundations, runtime subsystems, and developer CLI tooling are built and tested
-(**770 Java tests + 12 Go CLI tests**, 0 failed, 0 skipped, 0 compiler warnings):
+(**838 Java tests + 13 Go CLI tests**, 0 failed, 0 skipped, 0 compiler warnings):
 
 | Module | What it holds | Tests |
 |---|---|---:|
-| `larajava-core` | Config & `.env`, routing (`withoutMiddleware`), middleware (`webDefaults()`, `replace`), requests/responses/cookies, encryption (`Encrypter`, `Crypt`, `Encrypted<T>`), `EncryptCookies`, sessions (memory/file/cookie), CSRF (`PreventRequestForgery`), auth/policies/passwords/email verification, rate limiting (`Throttle`) & concurrency limiting (`ConcurrencyLimit`), cache/locks/semaphores (memory/discard/failover), events (`Events`, `EventFake`, `AfterCommit`), queues (`Queue`, `QueueManager`, `QueueWorker`, `Backoff`, `JobContext`, `QueueFake`, sync/memory/discard), scheduler (`Schedule`, `ScheduledTask`, zero-alloc `CronExpression` + `CacheLock` overlap/`onOneServer`), pure-Java `AwsSigV4`, mail (`Mail`, `MailManager`, `Mailable`, Resend/SES/log/array/discard/failover, `QueuedMailJob`, `MailFake`), notifications (`Notify`, `NotificationManager`, mail/Slack/memory channels, `NotificationFake`), file storage (`Storage`, `StorageManager`, `LocalDisk`, `MemoryDisk`, `S3Disk`, `StorageFake`), HTML `<head>` & view abstractions, Inertia v3 (`Inertia`, `InertiaMiddleware`, props, partial reloads, deferred/merge/once props, flash, error pages, SSR), `Vite` (manifest, hot file, tags), public files from `public/` (`PublicFiles`), fallback routes, outbound JDK 27 `Http` client & `HttpFake`, `Processes` runner & `ProcessFake`, `Lottery`, services, threads, error rendering (`abortIf`/`abortUnless`), validation & typed inputs | 239 |
-| `larajava-database` | Public `SqlExecutor`/`SqlRunner`/`SqlSession`/`RowSink` SPI, HikariCP on virtual threads + per-connection prepared-statement cache (`StatementCache`), raw queries, transactions (`AfterCommit.HOOK`), query builder, schema builder, migrations, models & relationships (typed column predicates, `Encrypted<T>`, `PasswordHash`, `@Input(fills=...)`), pagination, database validation rules, database stores for sessions, rate limits, cache/locks/semaphores, queues (`DatabaseQueueDriver`, `QueueSchema`), and notifications (`DatabaseNotificationChannel`, `NotificationSchema`) | 397 |
+| `larajava-core` | Config & `.env`, routing (resources/singletons, `RouteRef`, `withoutMiddleware`), middleware (`webDefaults()`, `replace`, parameterized aliases, `maxBodyBytes`/`timeout`), requests/responses/cookies, multipart uploads (`UploadedFile`, `FileRules`), file/download/streaming/SSE responses, encryption (`Encrypter`, `Crypt`, `Encrypted<T>`), hashing (bcrypt + RFC 9106 Argon2id, `Hash`, `Password`, `PasswordHash`), `EncryptCookies`, sessions (memory/file/cookie), CSRF (`PreventRequestForgery`), auth/policies/passwords/email verification, rate & concurrency limiting (`Throttle`, `ConcurrencyLimit`), cache/locks/semaphores (memory/discard/failover), events (`Events`, `EventFake`, `AfterCommit`), queues (`Queue`, chains & batches, `Context` propagation, `QueueWorker`, `Backoff`, `JobContext`, `QueueFake`), scheduler (`Schedule`, `CronExpression`), pure-Java `AwsSigV4`, mail (`Mail`, Resend/SES/log/array/discard/failover, `MailFake`), notifications (`Notify`, mail/Slack/memory, `NotificationFake`), file storage (`Storage`, Local/Memory/S3, `StorageFake`), broadcasting (`Broadcast`, `BroadcastHub`, Pusher auth, `BroadcastFake`), `Context` (`ScopedValue`), `Str` & `Time`, feature flags (`Feature`, `FeatureFake`), OAuth (`GitHub`/`Google`/generic, PKCE S256, `OAuthFake`), OpenTelemetry tracing (`Tracer`, `TracingMiddleware`, `OtlpHttpSpanExporter`), HTML `<head>` & views, Inertia v3 (props, partial reloads, deferred/merge/once/scroll/live props, flash, error pages, SSR), `Vite`, `PublicFiles`, outbound JDK 27 `Http` client & `HttpFake`, `Processes` & `ProcessFake`, `Lottery`, services, threads, error hooks (`withExceptions`), validation & typed inputs | 269 |
+| `larajava-database` | Public `SqlExecutor` SPI, `ConnectionPool` + `StatementCache`, `DatabaseManager` (`DB.using`), `ReadWriteSqlExecutor` (`DB_READ_URL`/`DB_STICKY`), `TimePrecision`, raw queries, transactions (`AfterCommit.HOOK`), query builder (subqueries, unions, `inOrderOf`, `skipLocked`/`noWait`), schema builder, migrations (`--seed`), models & relationships (`@SoftDeletes`, `ModelObserver`/`ModelHooks`/`ModelEvent`, typed predicates, `Encrypted<T>`, `PasswordHash`, `@JsonColumn`, `@Input(fills=...)`, `has`/`whereHas`/`whereRelation`, `@Sum`/`@Avg`/`@Min`/`@Max`/`@Exists`, `insertMany`/`createMany`/`upsert`/`replicate`), `Scrollable` offset & keyset cursor pagination (`CursorPaginator`), `Factory<T>` + `FakeData`, `Seeder` + `db:seed`, `DatabaseAssertions`, DB validation rules, DB stores for sessions, rate limits, cache/locks/semaphores, queues, notifications, and feature flags (`DatabaseFeatureStore`) | 422 |
 | `larajava-database-vertx` | Non-blocking Vert.x 5 SQL client backend (`VertxDatabase::boot`, `VertxSqlExecutor`, `VertxSqlSession`, reusable `VertxRow`, `PlaceholderRewriter` `?`→`$1..$N`, `VertxTuples`, `VertxExceptions`, PostgreSQL pipelining + prepared-statement caching, MySQL/MariaDB support) + live Docker PostgreSQL 18 parity suite & JDBC-vs-Vert.x benchmark (`-Dlarajava.benchmark=true`) | 8 |
-| `larajava-processor` | Annotation processor generating `<Model>_`, `<Model>_Rows`, and `<Input>_` (`@Input`, `@QueryInput`, `@Transform`, `@Default`, `@Input(fills=...)`) | 56 |
-| `larajava-console` | `serve`, `route:list`, `about`, `key:generate`, `schedule:run`/`list`/`work`, `queue:work`/`failed`/`retry`/`flush`, all 12 `make:*` source generators (`make:model`, `make:migration` with `Migrations.java` auto-registration, `make:input`, `make:handler`, `make:middleware`, `make:job`, `make:mail`/`make:mailable`, `make:notification`, `make:event`, `make:policy`, `make:command`, `make:test`), and app commands | 13 |
-| `larajava-http-vertx` | Vert.x 5 HTTP server: one or two event loops (one server per loop), one virtual thread per request, `IO_TRANSPORT`, graceful shutdown | 12 |
-| `larajava-redis` | Zero-dep virtual-thread pooled RESP2 Redis/Valkey client, `RedisCacheStore` (cache, locks, Lua ZSET semaphores), `RedisRateLimitStore`, `RedisQueueDriver` & `RedisQueue` (9 atomic Lua scripts) | 4 |
-| `larajava-logging` | Larajava's own SLF4J 2 backend: `LOG_LEVEL`, `LOG_CHANNEL`, `LOG_FORMAT` (text or JSON), `LOG_LEVELS`; no configuration file, no thread, safe in a native image | 8 |
-| `larajava-views` | JTE 3.2.5 compiled, contextually auto-escaped HTML templates with namespaces, `vendor/` overrides, fragments, and `JteHelpers` (including `vite`, `viteReactRefresh`, `viteAsset`, `cspNonce`) | 4 |
-| `larajava-testing` | `TestClient` (cookie jar, `newBrowser()`, `actingAs`, `withCookie`, `withSession`, `from`, `postForm`, `getJson`, `postJson`, …), response/cookie/session/view assertions, Inertia assertions (`asInertia`, `assertInertia`, `assertProp`, `assertDeferred`, `assertFlash`, `reloadOnly`, `loadDeferredProps`), `MutableClock` | — |
+| `larajava-processor` | Annotation processor generating `<Model>_`, `<Model>_Rows`, `<Input>_`, AND automatic GraalVM reachability metadata (`META-INF/native-image/larajava-models/reflect-config.json` & `larajava-inputs/reflect-config.json`) | 60 |
+| `larajava-console` | `serve`, `route:list`, `about`, `key:generate`, `schedule:run`/`list`/`work`, `queue:work`/`failed`/`retry`/`flush`, all 14 `make:*` source generators (`make:model`, `make:migration` with `Migrations.java` auto-registration, `make:input`, `make:handler`, `make:middleware`, `make:job`, `make:mail`/`make:mailable`, `make:notification`, `make:event`, `make:policy`, `make:command`, `make:test`, `make:factory`, `make:seeder`), and app commands | 14 |
+| `larajava-http-vertx` | Vert.x 5 HTTP & Reverb/Pusher v7 WebSocket server (`/app/{appKey}`): one or two event loops, one virtual thread per request, `sendFile` & chunked VT streaming, `IO_TRANSPORT`, graceful shutdown | 14 |
+| `larajava-redis` | Zero-dep virtual-thread pooled RESP2 Redis/Valkey client, `RedisCacheStore` (cache, locks, Lua ZSET semaphores), `RedisRateLimitStore`, `RedisQueueDriver` & `RedisQueue` (9 atomic Lua scripts), `RedisSessionStore` & `RedisSessions`, `RedisBroadcaster` & `RedisBroadcast` (`PUBLISH`/`SUBSCRIBE`) | 7 |
+| `larajava-logging` | Larajava's own SLF4J 2 backend: `LOG_LEVEL`, `LOG_CHANNEL` (`stderr`, `stdout`, `file`/`single`, `daily` with `LOG_DAYS` pruning, `stack`, `null`), `LOG_FORMAT` (text or JSON), `LOG_LEVELS`, automatic `Context` emission; no configuration file, safe in a native image | 10 |
+| `larajava-views` | JTE 3.2.5 compiled, contextually auto-escaped HTML templates with namespaces, `vendor/` overrides, fragments, build-time precompilation (`JteViewEngine.precompile` + `JteViews.precompiled`/`precompiledFromClasspath`), and `JteHelpers` | 5 |
+| `larajava-testing` | `TestClient` (cookie jar, `newBrowser()`, `actingAs`, `withCookie`, `withSession`, `from`, `postForm`, `postMultipart`, `getJson`, `postJson`, …), response/cookie/session/view assertions, Inertia assertions (`asInertia`, `assertInertia`, `assertProp`, `assertDeferred`, `assertFlash`, `reloadOnly`, `loadDeferredProps`), `MutableClock` | — |
 | `examples/hello` | Full Laravel-Go-style example app (`bootstrap`, `models`, `database/migrations`, `http/requests`, `handlers`, `routes`, `./artisan` shim) + `javac -Werror` compilation check for database-backed `make:*` generators | 29 |
 | `bench/` | Cross-framework benchmark: `apps/larajava` (Gradle subproject `:bench:apps:larajava`, four manifests: JDBC and Vert.x SQL on a lean JVM with an AOT cache, a JVM with no flags, and a GraalVM native image; `bench-build.sh` builds each into `out/<variant>/`), stock `laravel new` apps for Go, Rust and PHP with the same six routes, a zero-dependency Go harness (`harness/`: builds, starts, checks conformance, drives `wrk` cold then warm, reads physical footprint, context switches, system calls and threads from the kernel, records the flags the JVM reports, writes `results/results.json` and `results.md`), shared `db/schema.sql` and `seed.sql` | — |
-| `cli/` (`lj`) | Zero-dependency Go native CLI: auto-JDK 27 discovery & Temurin 27 download (`jdk`), standalone & subproject discovery (`project`), `.larajava/classpath.json` caching with Kotlin DSL Gradle init script (`runner`), `lj new` project scaffolder with random `APP_KEY`, `./artisan` and the Inertia + React + TypeScript + Tailwind starter (`scaffold`), `lj dev` watcher/recompile/restart + Vite's dev server + optional queue/schedule sidecars (`dev`), `lj test`, `lj build` (runs `npm run build` first), `lj doctor`, `lj jdk`, `lj cache:clear` | 12 (Go) |
+| `cli/` (`lj`) | Zero-dependency Go native CLI: auto-JDK 27 discovery & Temurin 27 download (`jdk`), standalone & subproject discovery (`project`), `.larajava/classpath.json` caching with Kotlin DSL Gradle init script (`runner`), `lj new` project scaffolder with random `APP_KEY`, `./artisan` and **React, Vue 3 (`--vue`), and Svelte 5 (`--svelte`)** Inertia v3 + TypeScript + Tailwind starters (`scaffold`), `lj dev` watcher/recompile/restart + Vite's dev server + optional queue/schedule sidecars (`dev`), `lj test`, `lj build` (runs `npm run build` first), `lj doctor`, `lj jdk`, `lj cache:clear` | 13 (Go) |
 
 ### What has been checked
 
-- **Full Java 27 build (`mise exec -- ./gradlew build --no-build-cache`):** 770/770 tests passing, 0 failed, 0 skipped, 0 compiler warnings (including real SQLite, real ephemeral `redis-server`, live Docker PostgreSQL 18 parity tests for both JDBC & Vert.x SQL, and `javac -Werror` verification of every `make:*` generator).
+- **Full Java 27 build (`mise exec -- ./gradlew build --no-build-cache`):** 838/838 tests passing, 0 failed, 0 skipped, 0 compiler warnings (including real SQLite, real ephemeral `redis-server`, live Vert.x HTTP/SSE/WebSockets, RFC 7693 BLAKE2b & RFC 9106 Argon2id test vectors, build-time JTE precompilation, processor-generated GraalVM reachability metadata, live Docker PostgreSQL 18 parity tests for both JDBC & Vert.x SQL, and `javac -Werror` verification of every `make:*` generator).
 - **PostgreSQL 18 JDBC vs Vert.x 5 PG benchmark (`-Dlarajava.benchmark=true`):** full numbers in `docs/performance.md`. JDBC wins uncontended 1T (+35%, 107 µs vs 149 µs p50); under 64 virtual threads on a 10-connection pool, Vert.x 5 PG delivers **+32% higher throughput on eager-loaded models** (19,445 vs 14,724 ops/s) and **5×–8× lower p99 latency** (2.9 ms vs 23.7 ms).
-- **Go CLI test suite (`cd cli && go test -count=1 ./...`) + live end-to-end test:** 12/12 unit tests passing (and the CLI cross-compiles for Linux and Windows), plus full live verification (`lj new demo-blog --larajava-dir=...` → `lj test` → `./artisan route:list` → `./artisan migrate` → `./artisan make:model Invoice --all` → `./artisan migrate:status` incremental recompile → `./artisan migrate` → `lj test`), and warm-cache `./artisan route:list` running in ~0.58s with zero Gradle invocation.
+- **Go CLI test suite (`cd cli && go test -count=1 ./...`) + live end-to-end test:** 13/13 unit tests passing (including React, Vue 3, and Svelte 5 Inertia starters), and the CLI cross-compiles for Linux and Windows, plus full live verification (`lj new demo-blog --larajava-dir=...` → `lj test` → `./artisan route:list` → `./artisan migrate` → `./artisan make:model Invoice --all` → `./artisan migrate:status` incremental recompile → `./artisan migrate` → `lj test`), and warm-cache `./artisan route:list` running in ~0.58s with zero Gradle invocation.
 - **Inertia starter, end to end (12 December 2026, Node 26.15, Chrome):** `lj new demo-shop` → `npm install` → `npm run build` → `lj test` (2/2) → `lj serve`: the Welcome page mounts in the browser with the server's title, built assets are served with immutable cache headers, a stale asset version gets `409` + `X-Inertia-Location`, an unknown page renders the Error component with `404`, and an unknown `/api` path gets the JSON `404` with no cookies. With an extra page added by hand: client-side links, a deferred prop, a partial reload, a form with a validation error, and flash data after a redirect all work. `lj dev` runs the server and Vite together (pages load from `localhost:5173` with React refresh) and leaves nothing running and no `public/hot` on Ctrl+C. With `npm run build:ssr`, `node bootstrap/ssr/app.js` and `INERTIA_SSR=true`, pages arrive rendered and hydrate; with the SSR server stopped they fall back to the browser with one warning per page. A fresh project passes `lj test` before `npm install`.
 - **Cross-framework benchmark (12 December 2026, three rounds, zero errors, seven apps):** against `go.laravel.com` 0.3.0, `laravel-rust` 0.3.0 and Laravel 13.46 on Octane/Swoole, on one PostgreSQL 18. Full tables, the reasoning and the limits are in `docs/performance.md`; in short:
   - *Throughput, warm:* level with Laravel Rust (2% ahead reading one post with Vert.x SQL, 12% behind on the paginated read), ahead of Laravel Go on every database route with JDBC, 5–7× Laravel PHP on reads. Differences under about 10% are noise on this machine.
@@ -156,11 +162,15 @@ All core framework foundations, runtime subsystems, and developer CLI tooling ar
   - *Memory (physical footprint):* 64 MB idle / 143 MB peak on the lean JVM, against 125 / 212 MB with no JVM flags and 10 / 34–41 MB for Go and Rust. As a GraalVM native image: 9 MB idle / 29 MB peak, below both.
   - *Start-up, relaunched:* 28 ms native image, 29 ms Go, 26 ms Rust, 165 ms JVM with an AOT cache, 440 ms without. The earlier figures (196 ms native, 80–90 ms Go and Rust) were first launches, dominated by reading the program back from disk on a swapping machine; the harness now launches five times per round and reports both.
   - *What runs at start:* models and inputs are processed at compile time. At run time picocli reads command annotations by reflection (33 ms cold on a JVM, now only for the command being run), `Models` finds `<Model>_.META` by name once per type, Jackson inspects records on first use, and Logback parses its XML (80–90 ms cold, the largest single item). The phase table is in `docs/performance.md`.
-- **The same benchmark on four fixed CPUs (12–13 December 2026, three rounds, zero errors, eight apps, 16 database connections each):** each app in a Linux container on CPUs 0–3, `wrk` on 4–7, PostgreSQL on 8–12. Tables and reasoning in `docs/performance.md` ("On four fixed CPUs"); in short:
-  - *Throughput:* lean JVM on JDBC 333,000 req/s plain, 112,000 reading one post, 23,200 paginated; Laravel Rust 392,000 / 97,000 / 22,700; Laravel Go 107,000 / 66,000 / 10,100. With no JVM flags Larajava is the fastest of the eight on every read (484,000 / 155,000 / 26,500) at 136 MB idle and 533 MB peak.
-  - *The lean JVM settings cost up to 30% of the throughput on Linux* (they cost nothing on the Mac). Which setting is responsible is not yet separated.
-  - *Native image:* 7 MB idle / 29–30 MB peak, the same as Go and Rust. Profile-guided optimisation with `-march=native` adds 32% on plain routes and 14% reading one post (341,000 / 133,000 / 20,700), ahead of the lean JVM on both.
-  - *Vert.x SQL against JDBC:* JDBC is 24% ahead on both reads; Vert.x SQL has the better p99, half the context switches and the lower peak memory.
+- **The same benchmark on four fixed CPUs (13 December 2026, three rounds, zero errors, eight apps, 16 database connections each):** each app in a Linux container on CPUs 0–3, `wrk` on 4–7, PostgreSQL on 8–12. Run again after the pool and young-generation changes. Tables and reasoning in `docs/performance.md` ("On four fixed CPUs"); in short:
+  - *Throughput:* lean JVM on JDBC 383,000 req/s plain, 128,000 reading one post, 25,900 paginated (p99 2.5 / 2.0 / 6.5 ms); Laravel Rust 390,000 / 97,000 / 22,800 (p99 0.4 / 1.3 / 4.8 ms); Laravel Go 107,000 / 65,000 / 9,900. With no JVM flags Larajava is the fastest of the eight on every read (478,000 / 158,000 / 27,700) at 136 MB idle and 598 MB peak; the lean JVM is 64 MB idle and 131 MB peak.
+  - *The young generation:* Serial GC starts with 3 MB for new objects and never grows it for a server whose requests leave nothing behind: 290 collections a second, 18% of the time spent stopping threads. `-Xmn32m` (benchmark) / `-XX:NewSize=32m` (`lj`, scaffold, example) gives 12–20% on plain routes and reading one post and 6–7% on the paginated read for 5 MB more idle. The lean settings now cost 20% / 19% / 7% against no flags (were 31% / 28% / 12%).
+  - *The connection pool:* Larajava's own pool keeps HikariCP's throughput and takes the paginated read's p99 from 11.7 to 7.3 ms. A strictly first-come-first-served pool is 10% slower for the same tail; that is where the Vert.x SQL client's pool sits, and why it trails JDBC.
+  - *Measured and not adopted:* pgjdbc `prepareThreshold=1` and `assumeMinServerVersion` (no steady-state gain), Larajava's statement cache on top of pgjdbc's (3–4% slower; stays SQLite-only).
+  - *`= any(?::bigint[])`* for `whereIn` on whole numbers on PostgreSQL: +3% on the paginated read over JDBC, nothing on Vert.x SQL.
+  - *Profile (JDK Flight Recorder):* reading one post is kernel socket I/O (pgjdbc 37%, Netty 35% of CPU; Larajava and Jackson 14% together). On the paginated read Jackson was 18% and timestamps through `DateTimeFormatter` 5–8%; `IsoInstant` now writes them by arithmetic (no throughput change there, less CPU and allocation).
+  - *Native image:* 7 MB idle / 30 MB peak, the same as Go and Rust. Profile-guided optimisation with `-march=native` adds 32% on plain routes and 11% reading one post (343,000 / 135,000 / 22,100).
+  - *Vert.x SQL against JDBC:* JDBC is 31% ahead reading one post and 19% on the paginated read; level on plain routes and on the paginated p99; Vert.x SQL has fewer context switches and the lower peak memory.
   - *Native access:* without `--enable-native-access=ALL-UNNAMED` the Vert.x SQL backend ran the paginated read at 7,000 req/s instead of 18,000 (Netty closing a shared arena per result buffer). Found from thread dumps; now the rule for every launch.
   - *Event loops:* a second loop takes plain routes from about 180,000 to 300,000 req/s on four CPUs for 3 MB; a third adds nothing; database routes are unchanged.
   - *Linux memory:* `MALLOC_ARENA_MAX=2` and `-XX:TrimNativeHeapInterval=1000` take the lean JVM from 95 MB idle / 174 MB peak to 63 / 113 MB.
@@ -169,7 +179,7 @@ All core framework foundations, runtime subsystems, and developer CLI tooling ar
 - **GraalVM native image of the benchmark app:** builds in about 66 s with Oracle GraalVM 25.0.4.1, serves all six routes on JDBC and passes the harness's conformance checks; also booted by hand on the Vert.x SQL backend. Compiled at Java 25 class-file level (`-Plarajava.release=25`), which the source needs no change for.
 - **Allocation per request (Java 27):** 177 B for a literal route, 457 B with two parameters, 808 B for a JSON response. `AllocationBudgetTest` guards these.
 - **Allocation per query (Java 27 + prepared-statement cache):** 930 B for `DB.selectOne`, 1,008 B for `Models.find`, 544 B for `Models.save` (all lower than uncached plain JDBC's 1,610 B / 680 B). `QueryAllocationBudgetTest` guards framework overhead; full table in `docs/performance.md`.
-- **HikariCP virtual threads verified:** `JdbcExecutor` passes `Threads.virtual("hikari")` and `threads.scheduler()`; guarded by `DatabaseTest.thePoolStartsNoPlatformThreads`.
+- **The connection pool starts no platform thread:** its housekeeping runs on `threads.scheduler()` and hands work to `Threads.virtual("db-pool")`; guarded by `DatabaseTest.thePoolStartsNoPlatformThreads` and `ConnectionPoolTest`.
 - **AWS SigV4 verified:** bit-for-bit against official AWS S3 header-signing and presigned-URL test vectors (`AwsSigV4Test`).
 
 ### What has not been checked
@@ -196,7 +206,7 @@ All core framework foundations, runtime subsystems, and developer CLI tooling ar
 Run directly on the Mac:
 
 ```sh
-# Full Java 27 build and test suite (770 tests, including ephemeral redis-server)
+# Full Java 27 build and test suite (806 tests, including ephemeral redis-server)
 cd ~/Developer/larajava
 mise exec -- ./gradlew build --no-build-cache --console=plain
 
@@ -230,16 +240,33 @@ Notes:
 ## Next steps
 
 1. **What the benchmark showed is worth doing next:**
-   - **In progress (13 December):** a JDBC connection pool made for virtual threads in
-     place of HikariCP (no per-thread state, no proxy objects), pgjdbc's `prepareThreshold`
-     and `assumeMinServerVersion`, `where id = any($1)` for eager loading on PostgreSQL,
-     skipping the clock when statements are not logged, shared header lists in `Response`,
-     and a profile of the two database read routes. Each is measured before it is kept.
-   - **Find which lean JVM setting costs up to 30% on Linux** (Serial GC, the 64 MB heap,
-     two compiler threads or the AOT cache), and choose defaults for `lj` from that.
-   - **Ship the lean settings, not just measure them.** `lj build` could record an AOT cache
-     with a training run and produce a `jlink` runtime (54 MB, measured), so a deployment is
-     self-contained and starts fast.
+   - **The paginated read in one statement** (`count(*) over ()` instead of a count and a
+     page). Not tried; measure carefully, the window function is not free for PostgreSQL.
+   - **JSON responses without the final copy.** Jackson builds the bytes in blocks and
+     copies them into one array: a fifth of the paginated route's allocation.
+   - **The Vert.x SQL client's pool hands connections out strictly in order**, and a
+     strictly fair JDBC pool measures the same as it does, 10% under the unfair one. Whether
+     the Vert.x pool can be made to behave otherwise has not been looked into.
+   - **The Mac benchmark has not been rerun** since the pool and young-generation changes;
+     `bench/results/` (not `linux-4cpu/`) and the Mac section of `docs/performance.md` are
+     from 12 December.
+   - **G1 instead of Serial GC** was 8–28% faster than the old lean settings at a 64 MB
+     limit for about 25 MB more at the peak; against `-Xmn32m` it is ahead only on plain
+     routes. Kept Serial; worth another look for apps with large heaps.
+   - **`lj build` produces the optimised application (decided by Andrew, 13 December).** The
+     `lj` binary is what builds an app for deployment, so the optimisation belongs in it and
+     not in a script beside the benchmark:
+     - a `jlink` runtime holding only the modules the app needs (54 MB measured, against a
+       484 MB image on the full JDK), so a deployment is self-contained;
+     - an AOT cache recorded by a training run, for start-up (about 430 ms to 170 ms) and
+       idle memory. The cache is good only for the runtime that recorded it, so it is
+       recorded **with the `jlink` runtime**, after linking, on the target platform;
+     - a launcher with the lean JVM settings (`docs/threads-and-memory.md`).
+     Open design points: how the app says what its training run exercises (the benchmark
+     uses `bench/apps/larajava/exercise.sh`), and building for Linux from a Mac (the
+     benchmark does the platform-dependent steps in a container). Then move the benchmark's
+     JVM variants onto `lj build` and run the benchmarks again; `bench-build.sh` does these
+     steps by hand today, without `jlink`.
    - **Native image as a supported target.** With profile-guided optimisation the benchmark
      app is as small as Laravel Go and Rust and faster than the lean JVM. To support it:
      generate the reachability metadata in `larajava-processor` instead of recording it with
@@ -256,26 +283,15 @@ Notes:
      and generated JSON writers for records.
    - **Timestamp precision.** Laravel Go and Rust have `DB_TIME_PRECISION`; Larajava returns
      microseconds from `Models.create` even when the column stores whole seconds.
-2. **Finish Inertia** (contract and what was left out: `docs/design/inertia-and-vite.md`):
-   - **Precompile JTE templates at build time.** `JteViews.directory` compiles templates when
-     the app first renders them, which needs a JDK at run time and sits badly with the
-     AOT-only rule; JTE's Gradle plugin can write them as source during the build.
-   - An allocation budget for `Inertia.render`, and the measured figure in `docs/performance.md`.
-   - Optional auth pages for the starter (login, register, dashboard); the Go starter ships
-     only Welcome and Error, as `lj new` now does.
-   - Vue and Svelte starters (`lj new --vue`, `--svelte`); the server side needs no change.
-   - Live props once broadcasting exists, scroll props once cursor pagination exists, typed
-     page records checked against the page's props.
-   - `examples/hello` is still an API only; it could gain an Inertia page.
-3. **Remaining Laravel parity areas** (pick by priority from `docs/parity.md`):
-   - **Broadcasting & WebSockets** (Reverb-compatible channels, presence, private auth).
-   - **Database & model depth:** soft deletes, model hooks/events, factories & seeding, cursor pagination, named connections / read replicas, Redis session store.
-   - **Observability & ergonomics:** request logging context & log channels (`context`, `logging`), `strings` / `time` helpers, resource routes, file uploads & streaming responses, OAuth / feature flags / OpenTelemetry.
+2. **Optional polish & deployment packaging:**
+   - Wire `lj build` to produce `jlink` + AOT cache bundles and native-image PGO builds (leveraging the build-time JTE precompilation and processor-generated GraalVM `reflect-config.json` already built).
+   - Optional auth pages for starters, Inertia DevTools recorder, typed page records, and `examples/hello` Inertia page.
+   - Optional specialty Laravel features as needed: SQS queue driver, SMS notifications, durable workflows, polymorphic/has-through relations, full-text/vector search, service providers/packages, agent skills.
 
 ## Waiting on Andrew
 
 - [ ] Say whether `-XX:ArchiveRelocationMode=0` should be a default on Linux (20 MB less idle; a diagnostic flag, no address randomisation for the AOT cache)
-- [ ] Pick the next milestone: shipping the lean settings in `lj build`, native image as a supported target, or finishing Inertia
+- [ ] Pick the next milestone: `lj build` with `jlink` and an AOT cache (decided that it should exist; not when), native image as a supported target, or finishing Inertia
 - [ ] Say whether to set a reminder for moving from Java 27 to Java 28 in March 2027
 
 ## Known rough edges

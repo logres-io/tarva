@@ -13,8 +13,10 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JavaType;
 
 /// Conversions the generated `<Name>_` classes call, so they stay short. Each takes the name of
 /// the column or component, for the error message.
@@ -316,6 +318,105 @@ public final class Components {
 
   public static boolean usesPreviousKey(@Nullable Object value) {
     return value instanceof Encrypted<?> e && e.usesPreviousKey();
+  }
+
+  // ---- Plain @JsonColumn helpers ---------------------------------------------------------
+
+  public static @Nullable String encodeJson(@Nullable Object value) {
+    return value == null ? null : Json.string(value);
+  }
+
+  public static <V> V readJson(Row row, int index, Class<V> type, String column) {
+    String raw = row.string(index);
+    return decodeJson(raw, type, column);
+  }
+
+  public static <V> @Nullable V readJsonOrNull(Row row, int index, Class<V> type, String column) {
+    String raw = row.stringOrNull(index);
+    return raw == null ? null : decodeJson(raw, type, column);
+  }
+
+  private static <V> V decodeJson(String raw, Class<V> type, String column) {
+    try {
+      return Json.read(raw.getBytes(StandardCharsets.UTF_8), type);
+    } catch (JacksonException e) {
+      throw new IllegalStateException("failed to parse JSON column '" + column + "'", e);
+    }
+  }
+
+  public static <E> List<E> readJsonList(Row row, int index, Class<E> elementType, String column) {
+    String raw = row.string(index);
+    return decodeJsonList(raw, elementType, column);
+  }
+
+  public static <E> @Nullable List<E> readJsonListOrNull(
+      Row row, int index, Class<E> elementType, String column) {
+    String raw = row.stringOrNull(index);
+    return raw == null ? null : decodeJsonList(raw, elementType, column);
+  }
+
+  private static <E> List<E> decodeJsonList(String raw, Class<E> elementType, String column) {
+    try {
+      JavaType jt = Json.mapper().getTypeFactory().constructCollectionType(List.class, elementType);
+      return Json.mapper().readValue(raw, jt);
+    } catch (JacksonException e) {
+      throw new IllegalStateException("failed to parse JSON list column '" + column + "'", e);
+    }
+  }
+
+  public static <V> Map<String, V> readJsonMap(
+      Row row, int index, Class<V> valueType, String column) {
+    String raw = row.string(index);
+    return decodeJsonMap(raw, valueType, column);
+  }
+
+  public static <V> @Nullable Map<String, V> readJsonMapOrNull(
+      Row row, int index, Class<V> valueType, String column) {
+    String raw = row.stringOrNull(index);
+    return raw == null ? null : decodeJsonMap(raw, valueType, column);
+  }
+
+  private static <V> Map<String, V> decodeJsonMap(String raw, Class<V> valueType, String column) {
+    try {
+      JavaType jt = Json.mapper().getTypeFactory()
+          .constructMapType(Map.class, String.class, valueType);
+      return Json.mapper().readValue(raw, jt);
+    } catch (JacksonException e) {
+      throw new IllegalStateException("failed to parse JSON map column '" + column + "'", e);
+    }
+  }
+
+  @SuppressWarnings("unchecked")
+  public static <E> List<E> jsonList(@Nullable Object value, Class<E> elementType, String name) {
+    if (value == null) {
+      throw notNull(name);
+    }
+    if (value instanceof List<?> list) {
+      return (List<E>) list;
+    }
+    throw wrongType(name, "List<" + elementType.getSimpleName() + ">", value);
+  }
+
+  public static <E> @Nullable List<E> jsonListOrNull(
+      @Nullable Object value, Class<E> elementType, String name) {
+    return value == null ? null : jsonList(value, elementType, name);
+  }
+
+  @SuppressWarnings("unchecked")
+  public static <V> Map<String, V> jsonMap(
+      @Nullable Object value, Class<V> valueType, String name) {
+    if (value == null) {
+      throw notNull(name);
+    }
+    if (value instanceof Map<?, ?> map) {
+      return (Map<String, V>) map;
+    }
+    throw wrongType(name, "Map<String, " + valueType.getSimpleName() + ">", value);
+  }
+
+  public static <V> @Nullable Map<String, V> jsonMapOrNull(
+      @Nullable Object value, Class<V> valueType, String name) {
+    return value == null ? null : jsonMap(value, valueType, name);
   }
 
   private static IllegalArgumentException notNull(String name) {

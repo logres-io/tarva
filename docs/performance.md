@@ -38,7 +38,7 @@ result; the caller never sees a future.
 - **Vert.x futures directly, no Mutiny or Reactor.** A reactive wrapper is a second object per
   operation and a deeper stack to debug, and its API would never be shown to users anyway.
 - **Chosen by measurement.** Both backends sit behind the same blocking `SqlExecutor` seam:
-  JDBC with HikariCP on virtual threads (`Database::boot`), and the non-blocking Vert.x 5 SQL
+  JDBC on virtual threads with Larajava's own pool (`Database::boot`), and the non-blocking Vert.x 5 SQL
   client with prepared-statement caching (`VertxDatabase::boot` in
   `larajava-database-vertx`). See the PostgreSQL 18 benchmark below.
 
@@ -157,7 +157,11 @@ What made the difference:
 - Column labels and types are read from the driver lazily; on SQLite each label costs a native
   call and 136 B.
 
-What is left: HikariCP's connection proxy, the driver's own boxing, and for `select *` through
+Larajava's own connection pool (13 December 2026) takes a further 40–50 B off every row of
+the table: HikariCP wrapped each borrowed connection in a proxy, and the pool hands out the
+driver's own.
+
+What is left: the driver's own boxing, and for `select *` through
 the builder the column labels the driver must be asked for (544 B), which is why that row stays
 highest. Selecting named columns, or using a model, avoids it.
 
@@ -165,6 +169,9 @@ highest. Selecting named columns, or using a model, avoids it.
 fails the build if the framework's overhead regresses.
 
 ### PostgreSQL 18: JDBC (HikariCP + pgjdbc) vs Vert.x 5 PG Client
+
+This table predates Larajava's own connection pool, which replaced HikariCP and took away
+most of the tail-latency difference it shows (see "The connection pool" below).
 
 Measured on live Docker `postgres:18-alpine` (Java 27, Apple Silicon, pool size 10, statement cache
 256, Vert.x PG 1 event loop + pipelining limit 256) via
@@ -203,6 +210,9 @@ three rounds, and no run had an error. The contract is
 [bench/results/results.json](../bench/results/results.json), and the full tables are in
 [bench/results/results.md](../bench/results/results.md). Measured 12 December 2026 against
 `go.laravel.com` 0.3.0, `laravel-rust` 0.3.0 and Laravel 13.46 on Octane 2.27 with Swoole.
+This run has not been repeated since: its Larajava figures are from before the changes of
+13 December (Larajava's own connection pool and the larger young generation), which the
+four-CPU run further down includes.
 
 Larajava appears four times: on JDBC and on the Vert.x SQL client with the JVM settings below
 ("lean"), on JDBC with no JVM flags at all, and on JDBC compiled to a native binary by GraalVM.
@@ -352,6 +362,7 @@ served (macOS `proc_pidinfo`; PHP is left out because its 33 processes come and 
   | `MallocSpaceEfficient=1` (macOS environment variable) | About 35 MB more off the peak: the allocator returns freed memory. No throughput lost. |
   | AOT cache (`-XX:AOTCacheOutput=` in a training run, then `-XX:AOTCache=`) | Start-up from 440 ms to 165 ms; idle from 82 MB to about 65 MB (classes come mapped from the cache file instead of being parsed into memory). Adds 53 MB to the package and half a minute to the build. |
   | `-XX:+UseSerialGC -Xmx64m` | The heap cannot grow past what the app needs. Small effect on its own. |
+  | `-Xmn32m` (benchmark) or `-XX:NewSize=32m` (`lj`) | Added 13 December: without it Serial GC collects hundreds of times a second on Linux ("The young generation" below). 5 MB more idle. |
   | `-XX:+UseCompactObjectHeaders` | Already the default on Java 27 (the JVM reports `true` with no flag given); passed anyway so that it cannot go off unnoticed. |
 
   `lj`, the scaffold and the example app now pass the compiler-thread and compact-header
@@ -434,72 +445,88 @@ each app in a Linux container held to four CPUs, with the load generator on four
 PostgreSQL on five more (cpusets in one 14-CPU Linux VM on the same Mac). This is what each
 framework does with a small server's CPU, which the Mac run above cannot show. Every app has a
 pool of 16 database connections. Figures are medians of three rounds; no run had an error.
-Measured 12 December 2026; every round is in
+Measured 13 December 2026, after the changes described below (Larajava's own connection
+pool, the young generation, `= any`, the timestamp writer); every round is in
 [bench/results/linux-4cpu/results.json](../bench/results/linux-4cpu/results.json) and the full
-tables in [results.md](../bench/results/linux-4cpu/results.md).
+tables in [results.md](../bench/results/linux-4cpu/results.md). The first pinned run, of
+12 December, is in the history of those files; what moved since is at the end of this list.
 
 Larajava appears five times: the four of the Mac run, and the native image built a second
 time with profile-guided optimisation and `-march=native`.
 
 | | Larajava JDBC | Larajava Vert.x SQL | Larajava, no JVM flags | Native image | Native image, profile-guided | Laravel Go | Laravel Rust | Laravel PHP (Octane) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `GET /api/text`, requests/s | 333,444 | 356,370 | **483,816** | 259,200 | 341,419 | 106,810 | 392,196 | 8,696 |
-| p99 | 3.58 ms | 3.60 ms | 570 µs | 1.59 ms | 1.92 ms | 15.29 ms | **446 µs** | 155.92 ms |
-| CPU cores used (of 4) | 2.2 | 2.3 | 2.6 | 2.6 | 2.6 | 1.7 | 3.2 | 4.0 |
-| `GET /api/posts/{post}`, requests/s | 111,785 | 89,827 | **154,580** | 116,360 | 133,060 | 65,769 | 96,879 | 5,307 |
-| p99 | 4.00 ms | 3.71 ms | **1.24 ms** | 2.37 ms | 2.07 ms | 6.86 ms | 1.31 ms | 129.09 ms |
-| Context switches / request | 1.3 | 1.7 | 1.4 | 1.4 | 1.5 | **0.1** | **0.1** | — |
-| `GET /api/posts?page=N`, requests/s | 23,200 | 18,629 | **26,500** | 18,992 | 20,673 | 10,079 | 22,731 | 1,622 |
-| p99 | 11.76 ms | 7.45 ms | 9.64 ms | 13.66 ms | 12.67 ms | 16.41 ms | **4.80 ms** | 109.72 ms |
-| CPU cores used | 3.1 | 2.4 | 3.2 | 3.0 | 2.9 | 1.8 | 3.1 | 3.9 |
-| Context switches / request | 10.6 | 4.6 | 10.2 | 9.6 | 9.8 | 0.8 | **0.4** | — |
-| `POST /api/posts/{post}/comments`, requests/s | 5,319 | **6,366** | 4,328 | 4,533 | 5,399 | 5,112 | 5,300 | 2,131 |
-| Memory idle | 60 MB | 60 MB | 136 MB | 7 MB | 7 MB | **3 MB** | 16 MB | 405 MB |
-| Memory, peak under load | 168 MB | 111 MB | 533 MB | 30 MB | **29 MB** | **29 MB** | 30 MB | 514 MB |
+| `GET /api/text`, requests/s | 382,561 | 394,127 | **477,963** | 260,616 | 343,100 | 107,450 | 390,436 | 8,689 |
+| p99 | 2.48 ms | 2.52 ms | 455 µs | 1.47 ms | 1.95 ms | 15.32 ms | **443 µs** | 157.34 ms |
+| CPU cores used (of 4) | 2.5 | 2.5 | 2.6 | 2.6 | 2.6 | 1.7 | 3.2 | 4.0 |
+| `GET /api/posts/{post}`, requests/s | 128,133 | 97,763 | **158,142** | 121,496 | 135,412 | 64,939 | 96,967 | 5,295 |
+| p99 | 2.00 ms | 1.47 ms | **1.13 ms** | 2.21 ms | 1.98 ms | 7.00 ms | 1.29 ms | 129.27 ms |
+| Context switches / request | 1.5 | 1.8 | 1.6 | 1.5 | 1.5 | **0.1** | **0.1** | — |
+| `GET /api/posts?page=N`, requests/s | 25,850 | 21,789 | **27,684** | 20,600 | 22,123 | 9,852 | 22,761 | 1,618 |
+| p99 | 6.53 ms | 6.76 ms | 5.26 ms | 8.75 ms | 8.15 ms | 16.57 ms | **4.78 ms** | 110.13 ms |
+| CPU cores used | 3.0 | 2.5 | 2.9 | 2.9 | 2.8 | 1.9 | 3.1 | 3.9 |
+| Context switches / request | 8.2 | 5.0 | 8.3 | 7.1 | 7.6 | 0.8 | **0.4** | — |
+| `POST /api/posts/{post}/comments`, requests/s | 4,223 | 5,983 | **6,756** | 3,530 | 6,318 | 4,984 | 5,271 | 2,199 |
+| Memory idle | 64 MB | 64 MB | 136 MB | 7 MB | 7 MB | **3 MB** | 16 MB | 405 MB |
+| Memory, peak under load | 131 MB | 116 MB | 598 MB | **30 MB** | **30 MB** | 31 MB | 31 MB | 512 MB |
 | Threads idle | 23 | 25 | 30 | 9 | 9 | 7 | **6** | 39 (23 processes) |
-| Start-up to first response | 176 ms | 179 ms | 439 ms | 41 ms | **40 ms** | **40 ms** | **40 ms** | 385 ms |
-| Full build from source | 34.2 s | 30.2 s | **2.9 s** | 74.0 s | 160.0 s | 8.7 s | 51.4 s | 3.9 s |
-| Package | 65 MB + runtime | 64 MB + runtime | 14 MB + runtime | 67 MB | 48 MB | **47 MB** | 55 MB | source + runtime |
+| Start-up to first response | 171 ms | 155 ms | 426 ms | **40 ms** | 41 ms | 43 ms | **40 ms** | 379 ms |
+| Full build from source | 33.2 s | 29.2 s | **2.3 s** | 65.4 s | 156.1 s | 9.0 s | 48.2 s | 3.6 s |
+| Package | 65 MB + runtime | 64 MB + runtime | 14 MB + runtime | 66 MB | **47 MB** | **47 MB** | 55 MB | source + runtime |
 
 Memory is the Linux counterpart of the Mac figure: the anonymous, shared-memory and swapped
 pages the process tree is charged for (`Pss_Anon + Pss_Shmem + SwapPss` from `smaps_rollup`).
 Start-up includes starting the container, which is most of the 40 ms.
 
-- **On the JVM, Larajava is level with Laravel Rust and 1.7 to 3 times Laravel Go.**
-  With the lean settings on JDBC: 15% behind Rust on the plain routes, 15% ahead reading one
-  post, level on the paginated read. Rust has the better tail on every read (p99 of 0.4, 1.3
-  and 4.8 ms against 3.6, 4.0 and 11.8 ms).
-- **With no JVM flags it is the fastest of the eight on every read**, 23% ahead of Rust on
-  the plain routes and 60% reading one post, and uses the most memory after PHP: 136 MB idle
-  and 533 MB at the peak.
-- **The lean settings cost throughput here, which they did not on the Mac**: 31% on the plain
-  routes, 28% reading one post and 12% on the paginated read, for under half the idle
-  memory and a third of the peak.
-  Which of the settings is responsible has not been separated; the allocator settings were
-  measured on their own and cost nothing (below), so it is among Serial GC, the 64 MB heap,
-  two compiler threads and the AOT cache.
+- **On the lean JVM, Larajava is level with Laravel Rust on the plain routes and ahead of it
+  on the database reads**: 2% behind on plain text, 32% ahead reading one post, 14% ahead
+  on the paginated read; 2 to 3.6 times Laravel Go. Rust still has the better tail on every
+  read (p99 of 0.4, 1.3 and 4.8 ms against 2.5, 2.0 and 6.5 ms).
+- **With no JVM flags it is the fastest of the eight on every read**, 22% ahead of Rust on
+  the plain routes and 63% reading one post, and uses the most memory: 136 MB idle and
+  598 MB at the peak.
+- **The lean settings now cost 20% on the plain routes, 19% reading one post and 7% on the
+  paginated read**, for under half the idle memory and a fifth of the peak. In the first
+  run they cost 31%, 28% and 12%; the difference is the young generation (below).
 - **Profile-guided optimisation closes most of the native image's gap**: 32% more on the plain
-  routes (259,000 to 341,000), 14% reading one post and 9% on the paginated read, from a
-  binary 19 MB smaller, with the same memory. It is then ahead of the lean JVM on the plain
-  routes and the single read while using 7 MB idle and 29 MB at the peak, the same as Laravel
-  Go and Rust. Against Rust it is 13% behind on the plain routes, 37% ahead reading one post
-  and 9% behind on the paginated read. It takes 160 s to build, because it compiles twice and
-  runs the routes in between.
-- **JDBC is ahead of the Vert.x SQL client on four CPUs**, by 24% on both reads. The Vert.x
-  SQL client does the paginated read in fewer than half the context switches (4.6 against
-  10.6), on less CPU (2.4 cores against 3.1), with the better tail (p99 7.5 ms against
-  11.8 ms) and a lower peak (111 MB against 168 MB).
+  routes (261,000 to 343,000), 11% reading one post and 7% on the paginated read, from a
+  binary 19 MB smaller, with the same memory: 7 MB idle and 30 MB at the peak, the same as
+  Laravel Go and Rust. Against the lean JVM it is 10% behind on the plain routes, 6% ahead
+  reading one post and 14% behind on the paginated read; against Rust, 12% behind, 40%
+  ahead and 3% behind. It takes 156 s to build, because it compiles twice and runs the
+  routes in between.
+- **JDBC is ahead of the Vert.x SQL client on the database reads**, by 31% reading one post
+  and 19% on the paginated read, and level on the plain routes. The two now have the same
+  tail on the paginated read (6.5 and 6.8 ms). The Vert.x SQL client does it in fewer
+  context switches (5.0 against 8.2), on less CPU (2.5 cores against 3.0) and with a lower
+  peak (116 MB against 131 MB). Its pool is strictly first-come-first-served, which is
+  where the throughput goes ("The connection pool" below).
 - **Laravel Go and Rust barely switch at all**: 0.1 context switches per request reading one
-  post and under one on the paginated read, where Larajava has 1.3–1.7 and 4.6–10.6. That is
+  post and under one on the paginated read, where Larajava has 1.5–1.8 and 5.0–8.3. That is
   the clearest thing left to learn from them.
 - **Laravel Go stops at 1.7 of its four cores on the plain routes**, with a p99 of 15 ms. It
   ran with Go's stock garbage-collector settings; `GOGC=400` doubled its rate in a one-round
   check and is not in these figures.
-- **The JVM's peak moves between rounds**: Larajava on JDBC peaked at 168 MB in two rounds
-  and 128 MB in the third at the same throughput. The other apps' peaks are within 3 MB.
-- **The write route is noise at this pool size**: every app's p99 is between 100 and 310 ms
-  and one app's rounds differ by a factor of two (Vert.x SQL: 9,313, 3,632 and 6,366), so
-  it is PostgreSQL, not the frameworks.
+- **The JVM's peak moves between rounds**: Larajava on JDBC peaked at 131 MB in two rounds
+  and 201 MB in the third at the same throughput. The other apps' peaks are within 6 MB.
+- **The write route is noise at this pool size**: most rounds have a p99 between 100 and
+  310 ms and one app's rounds differ by a factor of two (JDBC: 8,632, 4,121 and 4,223),
+  so it is PostgreSQL, not the frameworks.
+- **Since the first pinned run** (12 December, same machine and settings; Laravel Go, Rust
+  and PHP are within 2% of their earlier figures, so the two runs compare):
+
+  | | 12 December | 13 December |
+  |---|---:|---:|
+  | JDBC, plain text | 333,444 | 382,561 (+15%) |
+  | JDBC, one post | 111,785, p99 4.00 ms | 128,133 (+15%), p99 2.00 ms |
+  | JDBC, paginated | 23,200, p99 11.76 ms | 25,850 (+11%), p99 6.53 ms |
+  | JDBC, peak memory | 168 MB | 131 MB |
+  | Vert.x SQL, plain text / one post / paginated | 356,370 / 89,827 / 18,629 | 394,127 / 97,763 / 21,789 |
+  | Native image, paginated | 18,992, p99 13.66 ms | 20,600, p99 8.75 ms |
+  | Native image, profile-guided, paginated | 20,673, p99 12.67 ms | 22,123, p99 8.15 ms |
+
+  The JVM rows gain from the young generation and, on JDBC, from the pool; the native
+  image's settings did not change, so its rows show the pool alone (and `= any`).
 
 ### Event loops
 
@@ -595,6 +622,130 @@ the AOT cache at a fixed address, so its pages stay shared with the file instead
 copied to be relocated; it is a diagnostic flag and gives up address randomisation for the
 cache, so it is not a default.
 
+### The young generation
+
+The first pinned run had the lean JVM 31% behind the JVM with no flags on the plain routes.
+The cause is one setting, and it is not the one that saves the memory.
+
+Serial GC starts with a heap of 8 MB, 3 MB of it for new objects, and grows it only when
+objects survive. A server whose requests leave nothing behind never makes it grow: the heap
+stayed at 9 MB under a 64 MB limit, and the collector ran **290 times a second**. Each
+collection takes a tenth of a millisecond, but every thread has to be stopped for it first,
+and stopping them took five times as long as collecting: 18% of the measured time went on
+safepoints.
+
+| Lean JVM, one setting changed (probes, medians) | Plain text | One post | Paginated | Peak |
+|---|---:|---:|---:|---:|
+| As it was (`-Xmx64m`) | 345,000 | 117,000 | 24,600 | 77–123 MB |
+| 256 MB heap limit | +2% | +2% | −1% | same |
+| The JVM's own choice of compiler threads | +2% | +2% | −3% | same |
+| Virtual-thread poller mode 1 | +2% | +5% | −2% | same |
+| **Young generation of 32 MB (`-Xmn32m`)** | **+16%** | **+12%** | **+7%** | +0 to +35 MB |
+| Young generation of 16 MB | +17% | +6% | +2% | +0 to +15 MB |
+| G1 with the same 64 MB limit | +27% | +17% | +7% | +25 MB |
+| No flags at all | +45% | +32% | +12% | 260–540 MB |
+
+- **`-Xmn32m` is now part of the lean settings** in the benchmark, and `lj`, the scaffold
+  and the example app pass `-XX:NewSize=32m` (a floor, since they size the heap from the
+  machine's memory instead of a fixed limit). With `lj`'s settings that is 365,000 to
+  440,000 requests/s on the plain route, 128,000 to 141,000 reading one post and 24,400 to
+  25,800 on the paginated read. Through the harness: p99 from 3.6 to 2.6 ms, 3.7 to 2.1 ms
+  and 7.6 to 6.5 ms, 5 MB more idle, the same peak.
+- **G1 is faster still on the plain routes** for about 25 MB more at the peak, and remains
+  the choice for an app with a heap of hundreds of megabytes. The rest of the gap to the
+  JVM with no flags is its far larger heap, which is collected a few times a second.
+- **An 8 MB young generation is worse than the default on the paginated read** (20,000
+  requests/s, p99 16.7 ms): each page's rows fill it, and survivors get copied.
+- **The native image is not affected the same way**: with `-Xmn32m` it is level on the
+  plain route and reading one post, and 9% faster on the paginated read for 10 MB more. It
+  is left as it was, at 64 MB.
+
+### The connection pool
+
+Until 13 December 2026 JDBC connections came from HikariCP, as in the Mac run and the
+first pinned run. It is
+built for platform threads: it remembers per thread which connections that thread used last,
+and wraps every connection, statement and result set in a proxy. A virtual thread borrows a
+few times and ends. Larajava now has its own pool (`ConnectionPool`,
+[design/database.md](design/database.md)): a semaphore and a stack of idle connections, no
+per-thread state, no proxies, no thread.
+
+Three interleaved runs each, lean JVM on four CPUs, 64 connections sharing a pool of 16
+(medians; the rows of a block were measured together):
+
+| `GET /api/posts?page=N` | Requests/s | p99 |
+|---|---:|---:|
+| HikariCP | 23,143 | 11.73 ms |
+| HikariCP, eager loading with `= any` (below) | 23,936 | 11.32 ms |
+| Larajava's pool, strictly first-come-first-served, `= any` | 21,031 | 7.09 ms |
+| **Larajava's pool, not strictly fair, `= any`** | 23,562 | 7.34 ms |
+| Vert.x SQL client (its pool is first-come-first-served) | 20,006 | 7.40 ms |
+
+| `GET /api/posts/{post}` | Requests/s | p99 |
+|---|---:|---:|
+| HikariCP | 111,924 | 3.89 ms |
+| Larajava's pool, strictly first-come-first-served | 110,375 | 3.44 ms |
+| **Larajava's pool, not strictly fair** | 115,785 | 3.56 ms |
+
+- **The pool keeps HikariCP's throughput and takes a third off the tail** of the paginated
+  read (p99 7.3 ms against 11.7 ms). Together with the two changes below, the route went
+  from 23,066 requests/s at 11.8 ms to 24,258 at 7.2 ms in one comparison.
+- **Strict fairness costs 10%.** When a freed connection must go to the thread that has
+  waited longest, that thread has to be woken before the connection does any work, while
+  the thread that returned it, which often wants it again for its next statement, joins the
+  back of the queue. Letting a thread that asks at the right moment take it keeps the
+  connection busy, and the tail stays the same.
+- **That is also the gap between JDBC and the Vert.x SQL client.** The strictly fair pool
+  measures what the Vert.x SQL client measures (20,000–21,000 requests/s, p99 7.1–7.4 ms),
+  and the Vert.x pool is strictly fair.
+- **What made no difference:** pgjdbc's `prepareThreshold=1` (+1%) and
+  `assumeMinServerVersion` (0%), both inside the noise of about 2%; they change what a new
+  connection does, not a warm one. Larajava's own statement cache on top of pgjdbc's was 3–4%
+  slower and stays SQLite-only.
+
+### `where id = any(?)` on PostgreSQL
+
+`whereIn` with whole numbers (which is what eager loading does with keys) now writes
+`"id" = any(?::bigint[])` on PostgreSQL and binds one array, where it wrote
+`"id" in (?, ?, …)` with one placeholder per key. The statement's text no longer depends on
+how many keys there are, so a page with 9 authors and a page with 12 share one prepared
+statement per connection instead of having one each. Other values keep the list: an array
+of text would compare as text against an enum or `citext` column. The other databases are
+unchanged.
+
+It is worth 3% on the paginated read over JDBC (23,143 to 23,936 requests/s above; 20,308
+to 21,031 on the strictly fair pool) and nothing on the Vert.x SQL client (20,006 and
+19,939).
+
+### Where the time goes now
+
+Twelve seconds of JDK Flight Recorder under load on four CPUs (CPU-time samples of the Java
+threads, each attributed to the innermost library on its stack):
+
+| Share of CPU | `GET /api/posts/{post}` | `GET /api/posts?page=N` |
+|---|---:|---:|
+| pgjdbc (nearly all of it the socket write and read) | 37% | 39% |
+| Netty and Vert.x (nearly all of it writing the response) | 35% | 17% |
+| Jackson | 6% | 18% |
+| Virtual-thread scheduling and the JDK's socket poller | 14% | 12% |
+| Larajava's database layer, the pool included | 4% | 11% |
+| Larajava's HTTP layer and the app | 4% | 3% |
+
+- **Reading one post is the kernel's time**: the write to PostgreSQL is 19% of the CPU, the
+  write of the response 17%, polling and reading 16%. Larajava and Jackson together are 14%.
+  There is no large saving left in the framework on that route.
+- **Timestamps were 5–8% of the paginated read.** Jackson writes an `Instant` through
+  `DateTimeFormatter`, which builds a `LocalDateTime`, a `StringBuilder` and a `String`
+  each time, and a page of 15 posts with their authors has dozens of them. Larajava's mapper
+  now writes the same characters by arithmetic (`IsoInstant`); a property with its own
+  `@JsonFormat` still gets Jackson's serializer. Throughput on that route did not move
+  (24,258 against 23,906, inside the noise), because the database sets its pace; what it
+  saves is CPU and a tenth of the route's allocation.
+- **Still there:** a JSON response is built in blocks and then copied into one array
+  (about a fifth of the paginated route's allocation), and each park of a virtual thread on
+  a socket allocates a stack chunk (a quarter of the single read's allocation, in the JDK).
+- The pool itself is 2% of the CPU; HikariCP was 6%.
+
 ### Limits of the pinned run
 
 - The four CPUs are virtual CPUs of a VM on the same Mac, which macOS schedules over its
@@ -604,6 +755,10 @@ cache, so it is not a default.
   2.6–3.2 of their four cores, so on those routes it may be the generator that sets the limit.
 - The profile for the profile-guided native image was recorded on the routes it is then
   measured on, and `-march=native` ties the binary to this kind of CPU.
+- In the run of 13 December the image of the JDBC variant failed to build (the JDK refused
+  to write the AOT cache because a jar's timestamp differed between recording and
+  assembling, which has not happened before or since), so its three rounds were run on
+  their own directly after the other seven apps.
 - An earlier attempt at this run was thrown away: a macOS daemon (`fseventsd`) had grown to
   68 GB and was using a core. Check `sysctl vm.swapusage` and the load average before a run.
 - The paginated route is three statements for Larajava and PHP and four for Go and Rust, and
@@ -611,13 +766,9 @@ cache, so it is not a default.
 
 ## Still to measure
 
-- Which of the lean JVM settings costs up to 30% of the throughput on four Linux CPUs, and
-  whether a larger heap or another collector gets it back without the memory.
-- On PostgreSQL, eager loading with `where id = any($1)` instead of `in (?, ?, …)`: one
-  prepared statement for every number of keys, on both backends.
-- A connection pool made for virtual threads in place of HikariCP, and pgjdbc's
-  `prepareThreshold` and `assumeMinServerVersion`.
+- One statement for the paginated read (`count(*) over ()`) instead of a count and a page.
+- Writing a JSON response without the final copy into one array.
 - Why Laravel Go and Rust need a tenth of the context switches on database routes.
 - The Vert.x SQL client on the HTTP server's own event loops instead of its own.
-- What `lj build` should produce by default: an AOT cache, a `jlink` runtime, a native image,
-  or a choice.
+- The benchmark again once `lj build` produces a `jlink` runtime and an AOT cache itself
+  (decided; not built yet): package and image size, and start-up on the linked runtime.

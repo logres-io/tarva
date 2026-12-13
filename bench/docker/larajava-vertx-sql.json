@@ -23,6 +23,7 @@
     "--enable-native-access=ALL-UNNAMED",
     "-XX:+UseSerialGC",
     "-Xmx64m",
+    "-Xmn32m",
     "-XX:CICompilerCount=2",
     "-XX:+UseCompactObjectHeaders",
     "-XX:TrimNativeHeapInterval=1000",

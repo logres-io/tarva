@@ -19,7 +19,7 @@ final class LarajavaLoggerFactory implements ILoggerFactory {
 
   LarajavaLoggerFactory(LogSettings settings) {
     this.settings = settings;
-    this.writer = new LogWriter(stream(settings.channel()), settings.json(), InstantSource.system());
+    this.writer = new LogWriter(sinkFor(settings), settings.json(), InstantSource.system());
   }
 
   @Override
@@ -43,18 +43,34 @@ final class LarajavaLoggerFactory implements ILoggerFactory {
   /// Replaces the settings, and the stream and clock when given.
   void configure(LogSettings newSettings, @Nullable OutputStream out, InstantSource clock) {
     this.settings = newSettings;
-    this.writer =
-        new LogWriter(out != null ? out : stream(newSettings.channel()), newSettings.json(), clock);
+    LogSink sink = out != null ? new StreamLogSink(out) : sinkFor(newSettings);
+    this.writer = new LogWriter(sink, newSettings.json(), clock);
     loggers.forEach((name, logger) -> logger.threshold(newSettings.thresholdFor(name)));
   }
 
-  /// The raw descriptors, not `System.err`: that one encodes and locks on its own, and tools
-  /// that replace it should not swallow the log.
-  private static @Nullable OutputStream stream(String channel) {
+  private static @Nullable LogSink sinkFor(LogSettings settings) {
+    return sinkForChannel(settings.channel(), settings);
+  }
+
+  private static @Nullable LogSink sinkForChannel(String channel, LogSettings settings) {
     return switch (channel) {
-      case "stdout" -> new FileOutputStream(FileDescriptor.out);
+      case "stdout" -> new StreamLogSink(new FileOutputStream(FileDescriptor.out));
       case "null" -> null;
-      default -> new FileOutputStream(FileDescriptor.err);
+      case "file", "single" -> new FileLogSink(settings.path());
+      case "daily" -> new DailyFileLogSink(settings.path(), settings.dailyDays());
+      case "stack" -> {
+        java.util.List<LogSink> list = new java.util.ArrayList<>();
+        for (String member : settings.stack()) {
+          if (!member.equals("stack")) {
+            LogSink s = sinkForChannel(member, settings);
+            if (s != null) {
+              list.add(s);
+            }
+          }
+        }
+        yield list.isEmpty() ? null : new StackLogSink(list);
+      }
+      default -> new StreamLogSink(new FileOutputStream(FileDescriptor.err));
     };
   }
 }

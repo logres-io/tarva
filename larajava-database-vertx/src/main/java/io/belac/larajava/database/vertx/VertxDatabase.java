@@ -9,7 +9,7 @@ import java.time.InstantSource;
 import java.util.function.Function;
 
 /// Boots or opens a Larajava [Database] backed by the non-blocking Vert.x 5 SQL client
-/// (PostgreSQL, MySQL, and MariaDB) instead of JDBC/HikariCP:
+/// (PostgreSQL, MySQL, and MariaDB) instead of JDBC:
 ///
 /// ```java
 /// Application.configure(env)

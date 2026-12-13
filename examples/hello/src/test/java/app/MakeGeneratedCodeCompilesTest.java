@@ -42,6 +42,8 @@ final class MakeGeneratedCodeCompilesTest {
       assertRunOk(app, "make:model", "Invoice", "--all");
       assertRunOk(app, "make:migration", "add_paid_at_to_invoices_table");
       assertRunOk(app, "make:handler", "Invoices", "--model=Invoice");
+      assertRunOk(app, "make:factory", "InvoiceFactory");
+      assertRunOk(app, "make:seeder", "InvoiceSeeder");
       assertRunOk(app, "make:test", "InvoicesFeatureTest");
     }
 

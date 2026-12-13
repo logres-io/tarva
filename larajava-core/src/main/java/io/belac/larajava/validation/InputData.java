@@ -71,6 +71,19 @@ public final class InputData {
       InputData json = JsonInput.parse(body);
       return query == null ? json : query(query).mergedWith(json);
     }
+    if (body.length > 0 && request.isMultipart()) {
+      Map<String, List<String>> fields = request.multipartFields();
+      if (fields.isEmpty()) {
+        return query == null ? EMPTY : query(query);
+      }
+      java.util.Map<String, Object> flat = new java.util.LinkedHashMap<>(fields.size() * 2);
+      for (Map.Entry<String, List<String>> e : fields.entrySet()) {
+        List<String> vals = e.getValue();
+        flat.put(e.getKey(), vals.size() == 1 ? vals.getFirst() : vals);
+      }
+      InputData mp = of(flat);
+      return query == null ? mp : query(query).mergedWith(mp);
+    }
     String form = body.length > 0 && isForm(request.header("Content-Type"))
         ? request.text()
         : null;

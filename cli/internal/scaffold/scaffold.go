@@ -18,6 +18,7 @@ type Options struct {
 	TargetDir   string
 	BasePackage string
 	Database    string // "sqlite" (default) or "postgres"
+	Frontend    string // "react" (default), "vue", or "svelte"
 	LarajavaDir string // optional local Larajava checkout for includeBuild + gradle wrapper copy
 	Force       bool
 }
@@ -113,6 +114,13 @@ func Create(opts Options) (*Result, error) {
 	if db != "sqlite" && db != "postgres" {
 		return nil, fmt.Errorf("unsupported database %q (expected sqlite or postgres)", db)
 	}
+	frontend := strings.ToLower(strings.TrimSpace(opts.Frontend))
+	if frontend == "" {
+		frontend = "react"
+	}
+	if frontend != "react" && frontend != "vue" && frontend != "svelte" {
+		return nil, fmt.Errorf("unsupported frontend %q (expected react, vue, or svelte)", frontend)
+	}
 
 	dir := opts.TargetDir
 	if dir == "" {
@@ -180,7 +188,7 @@ func Create(opts Options) (*Result, error) {
 		filepath.Join("src/test/java", pkgDir, "AppTest.java"):                                 appTestJava(pkg),
 	}
 
-	for rel, content := range frontendFiles() {
+	for rel, content := range frontendFiles(frontend) {
 		files[filepath.FromSlash(rel)] = content
 	}
 
@@ -319,6 +327,9 @@ application {
     applicationDefaultJvmArgs = listOf(
         "-XX:+UseSerialGC",
         "-XX:MaxRAMPercentage=75",
+        // Serial GC starts with a young generation of 3 MB and keeps it while little
+        // survives; under load that is hundreds of collections a second.
+        "-XX:NewSize=32m",
         "-XX:+UseCompactObjectHeaders",
         "-XX:CICompilerCount=2",
         "-XX:+UseStringDeduplication",

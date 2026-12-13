@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Installation · Seroni</title>
+<link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+<script>document.documentElement.dataset.theme = localStorage.getItem('theme') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="bar">
+    <button class="icon-btn menu-btn" type="button" aria-label="Show the navigation">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+    <a class="brand" href="../index.html" aria-label="Seroni home"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#f5a524"/><path d="M21.5 11.2c-1-1.7-2.9-2.7-5.3-2.7-3.200 0-5.400 1.700-5.400 4.200 0 5.300 8.700 2.600 8.700 6.300 0 1.300-1.300 2.200-3.200 2.200-2 0-3.500-.9-4.300-2.500" fill="none" stroke="#1d1400" stroke-width="3" stroke-linecap="round"/></svg>Seroni</a>
+    <nav aria-label="Main">
+      <a href="installation.html" aria-current="true">Documentation</a>
+      <a href="../index.html#performance">Performance</a>
+    </nav>
+    <div class="right">
+      <label class="search" for="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.500-3.500"/></svg>
+        <input id="search" type="search" placeholder="Filter the pages" autocomplete="off">
+        <kbd>/</kbd>
+      </label>
+      <button class="icon-btn theme" type="button" aria-label="Switch between light and dark">
+        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/></svg>
+        <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.500A8 8 0 0 1 9.500 4a8 8 0 1 0 10.500 10.500z"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<div class="docs">
+  <aside class="side" aria-label="Documentation pages">
+<select class="version" id="version" aria-label="Version"><option>0.1 (snapshot)</option></select>
+<h4>Prologue</h4><ul>
+<li><span>Release notes</span></li>
+<li><span>Parity with Laravel</span></li>
+<li><span>Contributing</span></li>
+</ul>
+<h4>Getting started</h4><ul>
+<li><a href="installation.html" aria-current="page">Installation</a></li>
+<li><span>Configuration</span></li>
+<li><span>Directory structure</span></li>
+<li><span>The CLI</span></li>
+<li><span>Deployment</span></li>
+</ul>
+<h4>The basics</h4><ul>
+<li><a href="routing.html">Routing</a></li>
+<li><span>Middleware</span></li>
+<li><span>Requests</span></li>
+<li><span>Responses</span></li>
+<li><span>Validation</span></li>
+<li><span>Error handling</span></li>
+<li><span>Logging</span></li>
+</ul>
+<h4>Database</h4><ul>
+<li><span>Getting started</span></li>
+<li><span>Query builder</span></li>
+<li><span>Pagination</span></li>
+<li><span>Migrations</span></li>
+<li><span>Seeding and factories</span></li>
+</ul>
+<h4>Models</h4><ul>
+<li><span>Defining models</span></li>
+<li><span>Relationships</span></li>
+<li><span>Eager loading</span></li>
+<li><span>Soft deletes</span></li>
+</ul>
+<h4>Digging deeper</h4><ul>
+<li><span>Console commands</span></li>
+<li><span>Cache</span></li>
+<li><span>Events</span></li>
+<li><span>File storage</span></li>
+<li><span>HTTP client</span></li>
+<li><span>Mail</span></li>
+<li><span>Notifications</span></li>
+<li><span>Processes</span></li>
+<li><span>Queues</span></li>
+<li><span>Rate limiting</span></li>
+<li><span>Task scheduling</span></li>
+</ul>
+<h4>Frontend</h4><ul>
+<li><span>Views</span></li>
+<li><span>Inertia and Vite</span></li>
+</ul>
+<h4>Security</h4><ul>
+<li><span>Authentication</span></li>
+<li><span>Authorization</span></li>
+<li><span>Sessions</span></li>
+<li><span>Hashing</span></li>
+<li><span>Signed URLs</span></li>
+</ul>
+<h4>Performance</h4><ul>
+<li><span>Threads and memory</span></li>
+<li><span>Benchmarks</span></li>
+<li><span>Native image</span></li>
+</ul>
+<h4>Testing</h4><ul>
+<li><span>Getting started</span></li>
+<li><span>HTTP tests</span></li>
+<li><span>Database tests</span></li>
+</ul>
+<p class="hint">Greyed pages are planned and not written yet.</p>
+  </aside>
+
+  <main class="page">
+    <article class="prose">
+      <span class="crumb">Getting started</span>
+      <h1>Installation</h1>
+      <p class="lead">Install the CLI, create an app and see it in the browser.</p>
+<h2 id="requirements">What you need<a class="anchor" href="#requirements" aria-label="Link to this section">#</a></h2>
+<p>Seroni runs on Java 27 and needs no preview features. You do not have to install Java yourself: the CLI looks for a Java 27 on your machine and downloads Eclipse Temurin when it finds none.</p>
+<div class="table"><table><thead><tr><th>Tool</th><th>Version</th><th>Used for</th></tr></thead><tbody><tr><td>Java</td><td>27</td><td>Running and building the app. Found or downloaded by the CLI.</td></tr><tr><td>Node.js</td><td>A current LTS</td><td>The frontend: React, Inertia, Tailwind and Vite.</td></tr><tr><td>Go</td><td>1.27</td><td>Building the CLI from source, until it is released as a binary.</td></tr></tbody></table></div>
+<h2 id="cli">Install the CLI<a class="anchor" href="#cli" aria-label="Link to this section">#</a></h2>
+<p>The CLI is one binary, <code>lj</code>. It creates apps, runs them while you work, runs the tests and passes everything else to the app's console.</p>
+<div class="code"><div class="code-head"><span class="file">Terminal</span><button class="copy" type="button">Copy</button></div><pre><code data-copy="cd cli
+go build -o lj ./cmd/lj
+./lj doctor"><span class="p">$ </span>cd cli
+<span class="p">$ </span>go build -o lj ./cmd/lj
+<span class="p">$ </span>./lj doctor</code></pre></div>
+<p><code>lj doctor</code> prints the Java it will use and where it found it. Put the binary somewhere on your <code>PATH</code>.</p>
+<h2 id="new-app">Create an app<a class="anchor" href="#new-app" aria-label="Link to this section">#</a></h2>
+<div class="code"><div class="code-head"><span class="file">Terminal</span><button class="copy" type="button">Copy</button></div><pre><code data-copy="lj new shop
+cd shop
+npm install
+lj dev"><span class="p">$ </span>lj new shop
+<span class="p">$ </span>cd shop
+<span class="p">$ </span>npm install
+<span class="p">$ </span>lj dev</code></pre></div>
+<p>The app is now at <code>http://127.0.0.1:8000</code>. <code>lj dev</code> runs the server and Vite together and restarts the server when a source file changes.</p>
+<div class="callout"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.500v.500"/></svg></span><p><strong>Before the first release.</strong> The framework is not in a package repository yet, so a new app builds against a checkout of it. Pass its path when you create the app: <code>lj new shop --larajava-dir ~/code/larajava</code>.</p></div>
+<h3 id="options">Options<a class="anchor" href="#options" aria-label="Link to this section">#</a></h3>
+<div class="table"><table><thead><tr><th>Option</th><th>Default</th><th>Meaning</th></tr></thead><tbody><tr><td><code>--database</code></td><td><code>sqlite</code></td><td><code>sqlite</code> or <code>postgres</code>.</td></tr><tr><td><code>--package</code></td><td><code>app</code></td><td>The base Java package, such as <code>com.acme.shop</code>.</td></tr><tr><td><code>--force</code></td><td>off</td><td>Create the app in a directory that is not empty.</td></tr></tbody></table></div>
+<h2 id="layout">What you get<a class="anchor" href="#layout" aria-label="Link to this section">#</a></h2>
+<p>A new app is laid out the way a Laravel app is, with Java packages where Laravel has directories.</p>
+<div class="code"><div class="code-head"><span class="file">shop/</span><button class="copy" type="button">Copy</button></div><pre><code>src/main/java/app/
+  Main.java
+  bootstrap/App.java        <span class="c"># services, middleware and routes are wired here</span>
+  routes/Web.java           <span class="c"># browser routes</span>
+  handlers/Home.java        <span class="c"># renders the Welcome page through Inertia</span>
+resources/
+  js/app.tsx
+  js/pages/Welcome.tsx      <span class="c"># the page you see first</span>
+  views/app.jte             <span class="c"># the HTML shell around every page</span>
+artisan                     <span class="c"># the console, as in Laravel</span>
+build.gradle.kts
+vite.config.ts
+.env</code></pre></div>
+<p>Models, inputs and migrations get their own packages (<code>models</code>, <code>http/requests</code>, <code>database/migrations</code>) when you generate the first one.</p>
+<h2 id="console">The console<a class="anchor" href="#console" aria-label="Link to this section">#</a></h2>
+<p>Every app has an <code>artisan</code> script. The commands have Laravel's names.</p>
+<div class="code"><div class="code-head"><span class="file">Terminal</span><button class="copy" type="button">Copy</button></div><pre><code data-copy="./artisan route:list
+./artisan make:model Invoice --all
+./artisan migrate
+lj test"><span class="p">$ </span>./artisan route:list
+<span class="p">$ </span>./artisan make:model Invoice --all
+<span class="p">$ </span>./artisan migrate
+<span class="p">$ </span>lj test</code></pre></div>
+<div class="callout plain"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.500v.500"/></svg></span><p><code>lj</code> runs any console command too: <code>lj migrate</code> is the same as <code>./artisan migrate</code>.</p></div>
+      <nav class="pager" aria-label="Pages"><a class="next" href="routing.html"><small>Next</small><b>Routing</b></a></nav>
+    </article>
+  </main>
+
+  <aside class="toc" aria-label="On this page">
+    <h4>On this page</h4>
+    <ul>
+<li><a href="#requirements">What you need</a>
+</li>
+<li><a href="#cli">Install the CLI</a>
+</li>
+<li><a href="#new-app">Create an app</a>
+<ul>
+<li><a href="#options">Options</a></li>
+</ul></li>
+<li><a href="#layout">What you get</a>
+</li>
+<li><a href="#console">The console</a>
+</li>
+    </ul>
+  </aside>
+</div>
+
+<script src="../assets/site.js"></script>
+</body>
+</html>

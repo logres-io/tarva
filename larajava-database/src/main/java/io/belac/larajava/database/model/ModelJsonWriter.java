@@ -80,6 +80,14 @@ public final class ModelJsonWriter {
     }
   }
 
+  /// A related aggregate (`@Sum`, `@Avg`, `@Min`, `@Max`, `@Exists`), or nothing when not loaded.
+  public void aggregate(String name, @Nullable Object value) {
+    if (value != null) {
+      gen.writeName(name);
+      context.writeValue(gen, value);
+    }
+  }
+
   /// Writes one model as a JSON object.
   <T> void model(T model) {
     @SuppressWarnings("unchecked")

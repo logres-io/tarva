@@ -1,29 +1,27 @@
 package io.belac.larajava.database;
 
-import com.zaxxer.hikari.HikariConfig;
-import com.zaxxer.hikari.HikariConfigMXBean;
-import com.zaxxer.hikari.HikariDataSource;
 import io.belac.larajava.concurrent.Threads;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Locale;
+import java.util.Properties;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/// JDBC through a HikariCP pool that starts no platform threads: its helpers are virtual
-/// threads and its housekeeping runs on the application's scheduler.
+/// JDBC on virtual threads, through [ConnectionPool]. A statement outside a transaction
+/// borrows a connection for just that statement, so a slow query never keeps other readers
+/// from the pool; a transaction holds one connection from `begin` to its end.
 final class JdbcExecutor implements SqlExecutor {
 
   private static final Logger LOG = LoggerFactory.getLogger(Database.class);
   private static final Object[] NO_ARGS = {};
 
-  private final HikariDataSource pool;
+  private final ConnectionPool pool;
   private final Jdbc jdbc;
   private final @Nullable StatementCache statementCache;
 
-  private JdbcExecutor(
-      HikariDataSource pool, Jdbc jdbc, @Nullable StatementCache statementCache) {
+  private JdbcExecutor(ConnectionPool pool, Jdbc jdbc, @Nullable StatementCache statementCache) {
     this.pool = pool;
     this.jdbc = jdbc;
     this.statementCache = statementCache;
@@ -31,50 +29,63 @@ final class JdbcExecutor implements SqlExecutor {
 
   static JdbcExecutor open(DatabaseConfig config, Threads threads) {
     DatabaseUrl url = config.url();
-    HikariConfig hikari = new HikariConfig();
-    hikari.setPoolName("larajava-" + url.dialect().name().toLowerCase(Locale.ROOT));
-    hikari.setJdbcUrl(url.jdbcUrl());
+    Dialect dialect = url.dialect();
+    Properties driver = new Properties();
     if (url.username() != null) {
-      hikari.setUsername(url.username());
+      driver.setProperty("user", url.username());
     }
     if (url.password() != null) {
-      hikari.setPassword(url.password());
+      driver.setProperty("password", url.password());
     }
-    hikari.setMaximumPoolSize(config.maxConnections());
-    hikari.setMinimumIdle(config.minIdle());
-    hikari.setConnectionTimeout(config.connectionTimeout().toMillis());
-    hikari.setIdleTimeout(config.idleTimeout().toMillis());
-    hikari.setThreadFactory(Threads.virtual("hikari"));
-    hikari.setScheduledExecutor(threads.scheduler());
-    hikari.setRegisterMbeans(false);
-    // Connect lazily, as Laravel does: a database that is down must not stop the app booting.
-    hikari.setInitializationFailTimeout(-1);
     StatementCache cache = null;
-    if (url.dialect() == Dialect.SQLITE) {
+    // A borrower opens its own connection, so the driver must give up within the time a
+    // borrower is prepared to wait.
+    long timeoutSeconds = Math.max(1, config.connectionTimeout().toSeconds());
+    if (dialect == Dialect.SQLITE) {
       // sqlite-jdbc applies these pragmas to every connection it opens. With WAL, readers run
       // beside the one writer, so the pool can hold several connections (one if WAL did not
       // take, below); transactions begin IMMEDIATE (see JdbcSession), so writers queue on
       // busy_timeout instead of failing.
-      hikari.addDataSourceProperty("journal_mode", "WAL");
-      hikari.addDataSourceProperty("foreign_keys", "true");
-      hikari.addDataSourceProperty("busy_timeout", "5000");
+      driver.setProperty("journal_mode", "WAL");
+      driver.setProperty("foreign_keys", "true");
+      driver.setProperty("busy_timeout", "5000");
       if (config.statementCacheSize() > 0) {
         cache = new StatementCache(config.statementCacheSize());
       }
-    } else if (url.dialect() == Dialect.POSTGRES) {
-      hikari.addDataSourceProperty(
+    } else if (dialect == Dialect.POSTGRES) {
+      // pgjdbc keeps its own cache of prepared statements; Larajava's cache on top of it
+      // measured 3-4% slower, so it is used for SQLite only.
+      driver.setProperty(
           "preparedStatementCacheQueries", String.valueOf(config.statementCacheSize()));
-    } else if ((url.dialect() == Dialect.MYSQL || url.dialect() == Dialect.MARIADB)
-        && config.statementCacheSize() > 0) {
-      hikari.addDataSourceProperty("cachePrepStmts", "true");
-      hikari.addDataSourceProperty(
-          "prepStmtCacheSize", String.valueOf(config.statementCacheSize()));
-      hikari.addDataSourceProperty(
-          "prepStmtCacheSqlLimit", String.valueOf(StatementCache.MAX_SQL_LENGTH));
+      driver.setProperty("loginTimeout", String.valueOf(timeoutSeconds));
+    } else if (dialect == Dialect.MYSQL || dialect == Dialect.MARIADB) {
+      if (config.statementCacheSize() > 0) {
+        driver.setProperty("cachePrepStmts", "true");
+        driver.setProperty("prepStmtCacheSize", String.valueOf(config.statementCacheSize()));
+        driver.setProperty("prepStmtCacheSqlLimit", String.valueOf(StatementCache.MAX_SQL_LENGTH));
+      }
+      driver.setProperty("connectTimeout", String.valueOf(timeoutSeconds * 1000));
     }
-    JdbcExecutor executor =
-        new JdbcExecutor(new HikariDataSource(hikari), new Jdbc(url.dialect(), cache), cache);
-    if (url.dialect() == Dialect.SQLITE && config.maxConnections() > 1) {
+    ConnectionPool pool;
+    try {
+      // Connections open when first needed, as in Laravel: a database that is down must not
+      // stop the app booting.
+      pool =
+          new ConnectionPool(
+              url.jdbcUrl(),
+              driver,
+              config.maxConnections(),
+              config.minIdle(),
+              config.connectionTimeout(),
+              config.idleTimeout(),
+              threads);
+    } catch (SQLException e) {
+      throw new IllegalStateException(
+          "no JDBC driver for " + dialect.name().toLowerCase(Locale.ROOT) + " is on the class path",
+          e);
+    }
+    JdbcExecutor executor = new JdbcExecutor(pool, new Jdbc(dialect, cache), cache);
+    if (dialect == Dialect.SQLITE && config.maxConnections() > 1) {
       executor.oneConnectionUnlessWal();
     }
     return executor;
@@ -91,9 +102,7 @@ final class JdbcExecutor implements SqlExecutor {
     MappingSink<String> mode = new MappingSink<>(RowMapper.of(String.class), true);
     query("pragma journal_mode", NO_ARGS, mode);
     if (!"wal".equalsIgnoreCase(mode.first())) {
-      HikariConfigMXBean settings = pool.getHikariConfigMXBean();
-      settings.setMinimumIdle(Math.min(1, settings.getMinimumIdle()));
-      settings.setMaximumPoolSize(1);
+      pool.limitToOne();
       LOG.atWarn()
           .setMessage("SQLite is not in WAL mode, so the pool keeps one connection")
           .addKeyValue("journal_mode", mode.first())
@@ -101,38 +110,79 @@ final class JdbcExecutor implements SqlExecutor {
     }
   }
 
-  private Connection connection(String sql) {
+  private PooledConnection acquire(String sql) {
     try {
-      return pool.getConnection();
+      return pool.acquire();
     } catch (SQLException e) {
       throw QueryException.of(sql, e, jdbc.dialect());
+    }
+  }
+
+  /// Hands a connection back after a statement outside a transaction. One the driver closed
+  /// because the statement failed on the network is thrown away instead.
+  private void finish(PooledConnection pooled, boolean ok) {
+    if (ok || !isClosed(pooled.connection)) {
+      pool.release(pooled);
+    } else {
+      discard(pooled);
+    }
+  }
+
+  /// Hands back the connection of a transaction that has ended.
+  void finishTransaction(PooledConnection pooled) {
+    if (jdbc.dialect() != Dialect.SQLITE) {
+      try {
+        pooled.connection.setAutoCommit(true); // the transaction is over: no round trip
+      } catch (SQLException e) {
+        discard(pooled);
+        return;
+      }
+    }
+    pool.release(pooled);
+  }
+
+  private static boolean isClosed(Connection c) {
+    try {
+      return c.isClosed();
+    } catch (SQLException e) {
+      return true;
     }
   }
 
   @Override
   public void query(String sql, @Nullable Object[] args, RowSink sink) {
-    try (Connection c = connection(sql)) {
-      jdbc.query(c, sql, args, sink);
-    } catch (SQLException e) {
-      throw QueryException.of(sql, e, jdbc.dialect());
+    PooledConnection pooled = acquire(sql);
+    boolean ok = false;
+    try {
+      jdbc.query(pooled.connection, sql, args, sink);
+      ok = true;
+    } finally {
+      finish(pooled, ok);
     }
   }
 
   @Override
   public ExecResult update(String sql, @Nullable Object[] args) {
-    try (Connection c = connection(sql)) {
-      return jdbc.update(c, sql, args);
-    } catch (SQLException e) {
-      throw QueryException.of(sql, e, jdbc.dialect());
+    PooledConnection pooled = acquire(sql);
+    boolean ok = false;
+    try {
+      ExecResult result = jdbc.update(pooled.connection, sql, args);
+      ok = true;
+      return result;
+    } finally {
+      finish(pooled, ok);
     }
   }
 
   @Override
   public void script(String sql) {
-    try (Connection c = connection(sql)) {
-      jdbc.script(c, sql);
-    } catch (SQLException e) {
-      throw QueryException.of(sql, e, jdbc.dialect());
+    PooledConnection pooled = acquire(sql);
+    boolean ok = false;
+    try {
+      jdbc.script(pooled.connection, sql);
+      ok = true;
+    } finally {
+      finish(pooled, ok);
     }
   }
 
@@ -140,31 +190,31 @@ final class JdbcExecutor implements SqlExecutor {
   public SqlSession begin() {
     boolean sqlite = jdbc.dialect() == Dialect.SQLITE;
     String sql = sqlite ? "begin immediate" : "begin";
-    Connection c = connection(sql);
+    PooledConnection pooled = acquire(sql);
     try {
       if (sqlite) {
-        jdbc.script(c, sql);
+        jdbc.script(pooled.connection, sql);
       } else {
-        long started = System.nanoTime();
-        c.setAutoCommit(false);
+        long started = QueryLog.started();
+        pooled.connection.setAutoCommit(false);
         jdbc.ran(sql, started);
       }
     } catch (SQLException e) {
-      discard(c);
+      discard(pooled);
       throw QueryException.of(sql, e, jdbc.dialect());
     } catch (RuntimeException e) {
-      discard(c);
+      discard(pooled);
       throw e;
     }
-    return new JdbcSession(this, jdbc, c);
+    return new JdbcSession(this, jdbc, pooled);
   }
 
   /// Closes a connection whose state is unknown instead of returning it to the pool.
-  void discard(Connection c) {
+  void discard(PooledConnection pooled) {
     if (statementCache != null) {
-      statementCache.evict(c);
+      statementCache.evict(pooled.connection);
     }
-    pool.evictConnection(c);
+    pool.discard(pooled);
   }
 
   @Override

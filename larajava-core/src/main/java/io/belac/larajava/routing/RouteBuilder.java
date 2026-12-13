@@ -3,6 +3,7 @@ package io.belac.larajava.routing;
 import io.belac.larajava.http.Handler;
 import io.belac.larajava.http.Method;
 import io.belac.larajava.http.Middleware;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -28,6 +29,8 @@ public final class RouteBuilder {
   private final Set<Class<? extends Middleware>> excludedMiddlewareTypes = new LinkedHashSet<>();
   private final Map<String, Pattern> constraints = new LinkedHashMap<>();
   private @Nullable String name;
+  private long maxBodyBytes = -1;
+  private @Nullable Duration timeout;
 
   RouteBuilder(Set<Method> methods, String uri, Handler handler, GroupScope scope) {
     this.methods = Set.copyOf(methods);
@@ -97,6 +100,41 @@ public final class RouteBuilder {
 
   public RouteBuilder whereUuid(String param) {
     return where(param, "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+  }
+
+  /// Caps the allowed request body size for this route (`413 Payload Too Large` when exceeded).
+  public RouteBuilder maxBodyBytes(long bytes) {
+    if (bytes < 0) {
+      throw new IllegalArgumentException("maxBodyBytes must not be negative, not " + bytes);
+    }
+    this.maxBodyBytes = bytes;
+    return this;
+  }
+
+  /// Caps the handler execution duration for this route (`504 Gateway Timeout` when exceeded).
+  public RouteBuilder timeout(Duration duration) {
+    if (duration.isZero() || duration.isNegative()) {
+      throw new IllegalArgumentException("route timeout must be positive");
+    }
+    this.timeout = duration;
+    return this;
+  }
+
+  /// Builds a typed [RouteRef] for this named route, capturing its URI parameter names in order.
+  public RouteRef ref() {
+    if (name == null || name.isBlank()) {
+      throw new IllegalStateException("call .name(...) before .ref() on route " + uri);
+    }
+    PathPattern pattern = PathPattern.parse(uri, constraints);
+    return new RouteRef(name, pattern.parameterNames());
+  }
+
+  long maxBodyBytes() {
+    return maxBodyBytes;
+  }
+
+  @Nullable Duration timeout() {
+    return timeout;
   }
 
   Set<Method> methods() {

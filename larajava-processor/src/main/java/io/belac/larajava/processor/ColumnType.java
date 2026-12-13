@@ -21,7 +21,13 @@ enum ColumnType {
   /// `Encrypted<T>` (non-String JSON value), stored as an encrypted JSON text payload.
   ENCRYPTED_JSON(null, null, null, null),
   /// `PasswordHash`, stored as a bcrypt hash string and omitted from JSON.
-  PASSWORD_HASH(null, Names.PASSWORD_HASH, null, null);
+  PASSWORD_HASH(null, Names.PASSWORD_HASH, null, null),
+  /// `@JsonColumn` on a concrete type `T`, stored as JSON text.
+  JSON(null, null, null, null),
+  /// `@JsonColumn` on `List<E>`, stored as a JSON array string.
+  JSON_LIST(null, null, null, null),
+  /// `@JsonColumn` on `Map<String, V>`, stored as a JSON object string.
+  JSON_MAP(null, null, null, null);
 
   /// The primitive this type also accepts (`long` for `LONG`), or null.
   final String primitive;

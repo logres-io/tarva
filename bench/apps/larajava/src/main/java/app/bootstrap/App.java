@@ -7,7 +7,7 @@ import io.belac.larajava.database.vertx.VertxDatabase;
 import io.belac.larajava.foundation.Application;
 import io.belac.larajava.http.vertx.VertxHttpServer;
 
-/// Boots the app. `BENCH_DB_BACKEND=vertx` swaps JDBC/HikariCP for the Vert.x SQL client; nothing
+/// Boots the app. `BENCH_DB_BACKEND=vertx` swaps JDBC for the Vert.x SQL client; nothing
 /// else in the app changes.
 public final class App {
 

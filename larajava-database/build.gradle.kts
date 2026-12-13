@@ -3,7 +3,6 @@ description = "Larajava database: connections, raw queries, transactions, query 
 dependencies {
     api(project(":larajava-core"))
     api(project(":larajava-console"))
-    implementation(libs.hikaricp)
     implementation(libs.picocli)
 
     testImplementation(project(":larajava-testing"))

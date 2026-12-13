@@ -34,7 +34,7 @@ migrations docs; names follow it in camelCase, and behaviour follows it unless s
   values or secrets; SQL text is fine.
 - Javadoc uses `///` Markdown comments. Plain, short, says what a caller needs.
 - Threads: all I/O on virtual threads. A library gets its threads from
-  `io.belac.larajava.concurrent.Threads` (see HikariCP below). No `ThreadLocal`; use `ScopedValue`.
+  `io.belac.larajava.concurrent.Threads` (see the connection pool below). No `ThreadLocal`; use `ScopedValue`.
 - Allocation: nothing per query that can be built once. No `String.format` on hot paths.
 - Tests: JUnit 6 + AssertJ, real SQLite database in a temp file (never mocks), names say the
   behaviour. Tests must not use nested classes either; helper types get their own files.
@@ -91,20 +91,46 @@ Apps register it with `.withServices(Database.KEY, Database::boot)`.
 `DB` is a final class of static methods that forward to `Database.KEY.get()`, so app code reads
 `DB.table("posts")`, `DB.select(...)`, `DB.transaction(...)`, like Laravel's `DB::` and Go's `db.`.
 
-### HikariCP on virtual threads
+### The connection pool
 
-The pool must not start platform threads of its own:
+`ConnectionPool` is Larajava's own, made for one virtual thread per request. A
+general-purpose pool such as HikariCP (used until December 2026) keeps a per-thread list of
+the connections a thread used last, and wraps every connection, statement and result set in a
+proxy. A virtual thread borrows once or a few times and ends, so the list is built and
+discarded per request and the proxies are garbage on every query.
 
-```java
-hikari.setThreadFactory(Threads.virtual("hikari"));
-hikari.setScheduledExecutor(threads.scheduler());
-```
+- **Borrowing.** A semaphore with one permit per connection, and a stack of idle
+  connections. The connection used last is taken first, so the rest age and are closed.
+  Borrowing and returning allocate nothing: a borrower gets the driver's own `Connection`
+  inside a `PooledConnection` that lives as long as the connection.
+- **Not first-come-first-served.** The semaphore lets a thread that asks just as a connection
+  comes back take it ahead of the queue. A request that runs several statements in a row
+  usually gets back the connection it has just returned, with no waiter to wake in between.
+  A strictly fair queue measured 10% slower on a paginated read for the same tail latency.
+- **Per statement outside a transaction, held inside one.** A statement outside a
+  transaction borrows for that statement only, so a slow query never keeps other readers
+  from the pool. `DB.transaction` holds one connection from `begin` to commit or rollback.
+- **Trust, then verify.** A connection borrowed again within half a second is used as it is;
+  one idle for longer is checked with the driver's `isValid` first, and replaced if dead. A
+  connection is closed after 30 minutes (a little less for some, so that they do not all go
+  at once), after the idle timeout while more than `minIdle` are open, when a statement
+  outside a transaction failed and the driver closed it, and when a transaction ends
+  without commit or rollback.
+- **No threads.** Housekeeping is one task on the application's scheduler, which passes the
+  work to a virtual thread because closing and opening connections can wait on the network.
+  `DatabaseTest.thePoolStartsNoPlatformThreads` checks that opening the pool and using it
+  starts no platform thread.
+- **Lazy.** No connection is opened until one is needed (or `DB_MIN_IDLE` asks for some), so
+  a database that is down does not stop the app booting. A borrower opens its own
+  connection; the driver is told to give up after `DB_CONNECTION_TIMEOUT`.
+- **Limits.** Never more than `DB_MAX_CONNECTIONS`: every connection is either idle in the
+  stack or held by the owner of one permit. A borrower that gets none within
+  `DB_CONNECTION_TIMEOUT` fails with a `QueryException` whose failure is
+  `CONNECTION_FAILURE`.
 
-`minimumIdle` = `minIdle`, `maximumPoolSize` = `maxConnections`. No JMX, no metrics registry.
-For SQLite: `maximumPoolSize` is forced to 1 for a file database unless WAL is on; run
-`PRAGMA journal_mode=WAL`, `PRAGMA foreign_keys=ON` and `PRAGMA busy_timeout=5000` on each new
-connection (`connectionInitSql` allows one statement; use a `DataSource` wrapper or Hikari's
-init hook as needed). Keep it simple and tested.
+For SQLite the driver is given `journal_mode=WAL`, `foreign_keys=true` and
+`busy_timeout=5000` for each connection, and the pool is cut to one connection when WAL did
+not take. No JMX, no metrics registry.
 
 The JDBC layer sits behind a package-private interface (`SqlExecutor`: run a query with
 arguments and a row callback; run an update; begin/commit/rollback/savepoint) so a second

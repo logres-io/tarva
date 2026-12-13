@@ -33,15 +33,11 @@ payloads. Anything that waits stays on its virtual thread.
 
 ## Libraries get their threads from `Threads`
 
-A library that starts its own platform threads defeats the point. Pass it ours instead:
-
-```java
-// larajava-database, JdbcExecutor
-hikari.setThreadFactory(Threads.virtual("hikari"));
-hikari.setScheduledExecutor(threads.scheduler());
-```
-
-A test checks that opening the pool and running a query starts no platform thread.
+A library that starts its own platform threads defeats the point. Pass it ours instead, or
+do without the library: the database connection pool is Larajava's own
+([design/database.md](design/database.md)), with no thread of its own and its housekeeping
+on `threads.scheduler()`. A test checks that opening the pool and running a query starts no
+platform thread.
 
 The same goes for HTTP clients (`HttpClient.newBuilder().executor(threads.io())`), Redis
 clients, and anything else that takes an executor or thread factory. Logging is synchronous
@@ -82,6 +78,12 @@ by themselves inside `StructuredTaskScope`, which is still a preview API.
   reports.
 - **Serial GC** in the example app and tests: the lowest overhead for heaps of a few hundred MB.
   Switch to G1 (the JDK default) or ZGC for large heaps.
+- **A young generation of at least 32 MB** (`-XX:NewSize=32m`). Serial GC starts with 3 MB
+  for new objects and grows it only when objects survive, and a server's requests leave
+  nothing behind: without the floor the benchmark app collected 290 times a second and
+  spent 18% of its time stopping threads for it. With it the plain route is 20% faster and
+  the tail a third shorter, for about 5 MB more idle ([performance.md](performance.md),
+  "The young generation").
 - **Two JIT compiler threads** (`-XX:CICompilerCount=2`). The JVM sizes itself from the machine
   it is on, not from the app: on a 14-core, 48 GB laptop it picks four compiler threads and a
   12 GB heap limit. The heap limit costs nothing until it is used, but the compiler threads do:

@@ -4,6 +4,8 @@ import io.belac.larajava.http.Headers;
 import io.belac.larajava.http.HeadersBuilder;
 import io.belac.larajava.http.Method;
 import io.belac.larajava.json.Json;
+import io.belac.larajava.telemetry.TraceContext;
+import io.belac.larajava.telemetry.Tracer;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -526,6 +528,10 @@ public final class PendingRequest {
       }
     } else {
       bytes = new byte[0];
+    }
+    TraceContext trace = Tracer.currentContext();
+    if (trace != null && !hdrs.containsKey("traceparent") && !hdrs.containsKey("Traceparent")) {
+      hdrs.put("traceparent", trace.toTraceparent());
     }
     return new PreparedPayload(hdrs, bytes, files);
   }

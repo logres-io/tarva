@@ -1,5 +1,6 @@
 package io.belac.larajava.inertia;
 
+import io.belac.larajava.broadcast.Channel;
 import io.belac.larajava.foundation.Current;
 import io.belac.larajava.http.Request;
 import io.belac.larajava.http.Response;
@@ -106,6 +107,33 @@ public final class Inertia {
   /// A prop the client keeps across visits, worked out by a supplier.
   public static Prop once(PropSupplier supplier) {
     return new Prop(supplier, PropLoad.EAGER).once();
+  }
+
+  /// An infinite-scroll prop (Inertia v3) backed by a [Scrollable] paginator (such as `Paginator`
+  /// or `CursorPaginator`), emitting `scrollProps` metadata and append/prepend merge directives.
+  public static Prop scroll(@Nullable Object value) {
+    return new Prop(value, PropLoad.EAGER).scroll(null, "data");
+  }
+
+  /// An infinite-scroll prop with explicit [ScrollMetadata].
+  public static Prop scroll(@Nullable Object value, ScrollMetadata metadata) {
+    return new Prop(value, PropLoad.EAGER).scroll(metadata, metadata.wrapper());
+  }
+
+  /// An infinite-scroll prop computed lazily by a supplier returning a [Scrollable].
+  public static Prop scroll(PropSupplier supplier) {
+    return new Prop(supplier, PropLoad.EAGER).scroll(null, "data");
+  }
+
+  /// A live prop subscribed to `channel` and `event`, emitting `liveProps` metadata so the client
+  /// triggers a targeted partial reload whenever the broadcast event arrives.
+  public static Prop live(Channel channel, String event, PropSupplier supplier) {
+    return new Prop(supplier, PropLoad.EAGER).live(channel.name(), event);
+  }
+
+  /// A live prop subscribed to `channelName` and `event`.
+  public static Prop live(String channelName, String event, PropSupplier supplier) {
+    return new Prop(supplier, PropLoad.EAGER).live(channelName, event);
   }
 
   // ---- this request's pages ---------------------------------------------------------------

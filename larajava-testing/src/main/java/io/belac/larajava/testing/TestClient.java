@@ -10,12 +10,15 @@ import io.belac.larajava.http.HeadersBuilder;
 import io.belac.larajava.http.Method;
 import io.belac.larajava.http.Request;
 import io.belac.larajava.http.Response;
+import io.belac.larajava.http.UploadedFile;
 import io.belac.larajava.json.Json;
 import io.belac.larajava.session.SessionManager;
+import java.io.ByteArrayOutputStream;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -163,6 +166,38 @@ public final class TestClient {
   /// A POST with an `application/x-www-form-urlencoded` body.
   public TestResponse postForm(String target, Map<String, String> fields) {
     return send(Method.POST, target, encodeForm(fields), "application/x-www-form-urlencoded");
+  }
+
+  /// A POST with a `multipart/form-data` body carrying text fields and uploaded files.
+  public TestResponse postMultipart(
+      String target, Map<String, String> fields, List<UploadedFile> files) {
+    String boundary = "----LarajavaTestBoundary7MA4YWxkTrZu0gW";
+    ByteArrayOutputStream out = new ByteArrayOutputStream(512);
+    for (Map.Entry<String, String> e : fields.entrySet()) {
+      writeAscii(out, "--" + boundary + "\r\n");
+      writeAscii(out, "Content-Disposition: form-data; name=\"" + e.getKey() + "\"\r\n\r\n");
+      byte[] val = e.getValue().getBytes(StandardCharsets.UTF_8);
+      out.write(val, 0, val.length);
+      writeAscii(out, "\r\n");
+    }
+    for (UploadedFile file : files) {
+      writeAscii(out, "--" + boundary + "\r\n");
+      writeAscii(
+          out,
+          "Content-Disposition: form-data; name=\"" + file.fieldName()
+              + "\"; filename=\"" + file.originalName() + "\"\r\n");
+      writeAscii(out, "Content-Type: " + file.clientContentType() + "\r\n\r\n");
+      byte[] bytes = file.bytes();
+      out.write(bytes, 0, bytes.length);
+      writeAscii(out, "\r\n");
+    }
+    writeAscii(out, "--" + boundary + "--\r\n");
+    return send(Method.POST, target, out.toByteArray(), "multipart/form-data; boundary=" + boundary);
+  }
+
+  private static void writeAscii(ByteArrayOutputStream out, String text) {
+    byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+    out.write(bytes, 0, bytes.length);
   }
 
   /// A PUT with an `application/x-www-form-urlencoded` body.

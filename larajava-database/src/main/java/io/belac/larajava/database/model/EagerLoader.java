@@ -1,6 +1,7 @@
 package io.belac.larajava.database.model;
 
 import io.belac.larajava.database.Database;
+import io.belac.larajava.database.Identifiers;
 import io.belac.larajava.database.RowMapper;
 import io.belac.larajava.database.query.Query;
 import java.util.ArrayList;
@@ -278,13 +279,16 @@ final class EagerLoader {
 
   /// `select key, count(*) … where key in (…) group by key`, per chunk of keys.
   private static Map<Object, Long> counts(Database db, Relation relation, Set<Object> keys) {
+    ModelMeta<?> relatedMeta = ModelMeta.of(relation.related());
+    String softDelete = relatedMeta.softDeleteColumn();
     String table;
     String column;
-    if (relation.kind() == RelationKind.BELONGS_TO_MANY) {
+    boolean pivot = relation.kind() == RelationKind.BELONGS_TO_MANY;
+    if (pivot) {
       table = relation.table();
       column = relation.parentColumn();
     } else {
-      table = ModelMeta.of(relation.related()).table();
+      table = relatedMeta.table();
       column = relation.relatedKey();
     }
     String qualified = table + "." + column;
@@ -298,10 +302,159 @@ final class EagerLoader {
       Query query = ModelQueryLog.table(db, table)
           .select(qualified)
           .selectRaw("count(*) as aggregate")
-          .whereIn(qualified, chunk)
-          .groupBy(qualified);
+          .whereIn(qualified, chunk);
+      if (softDelete != null) {
+        if (pivot) {
+          query.join(
+              relatedMeta.table(),
+              table + "." + relation.relatedColumn(),
+              "=",
+              relatedMeta.table() + "." + relation.relatedKey());
+        }
+        query.whereNull(relatedMeta.table() + "." + softDelete);
+      }
+      query.groupBy(qualified);
       query.get(mapper);
     }
     return counts;
+  }
+
+  // ---- Related aggregates (withSum, withAvg, withMin, withMax, withExists) ---------------
+
+  static RelationAggregate checkAggregate(
+      ModelMeta<?> meta, String relationName, String column, AggregateKind kind) {
+    Relation relation = meta.relation(relationName);
+    if (relation == null) {
+      throw new IllegalArgumentException(
+          meta.type().getSimpleName() + " has no relationship '" + relationName + "'");
+    }
+    if (kind != AggregateKind.EXISTS) {
+      ModelMeta<?> relatedMeta = ModelMeta.of(relation.related());
+      if (!relatedMeta.hasColumn(column)) {
+        throw new IllegalArgumentException(
+            relatedMeta.type().getSimpleName() + " has no column '" + column + "'");
+      }
+    }
+    for (RelationAggregate agg : meta.aggregates()) {
+      if (agg.relation().equals(relationName)
+          && agg.column().equals(column)
+          && agg.kind() == kind) {
+        return agg;
+      }
+    }
+    throw new IllegalArgumentException(
+        meta.type().getSimpleName() + " has no @" + kind.name() + " component for relation '"
+            + relationName + "'" + (column.isEmpty() ? "" : " column '" + column + "'"));
+  }
+
+  static <T> List<T> aggregate(
+      Database db, ModelMeta<T> meta, List<T> parents, List<RelationAggregate> aggregates) {
+    if (parents.isEmpty() || aggregates.isEmpty()) {
+      return parents;
+    }
+    List<T> models = new ArrayList<>(parents);
+    for (RelationAggregate agg : aggregates) {
+      Relation relation = meta.relation(agg.relation());
+      if (relation == null) {
+        continue;
+      }
+      int n = models.size();
+      @Nullable Object[] parentKeys = new Object[n];
+      Set<Object> keys = new LinkedHashSet<>();
+      for (int i = 0; i < n; i++) {
+        Object key = Keys.normalize(meta.value(models.get(i), relation.localKey()));
+        if (key != null) {
+          parentKeys[i] = key;
+          keys.add(key);
+        }
+      }
+      if (agg.kind() == AggregateKind.EXISTS) {
+        Set<Object> present = keys.isEmpty() ? Set.of() : existingKeys(db, relation, keys);
+        for (int i = 0; i < n; i++) {
+          Object key = parentKeys[i];
+          models.set(i, meta.with(models.get(i), agg.component(), key != null && present.contains(key)));
+        }
+      } else {
+        Map<Object, @Nullable Object> values = keys.isEmpty()
+            ? Map.of()
+            : computeAggregate(db, relation, agg, keys);
+        for (int i = 0; i < n; i++) {
+          Object key = parentKeys[i];
+          Object val = key == null ? null : values.get(key);
+          models.set(i, meta.with(models.get(i), agg.component(), val));
+        }
+      }
+    }
+    return models;
+  }
+
+  private static Set<Object> existingKeys(Database db, Relation relation, Set<Object> keys) {
+    ModelMeta<?> relatedMeta = ModelMeta.of(relation.related());
+    String softDelete = relatedMeta.softDeleteColumn();
+    boolean pivot = relation.kind() == RelationKind.BELONGS_TO_MANY;
+    String table = pivot ? relation.table() : relatedMeta.table();
+    String keyCol = pivot ? relation.parentColumn() : relation.relatedKey();
+    String qualified = table + "." + keyCol;
+    Class<?> keyType = keys.iterator().next().getClass();
+    Set<Object> present = new LinkedHashSet<>();
+    RowMapper<@Nullable Object> mapper = row -> {
+      present.add(Keys.normalize(row.get(0, keyType)));
+      return null;
+    };
+    for (List<Object> chunk : Keys.chunks(keys)) {
+      Query q = ModelQueryLog.table(db, table)
+          .distinct()
+          .select(qualified)
+          .whereIn(qualified, chunk);
+      if (softDelete != null) {
+        if (pivot) {
+          q.join(
+              relatedMeta.table(),
+              table + "." + relation.relatedColumn(),
+              "=",
+              relatedMeta.table() + "." + relation.relatedKey());
+        }
+        q.whereNull(relatedMeta.table() + "." + softDelete);
+      }
+      q.get(mapper);
+    }
+    return present;
+  }
+
+  private static Map<Object, @Nullable Object> computeAggregate(
+      Database db, Relation relation, RelationAggregate agg, Set<Object> keys) {
+    ModelMeta<?> relatedMeta = ModelMeta.of(relation.related());
+    String softDelete = relatedMeta.softDeleteColumn();
+    boolean pivot = relation.kind() == RelationKind.BELONGS_TO_MANY;
+    String table = pivot ? relation.table() : relatedMeta.table();
+    String keyCol = pivot ? relation.parentColumn() : relation.relatedKey();
+    String qualifiedKey = table + "." + keyCol;
+    String targetCol = Identifiers.quote(db.dialect(), relatedMeta.table() + "." + agg.column());
+    String aggExpr = agg.kind().sqlFunction() + "(" + targetCol + ") as aggregate";
+    Class<?> keyType = keys.iterator().next().getClass();
+    Map<Object, @Nullable Object> results = new HashMap<>(Math.max(16, keys.size() * 2));
+    RowMapper<@Nullable Object> mapper = row -> {
+      results.put(Keys.normalize(row.get(0, keyType)), row.get(1, agg.valueType()));
+      return null;
+    };
+    for (List<Object> chunk : Keys.chunks(keys)) {
+      Query q = ModelQueryLog.table(db, table)
+          .select(qualifiedKey)
+          .selectRaw(aggExpr)
+          .whereIn(qualifiedKey, chunk);
+      if (pivot) {
+        q.join(
+            relatedMeta.table(),
+            table + "." + relation.relatedColumn(),
+            "=",
+            relatedMeta.table() + "." + relation.relatedKey());
+      }
+      if (softDelete != null) {
+        q.whereNull(relatedMeta.table() + "." + softDelete);
+      }
+      q.groupBy(qualifiedKey);
+      q.get(mapper);
+    }
+    return results;
   }
 }

@@ -61,7 +61,7 @@ func TestNativeHeapTrimmingIsOnlyAskedForOnLinux(t *testing.T) {
 func TestDefaultJVMArgsKeepCompactHeadersAndTwoCompilerThreads(t *testing.T) {
 	t.Setenv("JAVA_OPTS", "")
 	args := strings.Join(resolveJVMArgs(), " ")
-	for _, want := range []string{"-XX:+UseSerialGC", "-XX:+UseCompactObjectHeaders", "-XX:CICompilerCount=2", "--enable-native-access=ALL-UNNAMED"} {
+	for _, want := range []string{"-XX:+UseSerialGC", "-XX:NewSize=32m", "-XX:+UseCompactObjectHeaders", "-XX:CICompilerCount=2", "--enable-native-access=ALL-UNNAMED"} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("default JVM arguments %q lack %s", args, want)
 		}

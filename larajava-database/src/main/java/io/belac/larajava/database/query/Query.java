@@ -9,13 +9,18 @@ import io.belac.larajava.database.NotFoundException;
 import io.belac.larajava.database.Raw;
 import io.belac.larajava.database.RowMapper;
 import io.belac.larajava.database.Values;
+import io.belac.larajava.database.pagination.Cursor;
+import io.belac.larajava.database.pagination.CursorPage;
+import io.belac.larajava.database.pagination.CursorPaginator;
 import io.belac.larajava.database.pagination.Page;
 import io.belac.larajava.database.pagination.Paginator;
 import io.belac.larajava.database.pagination.SimplePaginator;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
@@ -51,6 +56,8 @@ public final class Query {
   /// The table as given, with its alias; checked when the query is made, quoted when it is
   /// compiled.
   private final String tableName;
+  /// Derived-table subquery when built via [#fromSub], else null.
+  private final @Nullable SqlBuilder fromSub;
 
   /// The parts, each made when first written to: most queries use one or two.
   private @Nullable SqlBuilder columns;
@@ -59,6 +66,9 @@ public final class Query {
   private @Nullable SqlBuilder groups;
   private @Nullable SqlBuilder havings;
   private @Nullable SqlBuilder orders;
+  private @Nullable List<OrderSpec> orderSpecs;
+  private boolean hasUnstructuredOrder;
+  private @Nullable List<UnionClause> unions;
   private boolean distinct;
   private int limit = -1;
   /// A `long`, so a page far past the end (from a request) cannot overflow.
@@ -75,6 +85,20 @@ public final class Query {
     this.tableName = table;
     this.table = Grammar.baseTable(table);
     this.reference = Grammar.tableReference(table);
+    this.fromSub = null;
+  }
+
+  private Query(@Nullable Database db, Grammar grammar, SqlBuilder fromSub, String alias) {
+    Identifiers.check(alias);
+    if (alias.indexOf('.') >= 0) {
+      throw new IllegalArgumentException("fromSub alias must not contain '.': " + alias);
+    }
+    this.db = db;
+    this.grammar = grammar;
+    this.tableName = alias;
+    this.table = alias;
+    this.reference = alias;
+    this.fromSub = fromSub;
   }
 
   /// Calls `listener` with the SQL of each statement this query runs, just before it runs,
@@ -92,12 +116,25 @@ public final class Query {
     this.table = parent.table;
     this.reference = parent.reference;
     this.tableName = parent.tableName;
+    this.fromSub = null;
   }
 
   /// A query on `table` (`posts`, or `posts as p`); `DB.table(table)` calls this with the bound
   /// database.
   public static Query table(Database db, String table) {
     return new Query(db, Grammar.of(db.dialect()), table);
+  }
+
+  /// A query selecting from a derived table subquery (`from (<subquery>) as <alias>`).
+  public static Query fromSub(Database db, Query subquery, String alias) {
+    Grammar g = Grammar.of(db.dialect());
+    return new Query(db, g, g.select(subquery), alias);
+  }
+
+  /// Compile-only derived table subquery for a given dialect.
+  static Query fromSub(Dialect dialect, Query subquery, String alias) {
+    Grammar g = Grammar.of(dialect);
+    return new Query(null, g, g.select(subquery), alias);
   }
 
   // ---- Columns ---------------------------------------------------------------------------
@@ -122,6 +159,22 @@ public final class Query {
       chosen.append(", ");
     }
     chosen.raw(sql, args);
+    return this;
+  }
+
+  /// Adds a scalar subquery to the select list: `(<subquery>) as "alias"`.
+  public Query selectSub(String alias, Query subquery) {
+    Identifiers.check(alias);
+    if (alias.indexOf('.') >= 0) {
+      throw new IllegalArgumentException("selectSub alias must not contain '.': " + alias);
+    }
+    SqlBuilder sub = grammar.select(subquery);
+    SqlBuilder chosen = part(columns);
+    columns = chosen;
+    if (!chosen.isEmpty()) {
+      chosen.append(", ");
+    }
+    chosen.append('(').append(sub).append(") as ").append(grammar.wrap(alias));
     return this;
   }
 
@@ -265,6 +318,14 @@ public final class Query {
       w.append(not ? "1 = 1" : "0 = 1");
       return this;
     }
+    long[] numbers = grammar.dialect() == Dialect.POSTGRES ? wholeNumbers(values) : null;
+    if (numbers != null) {
+      // One array parameter instead of one placeholder per item, so the statement's text, and
+      // with it the prepared statement, is the same for every number of items. Only for whole
+      // numbers: an array of text would compare as text against an enum or citext column.
+      grammar.name(w, column).append(not ? " <> all(" : " = any(").value(numbers).append("::bigint[])");
+      return this;
+    }
     grammar.name(w, column).append(not ? " not in (" : " in (");
     boolean first = true;
     for (Object v : values) {
@@ -276,6 +337,24 @@ public final class Query {
     }
     w.append(')');
     return this;
+  }
+
+  /// The values as a `long[]` when every one is a whole number, else null.
+  private static long @Nullable [] wholeNumbers(Collection<?> values) {
+    long[] numbers = new long[values.size()];
+    int i = 0;
+    for (Object v : values) {
+      switch (v) {
+        case Long n -> numbers[i++] = n;
+        case Integer n -> numbers[i++] = n;
+        case Short n -> numbers[i++] = n;
+        case Byte n -> numbers[i++] = n;
+        case null, default -> {
+          return null;
+        }
+      }
+    }
+    return numbers;
   }
 
   /// `column between ? and ?`, both ends included.
@@ -330,6 +409,98 @@ public final class Query {
   public Query orWhereRaw(String sql, @Nullable Object... args) {
     SqlBuilder.checkRaw(sql, args);
     where(true).raw(sql, args);
+    return this;
+  }
+
+  /// `column in (<subquery>)`.
+  public Query whereIn(String column, Query subquery) {
+    return whereInSub(false, false, column, subquery);
+  }
+
+  /// `column not in (<subquery>)`.
+  public Query whereNotIn(String column, Query subquery) {
+    return whereInSub(false, true, column, subquery);
+  }
+
+  /// `or column in (<subquery>)`.
+  public Query orWhereIn(String column, Query subquery) {
+    return whereInSub(true, false, column, subquery);
+  }
+
+  /// `or column not in (<subquery>)`.
+  public Query orWhereNotIn(String column, Query subquery) {
+    return whereInSub(true, true, column, subquery);
+  }
+
+  private Query whereInSub(boolean or, boolean negate, String column, Query subquery) {
+    Identifiers.check(column);
+    SqlBuilder sub = grammar.select(subquery);
+    grammar.name(where(or), column)
+        .append(negate ? " not in (" : " in (")
+        .append(sub)
+        .append(')');
+    return this;
+  }
+
+  /// `exists (<subquery>)`.
+  public Query whereExists(Query subquery) {
+    return existsSub(false, false, subquery);
+  }
+
+  /// `not exists (<subquery>)`.
+  public Query whereNotExists(Query subquery) {
+    return existsSub(false, true, subquery);
+  }
+
+  /// `or exists (<subquery>)`.
+  public Query orWhereExists(Query subquery) {
+    return existsSub(true, false, subquery);
+  }
+
+  /// `or not exists (<subquery>)`.
+  public Query orWhereNotExists(Query subquery) {
+    return existsSub(true, true, subquery);
+  }
+
+  private Query existsSub(boolean or, boolean negate, Query subquery) {
+    SqlBuilder sub = grammar.select(subquery);
+    where(or).append(negate ? "not exists (" : "exists (").append(sub).append(')');
+    return this;
+  }
+
+  /// `column operator (<subquery>)`.
+  public Query whereSub(String column, String operator, Query subquery) {
+    return compareSub(false, column, operator, subquery);
+  }
+
+  /// `or column operator (<subquery>)`.
+  public Query orWhereSub(String column, String operator, Query subquery) {
+    return compareSub(true, column, operator, subquery);
+  }
+
+  private Query compareSub(boolean or, String column, String operator, Query subquery) {
+    Identifiers.check(column);
+    String op = Grammar.operator(operator);
+    SqlBuilder sub = grammar.select(subquery);
+    grammar.name(where(or), column).append(' ').append(op).append(" (").append(sub).append(')');
+    return this;
+  }
+
+  /// Combines this query's rows with `other` using `UNION` (deduplicating rows).
+  public Query union(Query other) {
+    return addUnion(other, false);
+  }
+
+  /// Combines this query's rows with `other` using `UNION ALL`.
+  public Query unionAll(Query other) {
+    return addUnion(other, true);
+  }
+
+  private Query addUnion(Query other, boolean all) {
+    if (unions == null) {
+      unions = new ArrayList<>(2);
+    }
+    unions.add(new UnionClause(grammar.select(other), all));
     return this;
   }
 
@@ -391,11 +562,34 @@ public final class Query {
   private Query order(String column, String direction) {
     Identifiers.check(column);
     grammar.name(nextOrder(), column).append(direction);
+    if (orderSpecs == null) {
+      orderSpecs = new ArrayList<>(2);
+    }
+    orderSpecs.add(new OrderSpec(column, direction.equals(" asc")));
+    return this;
+  }
+
+  /// Orders rows in the explicit order of `values` for `column` using a `case` expression.
+  public Query inOrderOf(String column, Collection<?> values) {
+    Identifiers.check(column);
+    if (values.isEmpty()) {
+      return this;
+    }
+    hasUnstructuredOrder = true;
+    SqlBuilder o = nextOrder();
+    o.append("case ");
+    grammar.name(o, column);
+    int idx = 0;
+    for (Object v : values) {
+      o.append(" when ").value(v).append(" then ").append(Integer.toString(idx++));
+    }
+    o.append(" else ").append(Integer.toString(idx)).append(" end asc");
     return this;
   }
 
   /// A random order: `random()`, or `rand()` on MySQL and MariaDB.
   public Query inRandomOrder() {
+    hasUnstructuredOrder = true;
     nextOrder().append(grammar.randomOrder());
     return this;
   }
@@ -403,6 +597,7 @@ public final class Query {
   /// A raw order expression with its own `?` values.
   public Query orderByRaw(String sql, @Nullable Object... args) {
     SqlBuilder.checkRaw(sql, args);
+    hasUnstructuredOrder = true;
     nextOrder().raw(sql, args);
     return this;
   }
@@ -412,6 +607,10 @@ public final class Query {
     if (orders != null) {
       orders.clear();
     }
+    if (orderSpecs != null) {
+      orderSpecs.clear();
+    }
+    hasUnstructuredOrder = false;
     return this;
   }
 
@@ -537,9 +736,33 @@ public final class Query {
     return this;
   }
 
+  /// `for update skip locked`, inside a transaction; ignored on SQLite.
+  public Query lockForUpdateSkipLocked() {
+    lock = grammar.lockForUpdateSkipLocked();
+    return this;
+  }
+
+  /// `for update nowait`, inside a transaction; ignored on SQLite.
+  public Query lockForUpdateNoWait() {
+    lock = grammar.lockForUpdateNoWait();
+    return this;
+  }
+
   /// `for share` (`lock in share mode` on MySQL and MariaDB). Ignored on SQLite.
   public Query sharedLock() {
     lock = grammar.sharedLock();
+    return this;
+  }
+
+  /// `for share skip locked`, inside a transaction; ignored on SQLite.
+  public Query sharedLockSkipLocked() {
+    lock = grammar.sharedLockSkipLocked();
+    return this;
+  }
+
+  /// `for share nowait`, inside a transaction; ignored on SQLite.
+  public Query sharedLockNoWait() {
+    lock = grammar.sharedLockNoWait();
     return this;
   }
 
@@ -621,7 +844,8 @@ public final class Query {
   /// The number of matching rows. For a grouped or distinct query, the number of rows it
   /// returns.
   public long count() {
-    boolean wrapped = distinct || !groups().isEmpty() || !havings().isEmpty();
+    boolean wrapped = distinct || !groups().isEmpty() || !havings().isEmpty()
+        || (unions != null && !unions.isEmpty());
     SqlBuilder sql = wrapped ? grammar.countRows(this) : grammar.aggregate(this, "count(*)");
     return one(RowMapper.of(Long.class), sql);
   }
@@ -751,6 +975,65 @@ public final class Query {
       rows.removeLast();
     }
     return SimplePaginator.of(rows, more, page);
+  }
+
+  /// Keyset-paginated slice of rows as `type`, using this query's `ORDER BY` columns without
+  /// `OFFSET` or `COUNT(*)`. Requires at least one structured `orderBy`/`orderByDesc`/`latest`/`oldest`.
+  public <T> CursorPaginator<T> cursorPaginate(Class<T> type, CursorPage page) {
+    return cursorPaginate(RowMapper.of(type), page);
+  }
+
+  /// [#cursorPaginate(Class, CursorPage)] with rows mapped by `mapper`.
+  public <T extends @Nullable Object> CursorPaginator<T> cursorPaginate(
+      RowMapper<T> mapper, CursorPage page) {
+    if (hasUnstructuredOrder) {
+      throw new IllegalStateException(
+          "cursorPaginate does not support raw or random orderBy clauses");
+    }
+    if (orderSpecs == null || orderSpecs.isEmpty()) {
+      throw new IllegalStateException(
+          "cursorPaginate requires at least one orderBy/orderByDesc/latest/oldest column");
+    }
+    Cursor cursor = page.cursor();
+    boolean reverse = cursor != null && !cursor.pointsToNextItems();
+    List<@Nullable Object> cursorValues = null;
+    if (cursor != null) {
+      cursorValues = new ArrayList<>(orderSpecs.size());
+      for (OrderSpec spec : orderSpecs) {
+        if (!cursor.parameters().containsKey(spec.column())) {
+          throw new IllegalArgumentException(
+              "cursor is missing order column '" + spec.column() + "'");
+        }
+        cursorValues.add(cursor.parameter(spec.column()));
+      }
+    }
+    CursorMapper<T> cursorMapper = new CursorMapper<>(mapper, orderSpecs, page.size());
+    List<T> rows = run(cursorMapper, grammar.cursorPage(this, orderSpecs, cursorValues, reverse, page.size() + 1));
+    boolean hasMore = rows.size() > page.size();
+    if (hasMore) {
+      rows.removeLast();
+    }
+    Map<String, @Nullable Object> firstParams = cursorMapper.firstParams();
+    Map<String, @Nullable Object> lastParams = cursorMapper.lastParams();
+    if (reverse) {
+      Collections.reverse(rows);
+      Map<String, @Nullable Object> tmp = firstParams;
+      firstParams = lastParams;
+      lastParams = tmp;
+    }
+    Cursor nextCursor;
+    Cursor prevCursor;
+    if (rows.isEmpty()) {
+      nextCursor = null;
+      prevCursor = null;
+    } else if (reverse) {
+      nextCursor = lastParams == null ? null : Cursor.of(lastParams, true);
+      prevCursor = hasMore && firstParams != null ? Cursor.of(firstParams, false) : null;
+    } else {
+      nextCursor = hasMore && lastParams != null ? Cursor.of(lastParams, true) : null;
+      prevCursor = cursor != null && firstParams != null ? Cursor.of(firstParams, false) : null;
+    }
+    return CursorPaginator.of(rows, page, nextCursor, prevCursor);
   }
 
   /// The rows of one page, in a new list. The query's own limit and offset are restored
@@ -951,6 +1234,23 @@ public final class Query {
     return tableName;
   }
 
+  @Nullable SqlBuilder fromSub() {
+    return fromSub;
+  }
+
+  @Nullable List<UnionClause> unions() {
+    return unions;
+  }
+
+  /// Structured `ORDER BY` specs recorded by `orderBy`/`orderByDesc`/`latest`/`oldest`.
+  public List<OrderSpec> orderSpecs() {
+    return orderSpecs == null ? List.of() : List.copyOf(orderSpecs);
+  }
+
+  public boolean hasUnstructuredOrder() {
+    return hasUnstructuredOrder;
+  }
+
   // The parts, for reading only: an unmade part is the shared empty one.
 
   SqlBuilder columns() {
@@ -985,8 +1285,14 @@ public final class Query {
   /// around them (`select`, `from`, `where`, a limit and an offset, quotes), to size the
   /// statement so its text is neither copied as it grows nor much longer than it needs.
   int textLength() {
-    return 48 + tableName.length() + lock.length() + length(columns) + length(joins)
-        + length(wheres) + keyword(groups) + keyword(havings) + keyword(orders);
+    int total = 48 + tableName.length() + lock.length() + length(fromSub) + length(columns)
+        + length(joins) + length(wheres) + keyword(groups) + keyword(havings) + keyword(orders);
+    if (unions != null) {
+      for (UnionClause u : unions) {
+        total += u.sql().length() + 16;
+      }
+    }
+    return total;
   }
 
   /// A part's length with the keyword before it (` group by `, ` having `, ` order by `).
@@ -996,8 +1302,14 @@ public final class Query {
 
   /// The number of values bound by every part.
   int argCount() {
-    return args(columns) + args(joins) + args(wheres) + args(groups) + args(havings)
-        + args(orders);
+    int total = args(fromSub) + args(columns) + args(joins) + args(wheres) + args(groups)
+        + args(havings) + args(orders);
+    if (unions != null) {
+      for (UnionClause u : unions) {
+        total += u.sql().argCount();
+      }
+    }
+    return total;
   }
 
   private static int length(@Nullable SqlBuilder part) {

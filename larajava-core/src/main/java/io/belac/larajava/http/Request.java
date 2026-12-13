@@ -34,6 +34,7 @@ public final class Request {
   private final @Nullable String routeName;
   private @Nullable Map<String, List<String>> query;
   private @Nullable Map<String, String> cookies;
+  private @Nullable MultipartData multipart;
 
   private Request(
       Method method,
@@ -254,6 +255,47 @@ public final class Request {
   /// answer 400.
   public <T extends Record> T queryInput(Class<T> type) {
     return QueryBind.from(this, type);
+  }
+
+  /// Whether the body is declared as `multipart/form-data`.
+  public boolean isMultipart() {
+    return MultipartParser.isMultipart(header("Content-Type"));
+  }
+
+  /// First uploaded file for `name`, or `null` when absent.
+  public @Nullable UploadedFile file(String name) {
+    List<UploadedFile> list = multipart().files().get(name);
+    return list == null || list.isEmpty() ? null : list.getFirst();
+  }
+
+  /// All uploaded files for `name` (empty list when none).
+  public List<UploadedFile> files(String name) {
+    List<UploadedFile> list = multipart().files().get(name);
+    return list == null ? List.of() : list;
+  }
+
+  /// Every uploaded file grouped by form field name.
+  public Map<String, List<UploadedFile>> allFiles() {
+    return multipart().files();
+  }
+
+  /// Whether at least one uploaded file was sent under `name`.
+  public boolean hasFile(String name) {
+    return file(name) != null;
+  }
+
+  /// Text form fields parsed from a `multipart/form-data` request (empty for non-multipart requests).
+  public Map<String, List<String>> multipartFields() {
+    return multipart().fields();
+  }
+
+  private MultipartData multipart() {
+    MultipartData m = multipart;
+    if (m == null) {
+      m = MultipartParser.parse(header("Content-Type"), body);
+      multipart = m;
+    }
+    return m;
   }
 
   /// Whether the body is declared as JSON.

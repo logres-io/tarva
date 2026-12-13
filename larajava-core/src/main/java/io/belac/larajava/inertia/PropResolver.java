@@ -26,6 +26,7 @@ final class PropResolver {
   private final boolean visit;
   private final List<String> reset;
   private final List<String> loaded;
+  private final boolean scrollPrepend;
   private final InstantSource clock;
 
   final List<String> sharedProps = new ArrayList<>();
@@ -36,11 +37,15 @@ final class PropResolver {
   final List<String> rescuedProps = new ArrayList<>();
   final Map<String, List<String>> deferredProps = new TreeMap<>();
   final Map<String, Map<String, @Nullable Object>> onceProps = new TreeMap<>();
+  final Map<String, Map<String, @Nullable Object>> scrollProps = new TreeMap<>();
+  final Map<String, Map<String, String>> liveProps = new TreeMap<>();
 
   PropResolver(Request request, String component, InstantSource clock) {
     this.visit = request.header(InertiaHeaders.INERTIA) != null;
     this.reset = list(request.header(InertiaHeaders.RESET));
     this.loaded = list(request.header(InertiaHeaders.EXCEPT_ONCE));
+    this.scrollPrepend =
+        "prepend".equalsIgnoreCase(request.header(InertiaHeaders.INFINITE_SCROLL_MERGE_INTENT));
     this.clock = clock;
     this.reload = component.equals(request.header(InertiaHeaders.PARTIAL_COMPONENT))
         ? new PartialReload(
@@ -136,7 +141,7 @@ final class PropResolver {
     if (value instanceof Prop inner) {
       return resolveInto(result, key, raw, inner, path, parentResolved);
     }
-    collect(prop, path);
+    collect(prop, path, value);
 
     Map<String, ?> nested = asProps(value);
     if (nested != null) {
@@ -192,7 +197,7 @@ final class PropResolver {
       if (prop.load() == PropLoad.DEFERRED && !alreadyLoaded(prop, path)) {
         deferredProps.computeIfAbsent(prop.group(), k -> new ArrayList<>()).add(path);
       }
-      collect(prop, path);
+      collect(prop, path, null);
       return true;
     }
     if (visit && alreadyLoaded(prop, path)) {
@@ -212,12 +217,37 @@ final class PropResolver {
 
   /// Records how the client merges and keeps the prop. A partial reload describes only the
   /// props it asks for.
-  private void collect(Prop prop, String path) {
+  private void collect(Prop prop, String path, @Nullable Object resolvedValue) {
     PartialReload asked = reload;
     if (asked != null && !asked.asksFor(path)) {
       return;
     }
-    if (prop.merging() != PropMerge.NONE && !reset.contains(path)) {
+    if (prop.isScroll()) {
+      ScrollMetadata meta = prop.scrollMetadata();
+      if (meta == null && resolvedValue instanceof Scrollable scrollable) {
+        meta = scrollable.scrollMetadata();
+      }
+      String wrapper = meta != null ? meta.wrapper() : prop.scrollWrapper();
+      if (!reset.contains(path)) {
+        String targetPath = wrapper.isEmpty() ? path : path + "." + wrapper;
+        if (scrollPrepend) {
+          prependProps.add(targetPath);
+        } else {
+          mergeProps.add(targetPath);
+        }
+        for (String field : prop.matchesOn()) {
+          matchPropsOn.add(targetPath + "." + field);
+        }
+      }
+      if (meta != null) {
+        Map<String, @Nullable Object> scrollMap = new LinkedHashMap<>(8);
+        scrollMap.put("pageName", meta.pageName());
+        scrollMap.put("previousPage", meta.previousPage());
+        scrollMap.put("nextPage", meta.nextPage());
+        scrollMap.put("currentPage", meta.currentPage());
+        scrollProps.put(path, scrollMap);
+      }
+    } else if (prop.merging() != PropMerge.NONE && !reset.contains(path)) {
       if (prop.merging() == PropMerge.DEEP) {
         deepMergeProps.add(path);
       } else if (!prop.appendsAt().isEmpty() || !prop.prependsAt().isEmpty()) {
@@ -235,6 +265,13 @@ final class PropResolver {
       for (String field : prop.matchesOn()) {
         matchPropsOn.add(path + "." + field);
       }
+    }
+    LivePropConfig live = prop.live();
+    if (live != null) {
+      Map<String, String> liveMap = new LinkedHashMap<>(4);
+      liveMap.put("channel", live.channel());
+      liveMap.put("event", live.event());
+      liveProps.put(path, liveMap);
     }
     collectOnce(prop, path);
   }

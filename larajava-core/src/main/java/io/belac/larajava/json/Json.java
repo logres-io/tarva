@@ -24,6 +24,7 @@ public final class Json {
           .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
           .changeDefaultPropertyInclusion(
               incl -> incl.withValueInclusion(JsonInclude.Include.NON_ABSENT))
+          .addModule(TimeJsonModule.INSTANCE)
           .addModule(CryptJsonModule.INSTANCE)
           .addModule(HashJsonModule.INSTANCE)
           .build();

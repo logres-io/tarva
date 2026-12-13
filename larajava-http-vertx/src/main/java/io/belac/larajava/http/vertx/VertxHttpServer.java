@@ -1,8 +1,12 @@
 package io.belac.larajava.http.vertx;
 
+import io.belac.larajava.broadcast.BroadcastManager;
+import io.belac.larajava.foundation.Application;
 import io.belac.larajava.http.BytesBody;
 import io.belac.larajava.http.EmptyBody;
+import io.belac.larajava.http.FileBody;
 import io.belac.larajava.http.Header;
+import io.belac.larajava.http.StreamBody;
 import io.belac.larajava.http.ViewBody;
 import io.belac.larajava.http.Headers;
 import io.belac.larajava.http.HeadersBuilder;
@@ -114,8 +118,12 @@ public final class VertxHttpServer implements HttpServer {
             .setIdleTimeout((int) Math.min(Integer.MAX_VALUE, config.idleTimeout().toMillis()))
             .setIdleTimeoutUnit(TimeUnit.MILLISECONDS);
     this.server = vertx.createHttpServer(options);
+    ReverbWebSocket reverb = resolveReverb(app);
     server.invalidRequestHandler(VertxHttpServer::rejectMalformed);
     server.requestHandler(this::onRequest);
+    if (reverb != null) {
+      server.webSocketHandler(ws -> reverb.handle(ws, vertx.getOrCreateContext()));
+    }
     try {
       server.listen().toCompletionStage().toCompletableFuture().get(30, TimeUnit.SECONDS);
     } catch (InterruptedException e) {
@@ -138,6 +146,9 @@ public final class VertxHttpServer implements HttpServer {
           vertx.createHttpServer(new HttpServerOptions(options));
       another.invalidRequestHandler(VertxHttpServer::rejectMalformed);
       another.requestHandler(this::onRequest);
+      if (reverb != null) {
+        another.webSocketHandler(ws -> reverb.handle(ws, vertx.getOrCreateContext()));
+      }
       CompletableFuture<Void> listening = new CompletableFuture<>();
       ((VertxInternal) vertx)
           .createEventLoopContext()
@@ -177,6 +188,19 @@ public final class VertxHttpServer implements HttpServer {
     } catch (java.io.IOException e) {
       throw new IllegalStateException("cannot find a free port: " + e.getMessage(), e);
     }
+  }
+
+  private static @Nullable ReverbWebSocket resolveReverb(RequestDispatcher dispatcher) {
+    if (!(dispatcher instanceof Application application)) {
+      return null;
+    }
+    BroadcastManager[] holder = new BroadcastManager[1];
+    application.run(() -> {
+      if (BroadcastManager.KEY.isBound()) {
+        holder[0] = BroadcastManager.KEY.get();
+      }
+    });
+    return holder[0] == null ? null : new ReverbWebSocket(holder[0]);
   }
 
   /// The factory to pass to `withServer`.
@@ -296,6 +320,26 @@ public final class VertxHttpServer implements HttpServer {
           resp.putHeader("Content-Length", "0");
         }
         resp.end();
+      }
+      case FileBody f -> {
+        if (out.header("Content-Length") == null) {
+          resp.putHeader("Content-Length", Long.toString(f.size()));
+        }
+        resp.sendFile(f.path().toAbsolutePath().toString());
+      }
+      case StreamBody s -> {
+        resp.setChunked(true);
+        Context loop = vertx.getOrCreateContext();
+        inFlight.incrementAndGet();
+        Thread.startVirtualThread(() -> {
+          try (VertxChunkedOutputStream streamOut = new VertxChunkedOutputStream(resp, loop)) {
+            s.writer().write(streamOut);
+          } catch (Throwable t) {
+            LOG.atDebug().setMessage("streaming response ended with error").setCause(t).log();
+          } finally {
+            inFlight.decrementAndGet();
+          }
+        });
       }
     }
   }

@@ -24,6 +24,8 @@ public final class MiddlewareRegistry {
 
   private final List<Middleware> global = new ArrayList<>();
   private final Map<String, Middleware> aliases = new LinkedHashMap<>();
+  private final Map<String, java.util.function.Function<String, Middleware>> parameterized =
+      new LinkedHashMap<>();
   private final Map<String, List<String>> groups = new LinkedHashMap<>();
 
   /// Adds global middleware that runs after the ones already added.
@@ -41,6 +43,15 @@ public final class MiddlewareRegistry {
   public MiddlewareRegistry alias(String name, Middleware middleware) {
     checkFree(name);
     aliases.put(name, middleware);
+    return this;
+  }
+
+  /// Registers a parameterized middleware alias such as `role` (used on routes as `"role:admin"`
+  /// or `"throttle:60,1"`). The factory runs once at route-compile time with the argument string.
+  public MiddlewareRegistry parameterized(
+      String name, java.util.function.Function<String, Middleware> factory) {
+    checkFree(name);
+    parameterized.put(name, factory);
     return this;
   }
 
@@ -109,7 +120,7 @@ public final class MiddlewareRegistry {
   }
 
   private void checkFree(String name) {
-    if (aliases.containsKey(name) || groups.containsKey(name)) {
+    if (aliases.containsKey(name) || groups.containsKey(name) || parameterized.containsKey(name)) {
       throw new IllegalArgumentException("middleware name '" + name + "' is already taken");
     }
   }
@@ -142,6 +153,21 @@ public final class MiddlewareRegistry {
       Deque<String> path) {
     if (excludedNames.contains(name)) {
       return;
+    }
+    int colon = name.indexOf(':');
+    if (colon > 0) {
+      String base = name.substring(0, colon);
+      if (excludedNames.contains(base)) {
+        return;
+      }
+      java.util.function.Function<String, Middleware> factory = parameterized.get(base);
+      if (factory != null) {
+        Middleware built = factory.apply(name.substring(colon + 1));
+        if (!isExcludedType(built, excludedTypes)) {
+          out.add(built);
+        }
+        return;
+      }
     }
     Middleware m = aliases.get(name);
     if (m != null) {

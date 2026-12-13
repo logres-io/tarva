@@ -103,6 +103,14 @@ final class RedisConnection implements AutoCloseable {
     return closed || socket.isClosed();
   }
 
+  void setSoTimeout(int timeoutMs) throws IOException {
+    socket.setSoTimeout(timeoutMs);
+  }
+
+  RespValue readNext() throws IOException {
+    return readValue();
+  }
+
   @Override
   public void close() {
     closed = true;

@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seroni: Laravel's way of working, on the JVM</title>
+<meta name="description" content="Seroni is a faithful port of Laravel to Java 27: routes, models, validation, queues and a console, with one virtual thread per request.">
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<script>document.documentElement.dataset.theme = localStorage.getItem('theme') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="index.html" aria-label="Seroni home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#f5a524"/><path d="M21.5 11.2c-1-1.7-2.9-2.7-5.3-2.7-3.200 0-5.400 1.700-5.400 4.200 0 5.300 8.700 2.600 8.700 6.300 0 1.300-1.300 2.200-3.200 2.200-2 0-3.500-.9-4.300-2.500" fill="none" stroke="#1d1400" stroke-width="3" stroke-linecap="round"/></svg>
+      Seroni
+    </a>
+    <nav aria-label="Main">
+      <a href="docs/installation.html">Documentation</a>
+      <a href="#features">Features</a>
+      <a href="#performance">Performance</a>
+      <a href="#start">Get started</a>
+    </nav>
+    <div class="right">
+      <button class="icon-btn theme" type="button" aria-label="Switch between light and dark">
+        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/></svg>
+        <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.500A8 8 0 0 1 9.500 4a8 8 0 1 0 10.500 10.500z"/></svg>
+      </button>
+      <a class="btn primary" href="docs/installation.html">Read the docs</a>
+    </div>
+  </div>
+</header>
+
+<main>
+
+<section class="hero">
+  <div class="wrap">
+    <div>
+      <span class="eyebrow"><i></i>0.1 snapshot · Java 27</span>
+      <h1>Laravel's way of working, <em>on the JVM</em>.</h1>
+      <p class="lead">Seroni is a faithful port of Laravel to Java. The routes, models, validation, queues and console you know, with one virtual thread per request and mistakes caught when the code compiles.</p>
+      <div class="cta">
+        <a class="btn primary" href="docs/installation.html">Get started</a>
+        <a class="btn ghost" href="docs/routing.html">See how routing works</a>
+      </div>
+      <div class="cmd"><span><span class="p">$ </span><span data-copy="lj new shop">lj new shop</span></span><button class="copy" type="button">Copy</button></div>
+    </div>
+
+    <div class="code">
+      <div class="code-head" role="tablist" aria-label="Example files">
+        <button role="tab" type="button" aria-selected="true" aria-controls="ex-routes" id="tab-routes">routes/Api.java</button>
+        <button role="tab" type="button" aria-selected="false" aria-controls="ex-model" id="tab-model">models/Post.java</button>
+        <button role="tab" type="button" aria-selected="false" aria-controls="ex-handler" id="tab-handler">handlers/Posts.java</button>
+        <button class="copy" type="button">Copy</button>
+      </div>
+      <div role="tabpanel" id="ex-routes" aria-labelledby="tab-routes"><pre><code><span class="k">public static void</span> routes(<span class="t">Router</span> router) {
+  router.prefix(<span class="s">"/api"</span>).name(<span class="s">"api."</span>).group(api -> {
+    api.get(<span class="s">"/posts"</span>, <span class="t">Posts</span>::index).name(<span class="s">"posts.index"</span>);
+    api.get(<span class="s">"/posts/{post}"</span>, <span class="t">Posts</span>::show).name(<span class="s">"posts.show"</span>);
+
+    api.middleware(<span class="s">"api"</span>).group(secured -> {
+      secured.post(<span class="s">"/posts"</span>, <span class="t">Posts</span>::store)
+          .name(<span class="s">"posts.store"</span>);
+      secured.delete(<span class="s">"/posts/{post}"</span>, <span class="t">Posts</span>::destroy)
+          .name(<span class="s">"posts.destroy"</span>);
+    });
+  });
+}</code></pre></div>
+      <div role="tabpanel" id="ex-model" aria-labelledby="tab-model" hidden><pre><code><span class="c">/// A post by a User. It is public once publishedAt is set.</span>
+<span class="a">@Model</span>
+<span class="k">public record</span> <span class="t">Post</span>(
+    <span class="k">long</span> id,
+    <span class="k">long</span> userId,
+    <span class="t">String</span> title,
+    <span class="t">String</span> body,
+    <span class="a">@Nullable</span> <span class="t">Instant</span> publishedAt,
+    <span class="t">Instant</span> createdAt,
+    <span class="t">Instant</span> updatedAt,
+    <span class="a">@BelongsTo</span> <span class="a">@Nullable</span> <span class="t">User</span> user,
+    <span class="a">@HasMany</span> <span class="a">@Nullable</span> <span class="t">List</span>&lt;<span class="t">Comment</span>&gt; comments,
+    <span class="a">@Count</span>(<span class="s">"comments"</span>) <span class="a">@Nullable</span> <span class="t">Integer</span> commentsCount) {}</code></pre></div>
+      <div role="tabpanel" id="ex-handler" aria-labelledby="tab-handler" hidden><pre><code><span class="c">/// GET /api/posts</span>
+<span class="k">public static</span> <span class="t">Response</span> index(<span class="t">Request</span> request) {
+  <span class="k">return</span> <span class="t">Response</span>.json(<span class="t">Models</span>.query(<span class="t">Post</span>.<span class="k">class</span>)
+      .whereNotNull(<span class="t">Post_</span>.PUBLISHED_AT)
+      .latest(<span class="t">Post_</span>.PUBLISHED_AT)
+      .with(<span class="s">"user"</span>)
+      .withCount(<span class="s">"comments"</span>)
+      .paginate(<span class="t">Page</span>.fromRequest(<span class="s">15</span>)));
+}
+
+<span class="c">/// GET /api/posts/{post}</span>
+<span class="k">public static</span> <span class="t">Response</span> show(<span class="t">Request</span> request) {
+  <span class="k">return</span> <span class="t">Response</span>.json(<span class="t">Models</span>.fromRoute(<span class="t">Post</span>.<span class="k">class</span>, <span class="s">"post"</span>));
+}</code></pre></div>
+    </div>
+  </div>
+</section>
+
+<section class="figures" aria-label="Measured figures">
+  <div class="wrap">
+    <div class="figure"><b class="num">128,000<small>requests/s</small></b><span>reading one row through a model, on four CPUs</span></div>
+    <div class="figure"><b class="num">171<small>ms</small></b><span>from launch to the first response on the JVM; 41 ms as a native image</span></div>
+    <div class="figure"><b class="num">64<small>MB idle</small></b><span>on a JVM with the settings the CLI applies; 7 MB as a native image</span></div>
+    <div class="figure"><b class="num">2<small>hand-offs</small></b><span>between threads per request: in from the event loop and back out</span></div>
+  </div>
+</section>
+
+<section class="section" id="features">
+  <div class="wrap">
+    <div class="section-head">
+      <h2>What you know from Laravel is here.</h2>
+      <p>The same names, the same shapes for routes, errors, JSON, validation messages and pagination. If you have built a Laravel app, you can read a Seroni app.</p>
+    </div>
+    <div class="features">
+      <div class="feature"><h3>Routing</h3><p>Groups, prefixes, names, middleware, constraints and route-model binding.</p><code>router.get("/posts/{post}", Posts::show)</code></div>
+      <div class="feature"><h3>Models and relationships</h3><p>Records with belongs-to, has-many and many-to-many, eager loading and counts.</p><code>Models.query(Post.class).with("user")</code></div>
+      <div class="feature"><h3>Validation</h3><p>Typed inputs with rules, Laravel's messages and its 422 response.</p><code>request.validate(StorePost.class)</code></div>
+      <div class="feature"><h3>Queues and jobs</h3><p>Delays, retries, connections and dispatch after the transaction commits.</p><code>.delay(Duration).afterCommit().dispatch()</code></div>
+      <div class="feature"><h3>Task scheduling</h3><p>Commands, calls and jobs on a schedule, run by one scheduler.</p><code>schedule.job(payload)</code></div>
+      <div class="feature"><h3>Cache and locks</h3><p>Named stores, remember, atomic locks and semaphores, on memory or Redis.</p><code>Cache.remember · Cache.lock</code></div>
+      <div class="feature"><h3>Mail and notifications</h3><p>Mailables, mailers and notifications sent now or through the queue.</p><code>Mail.to(…)</code></div>
+      <div class="feature"><h3>Authentication</h3><p>Sessions, guards, policies, password resets and email verification.</p><code>Auth.attempt · Auth.user</code></div>
+      <div class="feature"><h3>Events</h3><p>Listeners that run in line or in the background.</p><code>Events.dispatch(event)</code></div>
+      <div class="feature"><h3>Migrations and seeding</h3><p>A schema builder, migrations compiled into the app, factories and seeders.</p><code>./artisan migrate --seed</code></div>
+      <div class="feature"><h3>Inertia and Vite</h3><p>A React and TypeScript frontend in every new app, rendered from a handler.</p><code>Inertia.render("Welcome", props)</code></div>
+      <div class="feature"><h3>Console</h3><p>An <code style="display:inline;margin:0;font-size:0.85em">artisan</code> with generators for models, migrations, handlers and more.</p><code>./artisan make:model Invoice --all</code></div>
+    </div>
+  </div>
+</section>
+
+<section class="section tint">
+  <div class="wrap">
+    <div class="section-head">
+      <h2>And what Java adds to it.</h2>
+      <p>Seroni keeps Laravel's ergonomics and uses the platform for the rest.</p>
+    </div>
+    <div class="adds">
+      <div class="add">
+        <h3>A virtual thread for every request</h3>
+        <p>Write plain blocking code: query, call an API, read a file. Each request runs on its own virtual thread, so thousands can wait at once on a handful of platform threads.</p>
+      </div>
+      <div class="add">
+        <h3>Checked when it compiles</h3>
+        <p>An annotation processor writes <code>Post_.TITLE</code> beside your model, so a misspelt column is a compile error. Nothing is wired by reflection or by scanning the class path at start-up.</p>
+      </div>
+      <div class="add">
+        <h3>Small when it has to be</h3>
+        <p>Built to allocate little per request and per query. The same app runs on a JVM in 64 MB, or as a GraalVM native image that starts in 41 ms and idles in 7 MB.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="performance">
+  <div class="wrap bench">
+    <div class="section-head" style="margin-bottom:0">
+      <h2>Measured against the other Laravels.</h2>
+      <p>The same posts API on Seroni, Laravel Rust, Laravel Go and Laravel PHP on Octane, on one PostgreSQL 18, each app held to four CPUs.</p>
+      <p class="bench-note">Reading one post through a model, requests per second. Medians of three rounds, 13 December 2026. Laravel Rust has the lower tail latency on every read. The full tables, the method and its limits are in the performance notes.</p>
+    </div>
+    <ul class="bars" aria-label="Requests per second reading one post">
+      <li class="ours"><span class="name">Seroni, native image</span><span class="track"><span class="fill" style="width:100%; display:block"></span></span><span class="val">135,412</span></li>
+      <li class="ours"><span class="name">Seroni, JVM</span><span class="track"><span class="fill" style="width:94.600%; display:block"></span></span><span class="val">128,133</span></li>
+      <li><span class="name">Laravel Rust</span><span class="track"><span class="fill" style="width:71.600%; display:block"></span></span><span class="val">96,967</span></li>
+      <li><span class="name">Laravel Go</span><span class="track"><span class="fill" style="width:48%; display:block"></span></span><span class="val">64,939</span></li>
+      <li><span class="name">Laravel PHP (Octane)</span><span class="track"><span class="fill" style="width:3.900%; display:block"></span></span><span class="val">5,295</span></li>
+    </ul>
+  </div>
+</section>
+
+<section class="section tint" id="start">
+  <div class="wrap start">
+    <div>
+      <div class="section-head" style="margin-bottom:1.8rem">
+        <h2>A new app in three commands.</h2>
+      </div>
+      <ol class="steps">
+        <li><div><b>Create it</b><span>The CLI lays the app out like a Laravel one and downloads Java 27 if you do not have it.</span></div></li>
+        <li><div><b>Install the frontend</b><span>React, Inertia, Tailwind and Vite, ready to edit.</span></div></li>
+        <li><div><b>Run it</b><span>The server and Vite together, restarting when a file changes.</span></div></li>
+      </ol>
+    </div>
+    <div class="code">
+      <div class="code-head"><span class="file">Terminal</span><button class="copy" type="button">Copy</button></div>
+      <pre><code data-copy="lj new shop
+cd shop &amp;&amp; npm install
+lj dev"><span class="p">$ </span>lj new shop
+<span class="p">$ </span>cd shop &amp;&amp; npm install
+<span class="p">$ </span>lj dev
+
+<span class="c"># then, as in Laravel</span>
+<span class="p">$ </span>./artisan make:model Invoice --all
+<span class="p">$ </span>./artisan migrate
+<span class="p">$ </span>lj test</code></pre>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <div class="cols">
+      <div>
+        <a class="brand" href="index.html">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#f5a524"/><path d="M21.5 11.2c-1-1.7-2.9-2.7-5.3-2.7-3.200 0-5.400 1.700-5.400 4.200 0 5.300 8.700 2.600 8.700 6.300 0 1.300-1.300 2.200-3.200 2.200-2 0-3.500-.9-4.300-2.500" fill="none" stroke="#1d1400" stroke-width="3" stroke-linecap="round"/></svg>
+          Seroni
+        </a>
+        <p style="margin-top:0.8rem; max-width:22rem">Laravel's way of working, on Java 27.</p>
+      </div>
+      <div><h4>Learn</h4><ul><li><a href="docs/installation.html">Installation</a></li><li><a href="docs/routing.html">Routing</a></li></ul></div>
+      <div><h4>Project</h4><ul><li><a href="#performance">Performance</a></li><li><a href="#features">Features</a></li></ul></div>
+      <div><h4>Start</h4><ul><li><a href="#start">A new app</a></li><li><a href="docs/installation.html">Requirements</a></li></ul></div>
+    </div>
+    <p class="legal">Seroni is an independent open-source project. It is not affiliated with, or endorsed by, Laravel. Laravel is a trademark of Laravel Holdings Inc.</p>
+  </div>
+</footer>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

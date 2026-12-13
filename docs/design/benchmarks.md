@@ -109,7 +109,7 @@ Larajava has four manifests for the one app. `bench-build.sh` builds each into i
 
 | Manifest | What it is |
 |---|---|
-| `bench.json` | JDBC on a JVM sized for a small server: Serial GC, `-Xmx64m`, `-XX:CICompilerCount=2`, compact object headers, and an AOT cache recorded by a training run during the build (`-XX:AOTCache`, with `-XX:AOTMode=on` so the JVM refuses to start without it). `MallocSpaceEfficient=1` in the environment. |
+| `bench.json` | JDBC on a JVM sized for a small server: Serial GC, `-Xmx64m -Xmn32m`, `-XX:CICompilerCount=2`, compact object headers, and an AOT cache recorded by a training run during the build (`-XX:AOTCache`, with `-XX:AOTMode=on` so the JVM refuses to start without it). `MallocSpaceEfficient=1` in the environment. |
 | `bench.vertx.json` | The same with the Vert.x SQL client, and its own AOT cache |
 | `bench.default-jvm.json` | No JVM flags and no AOT cache: what the JDK chooses for this machine |
 | `bench.native.json` | A GraalVM `native-image` of the JDBC app: default optimisation, no profile-guided optimisation, `-Xmx64m`. Needs `GRAALVM_HOME`. |

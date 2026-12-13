@@ -65,6 +65,9 @@ const exportInitScript = `allprojects {
 var DefaultJVMArgs = []string{
 	"-XX:+UseSerialGC",
 	"-XX:MaxRAMPercentage=75",
+	// Serial GC starts with a young generation of 3 MB and does not grow it while little
+	// survives; a server then collects hundreds of times a second (docs/performance.md).
+	"-XX:NewSize=32m",
 	"-XX:+UseCompactObjectHeaders",
 	"-XX:CICompilerCount=2",
 	"-XX:+UseStringDeduplication",

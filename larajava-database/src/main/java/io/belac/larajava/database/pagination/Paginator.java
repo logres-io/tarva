@@ -1,6 +1,8 @@
 package io.belac.larajava.database.pagination;
 
 import com.fasterxml.jackson.annotation.JsonValue;
+import io.belac.larajava.inertia.ScrollMetadata;
+import io.belac.larajava.inertia.Scrollable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -25,7 +27,7 @@ import org.jspecify.annotations.Nullable;
 /// `APP_URL` is unset), captured when the paginator is made; outside a request they start at
 /// `APP_URL`, or are relative. They carry only the page parameter unless [#withQueryString()]
 /// or [#appends(Map)] add more.
-public final class Paginator<T extends @Nullable Object> {
+public final class Paginator<T extends @Nullable Object> implements Scrollable {
 
   private static final int ON_EACH_SIDE = 3;
 
@@ -56,6 +58,15 @@ public final class Paginator<T extends @Nullable Object> {
   /// The rows of this page, read-only.
   public List<T> items() {
     return items;
+  }
+
+  @Override
+  public ScrollMetadata scrollMetadata() {
+    int current = page.number();
+    int last = (int) Math.max(1L, (total + page.size() - 1L) / page.size());
+    Integer prev = current > 1 ? current - 1 : null;
+    Integer next = current < last ? current + 1 : null;
+    return new ScrollMetadata(page.parameter(), prev, next, current, "data");
   }
 
   /// The rows per page.

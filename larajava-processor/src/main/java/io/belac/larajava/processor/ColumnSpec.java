@@ -17,7 +17,8 @@ final class ColumnSpec implements ComponentSpec {
   final boolean dbDefault;
   /// The enum's type for [ColumnType#ENUM], else null.
   final TypeElement enumType;
-  /// The payload type `T` for [ColumnType#ENCRYPTED_JSON] (`Encrypted<T>`), else null.
+  /// The payload type `T` for [ColumnType#ENCRYPTED_JSON] (`Encrypted<T>`), or the target/element/value
+  /// type for [ColumnType#JSON], [ColumnType#JSON_LIST], [ColumnType#JSON_MAP], else null.
   final TypeElement encryptedType;
 
   ColumnSpec(
@@ -44,8 +45,16 @@ final class ColumnSpec implements ComponentSpec {
     return type == ColumnType.ENCRYPTED_STRING || type == ColumnType.ENCRYPTED_JSON;
   }
 
+  boolean isJson() {
+    return type == ColumnType.JSON || type == ColumnType.JSON_LIST || type == ColumnType.JSON_MAP;
+  }
+
   boolean isSecret() {
     return isEncrypted() || type == ColumnType.PASSWORD_HASH;
+  }
+
+  boolean hasCustomWrite() {
+    return isSecret() || isJson();
   }
 
   @Override

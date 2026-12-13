@@ -1,6 +1,7 @@
 package io.belac.larajava.database;
 
 import io.belac.larajava.concurrent.Threads;
+import io.belac.larajava.database.model.ModelHooks;
 import io.belac.larajava.database.model.ModelJsonModule;
 import io.belac.larajava.database.query.Query;
 import io.belac.larajava.foundation.BootContext;
@@ -39,12 +40,19 @@ public final class Database implements AutoCloseable {
   private final SqlExecutor executor;
   private final Dialect dialect;
   private final InstantSource clock;
+  private final TimePrecision timePrecision;
+  private final ModelHooks hooks = new ModelHooks();
   private final ScopedValue<Transaction> transaction = ScopedValue.newInstance();
 
   Database(SqlExecutor executor, Dialect dialect, InstantSource clock) {
+    this(executor, dialect, clock, TimePrecision.MICROS);
+  }
+
+  Database(SqlExecutor executor, Dialect dialect, InstantSource clock, TimePrecision timePrecision) {
     this.executor = executor;
     this.dialect = dialect;
     this.clock = clock;
+    this.timePrecision = timePrecision;
   }
 
   /// The service factory: reads [DatabaseConfig] from the app's config and closes the pool
@@ -59,13 +67,25 @@ public final class Database implements AutoCloseable {
   /// and its housekeeping runs on `threads.scheduler()`. Installs [ModelJsonModule] in the
   /// application's [Json] mapper, so models are written as Laravel writes them.
   public static Database open(DatabaseConfig config, Threads threads, InstantSource clock) {
-    return open(JdbcExecutor.open(config, threads), config.url().dialect(), clock);
+    SqlExecutor primary = JdbcExecutor.open(config, threads);
+    SqlExecutor executor = primary;
+    if (config.readUrl() != null) {
+      SqlExecutor replica = JdbcExecutor.open(config.forReadReplica(), threads);
+      executor = new ReadWriteSqlExecutor(primary, replica, config.sticky());
+    }
+    return open(executor, config.url().dialect(), clock, config.timePrecision());
   }
 
   /// Opens a [Database] backed by a custom [SqlExecutor] (such as `larajava-database-vertx`).
   public static Database open(SqlExecutor executor, Dialect dialect, InstantSource clock) {
+    return open(executor, dialect, clock, TimePrecision.MICROS);
+  }
+
+  /// Opens a [Database] backed by a custom [SqlExecutor] with an explicit timestamp precision.
+  public static Database open(
+      SqlExecutor executor, Dialect dialect, InstantSource clock, TimePrecision timePrecision) {
     Json.install(ModelJsonModule.INSTANCE);
-    return new Database(executor, dialect, clock);
+    return new Database(executor, dialect, clock, timePrecision);
   }
 
   public Dialect dialect() {
@@ -75,6 +95,21 @@ public final class Database implements AutoCloseable {
   /// The application's clock, for timestamps written by the query builder.
   public InstantSource clock() {
     return clock;
+  }
+
+  /// Configured timestamp precision for model writes (`DB_TIME_PRECISION`).
+  public TimePrecision timePrecision() {
+    return timePrecision;
+  }
+
+  /// Current instant from [#clock()], truncated to [#timePrecision()].
+  public java.time.Instant now() {
+    return timePrecision.truncate(clock.instant());
+  }
+
+  /// Model lifecycle observer registry scoped to this database.
+  public ModelHooks hooks() {
+    return hooks;
   }
 
   // ---- Raw queries -----------------------------------------------------------------------
@@ -155,6 +190,11 @@ public final class Database implements AutoCloseable {
   /// Starts a query on a table of this database.
   public Query table(String table) {
     return Query.table(this, table);
+  }
+
+  /// Starts a query selecting from a derived table subquery (`from (<subquery>) as <alias>`).
+  public Query fromSub(Query subquery, String alias) {
+    return Query.fromSub(this, subquery, alias);
   }
 
   /// Whether this thread is inside a transaction of this database.

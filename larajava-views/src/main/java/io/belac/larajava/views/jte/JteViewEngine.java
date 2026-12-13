@@ -51,6 +51,23 @@ public final class JteViewEngine implements ViewEngine {
     return new JteViewEngine(engine, null);
   }
 
+  /// Precompiles all `.jte` templates under `sourceRoot` (and optional `namespaces`) into
+  /// `targetClassDirectory` at build time so production and native-image runs need no runtime
+  /// compiler.
+  public static void precompile(
+      Path sourceRoot, Map<String, Path> namespaces, Path targetClassDirectory) {
+    NamespaceCodeResolver resolver = new NamespaceCodeResolver(sourceRoot, namespaces);
+    TemplateEngine compiler =
+        TemplateEngine.create(
+            resolver,
+            targetClassDirectory,
+            ContentType.Html,
+            null,
+            gg.jte.runtime.Constants.PACKAGE_NAME_PRECOMPILED);
+    compiler.setBinaryStaticContent(true);
+    compiler.precompileAll();
+  }
+
   @Override
   public boolean exists(String name) {
     String path = toTemplatePath(name);

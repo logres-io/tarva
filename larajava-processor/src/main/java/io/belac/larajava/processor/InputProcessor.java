@@ -23,6 +23,8 @@ public final class InputProcessor extends AbstractProcessor {
 
   /// Inputs waiting for a later round, by qualified name.
   private final List<String> deferred = new ArrayList<>();
+  /// Input records and generated metadata types collected across rounds for GraalVM metadata.
+  private final List<String> nativeTypes = new ArrayList<>();
 
   public InputProcessor() {}
 
@@ -55,6 +57,10 @@ public final class InputProcessor extends AbstractProcessor {
       inputs.addAll(round.getElementsAnnotatedWith(queryInput));
     }
     if (round.processingOver()) {
+      NativeMetadataWriter.writeReflectConfig(
+          processingEnv,
+          "META-INF/native-image/larajava-inputs/reflect-config.json",
+          nativeTypes);
       return false;
     }
     InputReader reader = new InputReader(processingEnv);
@@ -75,6 +81,8 @@ public final class InputProcessor extends AbstractProcessor {
     String name = InputWriter.qualified(spec, InputWriter.className(spec));
     try (Writer w = processingEnv.getFiler().createSourceFile(name, spec.type).openWriter()) {
       w.write(InputWriter.write(spec));
+      nativeTypes.add(spec.type.getQualifiedName().toString());
+      nativeTypes.add(name);
     } catch (IOException e) {
       processingEnv.getMessager().printMessage(
           Diagnostic.Kind.ERROR, "cannot write " + name + ": " + e.getMessage(), spec.type);

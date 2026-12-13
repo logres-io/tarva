@@ -367,9 +367,33 @@ class GrammarTest {
       assertThat(update.sql()).isEqualTo(q(d,
           "update \"posts\" set \"title\" = ?, \"votes\" = votes + ? where \"id\" = ?"));
       assertThat(update.args()).containsExactly("t", 1, 3);
-      assertThat(g.delete(on(d, "posts").whereIn("id", List.of(1, 2))).sql())
-          .isEqualTo(q(d, "delete from \"posts\" where \"id\" in (?, ?)"));
+      assertThat(g.delete(on(d, "posts").whereIn("name", List.of("a", "b"))).sql())
+          .isEqualTo(q(d, "delete from \"posts\" where \"name\" in (?, ?)"));
     }
+  }
+
+  @Test
+  void onPostgresWholeNumbersInAListBindAsOneArray() {
+    Sql in = on(Dialect.POSTGRES, "posts").whereIn("id", List.of(1, 2L, (short) 3)).toSql();
+    assertThat(in.sql()).isEqualTo("select * from \"posts\" where \"id\" = any(?::bigint[])");
+    assertThat(in.args()).hasSize(1);
+    assertThat((long[]) in.args().getFirst()).containsExactly(1L, 2L, 3L);
+
+    assertThat(on(Dialect.POSTGRES, "posts").whereNotIn("id", List.of(7)).toSql().sql())
+        .isEqualTo("select * from \"posts\" where \"id\" <> all(?::bigint[])");
+    // The same text for one key as for a thousand: one prepared statement.
+    assertThat(on(Dialect.POSTGRES, "posts").whereIn("id", List.of(1)).toSql().sql())
+        .isEqualTo(on(Dialect.POSTGRES, "posts").whereIn("id", List.of(1, 2, 3, 4)).toSql().sql());
+
+    // Anything else keeps one placeholder per item, as do the other databases.
+    assertThat(on(Dialect.POSTGRES, "posts").whereIn("name", List.of("a", "b")).toSql().sql())
+        .isEqualTo("select * from \"posts\" where \"name\" in (?, ?)");
+    assertThat(on(Dialect.POSTGRES, "posts").whereIn("id", List.of(1, "b")).toSql().sql())
+        .isEqualTo("select * from \"posts\" where \"id\" in (?, ?)");
+    assertThat(on(Dialect.SQLITE, "posts").whereIn("id", List.of(1, 2)).toSql().sql())
+        .isEqualTo("select * from \"posts\" where \"id\" in (?, ?)");
+    assertThat(on(Dialect.MYSQL, "posts").whereIn("id", List.of(1, 2)).toSql().sql())
+        .isEqualTo("select * from `posts` where `id` in (?, ?)");
   }
 
   @Test

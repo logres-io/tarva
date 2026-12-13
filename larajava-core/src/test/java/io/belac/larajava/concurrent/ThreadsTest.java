@@ -24,9 +24,9 @@ class ThreadsTest {
 
   @Test
   void libraryThreadFactoriesMakeVirtualThreads() {
-    Thread t = Threads.virtual("hikari").newThread(() -> {});
+    Thread t = Threads.virtual("db-pool").newThread(() -> {});
     assertThat(t.isVirtual()).isTrue();
-    assertThat(t.getName()).isEqualTo("hikari-0");
+    assertThat(t.getName()).isEqualTo("db-pool-0");
   }
 
   @Test
