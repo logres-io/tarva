@@ -93,7 +93,7 @@ func TestCreateScaffoldsTheInertiaReactStarter(t *testing.T) {
 	contains("resources/css/app.css", "@import 'tailwindcss';")
 	contains("public/robots.txt", "User-agent: *")
 	contains(".gitignore", "node_modules/", "public/build/", "public/hot")
-	contains("build.gradle.kts", "dev.seroni:seroni-views:")
+	contains("build.gradle.kts", "dev.seroni:seroni-bom:", "dev.seroni:seroni-views")
 	contains("src/main/java/app/bootstrap/App.java",
 		`InertiaMiddleware.builder().errorPage("Error").build()`, `.appendToGroup("web", "inertia")`,
 		`JteViews.directory(Path.of("resources/views"))`)
@@ -194,7 +194,7 @@ func TestCreateScaffoldsTheDatastarUiStarter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(buildBytes), "dev.seroni:seroni-ui:") {
+	if !strings.Contains(string(buildBytes), "dev.seroni:seroni-ui") {
 		t.Fatalf("build.gradle.kts missing seroni-ui:\n%s", buildBytes)
 	}
 	webBytes, err := os.ReadFile(filepath.Join(dir, "src/main/java/app/routes/Web.java"))

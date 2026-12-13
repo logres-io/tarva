@@ -49,31 +49,40 @@ public final class EmbeddedDocs {
         # Seroni Framework Guide
 
         ## Core Architecture
-        - Java 27 (no preview features), Vert.x 5 HTTP server (1 virtual thread per request), Jackson 3 (`Json`), JTE 3 views, Inertia v3 + Vite.
-        - Ambient state uses `ScopedValue` (never `ThreadLocal`): `Current`, `DB`, `Auth`, `Session`, `Context`, `Tracer`, `Lang`.
+        - Java 27 (no preview features), Vert.x 5 HTTP server (1 virtual thread per request), Jackson 3 (`Json`), JTE 3 views, Inertia v3 + Vite, and Datastar 1.0.5 + `seroni-ui` (118 precompiled JTE components).
+        - Ambient state uses `ScopedValue` (never `ThreadLocal`): `Current`, `DB`, `Auth`, `Session`, `Context`, `Tracer`, `Lang`, `TrustProxies`.
         - Time always comes from injected `InstantSource` (never `Instant.now()`).
         - Every package carries `package-info.java` with `@NullMarked`; records use `@ValueBased`.
         - No nested, inner, local, or anonymous classes — one top-level type per file.
 
-        ## Models & Database
+        ## Models, Optimistic Locking & Typed SQL
         - Annotate records with `@Model` (`long id`, `UUID id`, or `@UlidKey String id`). `seroni-processor` generates `<Model>_` with typed column descriptors and `<Model>_Rows` mappers + GraalVM `reflect-config.json`.
-        - Query via `Models.query(Post.class)` (supports `@SoftDeletes`, `with(...)`, `withCount`, `withSum`/`Avg`/`Min`/`Max`/`Exists`, `has`/`whereHas`/`whereRelation`, `paginate`, `cursorPaginate`).
-        - Write via `Models.create`, `update`, `delete`, `forceDelete`, `restore`, `upsert`, `insertMany`, `createRelated`, `associate`, `morphMany`, `morphTo`, `hasManyThrough`, `latestOfMany`.
+        - Optimistic locking: annotate a `long`/`int` component with `@Version` and add `table.version()` in migrations; stale writes throw `OptimisticLockException` (HTTP `409`), with `Models.updateWithRetry`, `Models.etag`/`withEtag`/`checkIfMatch`.
+        - Typed SQL: annotate interfaces with `@SqlQueries` + `@Sql`/`@SqlFile` for compile-time `:param` validation, `IN (:ids)` expansion, optional `schema` table verification, and zero-reflection DTO mappers.
+        - Query via `Models.query(Post.class)` (supports `@SoftDeletes`, typed `join`/`leftJoin`/`selectInto`, `set`/`incrementBy`, `with(...)`, `withCount`, `withSum`/`Avg`/`Min`/`Max`/`Exists`, `has`/`whereHas`/`whereRelation`, `paginate`, `cursorPaginate`).
 
-        ## Routing, Validation & HTTP
-        - `Router`: `get`/`post`/`put`/`patch`/`delete`, `resource`/`apiResource`/`singleton`, `route.ref()`, `maxBodyBytes`, `timeout`, `MiddlewareRegistry.parameterized(...)`.
+        ## Identity, Post-Quantum Passport, Enterprise OIDC & Webhooks
+        - Sealed `Principal` splits B2C (`CustomerPrincipal`), B2B federated (`WorkforcePrincipal`), and first-class M2M `ApplicationPrincipal` (zero-downtime dual-secret rotation via `ApplicationIdentityService` + `DatabaseApplicationIdentityStore`).
+        - `PassportManager` + `DatabasePassportStore`: JDK 27 native `Ed25519`, `ML-DSA-44`/`65`/`87`, and `Ed25519+ML-DSA-65` hybrid JWS tokens, `client_credentials`, `authorization_code` + PKCE S256, rotating `refresh_token` with family-reuse revocation, PATs (`seroni_pat_...`), `PassportGuard`, `RequireScopes`.
+        - `ExportSigner` & `PqEnvelope`: streaming PQ signed exports (`ExportSignatureManifest`) and `ML-KEM-768`/`1024` + `AES-256-GCM` envelopes.
+        - Enterprise OIDC (`dev.seroni.oidc`, separate from consumer `dev.seroni.oauth`): `OidcProviderConfig.entraSingleTenant`/`entraMultiTenant` (`allowedTenantIds` `tid` checks) & `generic` (RS256/ES256/EdDSA/ML-DSA-* JWKS) + `OidcFake`.
+        - Signed Webhooks (`dev.seroni.webhook`): `WebhookSigner` & `VerifyWebhookSignature` (HMAC-SHA256 dual-secret + Ed25519 + ML-DSA-65/Hybrid) and RFC 6238 `Totp` / `TwoFactor` / `RequireTwoFactor`.
+
+        ## Routing, Validation, HTTP & UI
+        - `Router`: `get`/`post`/`put`/`patch`/`delete`, `resource`/`apiResource`/`singleton`, `route.ref()`, `maxBodyBytes`, `timeout`, `MiddlewareRegistry.parameterized(...)`, `wayfinder:generate` (TypeScript routes), `openapi:generate` (OpenAPI 3.1.0).
+        - Production middleware: `HandleCors`, `TrustProxies`, `TrustHosts`, `SecurityHeaders`, `HealthCheck` (`/up`), `MaintenanceMode`, `ByteRanges` (`206`/`416`).
         - Validation: `@Input` records implementing `FormRequest` (`authorize()`, `rules()`, optional `messages()`, `attributes()`, `errorBag()`), `FileRules` for `UploadedFile`, `Validate.input(MyInput.class)`.
-        - Responses: `Response.json/text/html/file/download/stream/streamEvents`, `Inertia.render(...)` (`defer`, `merge`, `once`, `scroll`, `live`, typed `InertiaPageRecord`).
+        - UI: `Inertia.render(...)` (React/Vue/Svelte + SSR) OR `seroni-ui` Datastar 1.0.5 (`UiAssets`, `UiViews`, `Patches`, 118 `Kit` components, `ClientTheme`, `SeroniDashboard`).
 
         ## Async, Realtime & Observability
         - Queues: `Queue.dispatch`, `Queue.chain(...)`, `Queue.batch(...)` (sync, memory, database, Redis, SQS) with automatic `Context` propagation.
         - Durable workflows: `Workflows.register`, `start`, `signal`, `resumeDueTimers` (`ctx.step`, `ctx.sleep`, `ctx.awaitSignal`).
         - Broadcasting: `Broadcast` + Reverb/Pusher v7 WebSockets (`/app/{appKey}`) + `RedisBroadcaster`.
-        - Feature flags: `Feature.define/active/forScope/when`; OAuth: `OAuth.driver("github"|"google")`; Tracing: `TracingMiddleware` + `Tracer` (W3C `traceparent` + OTLP/HTTP JSON); Localisation: `Lang.get/choice` + `SetLocale`.
+        - Feature flags: `Feature.define/active/forScope/when`; Consumer OAuth: `OAuth.driver("github"|"google")`; Tracing: `TracingMiddleware` + `Tracer` (W3C `traceparent` + OTLP/HTTP JSON); Localisation: `Lang.get/choice` + `SetLocale`.
 
         ## CLI & Testing
-        - `seroni new <app> [--vue|--svelte]`, `seroni dev`, `seroni test`, `seroni build`, `./artisan migrate`, `./artisan make:*`, `./artisan docs <topic>`.
-        - Tests use JUnit 6 + AssertJ + `TestClient`, `DatabaseAssertions`, `Factory<T>`, `Application.swap(...)`, and fakes (`HttpFake`, `QueueFake`, `MailFake`, `EventFake`, `StorageFake`, `BroadcastFake`, `FeatureFake`, `OAuthFake`).
+        - `seroni new <app> [--vue|--svelte|--datastar] [--auth]`, `seroni dev`, `seroni test`, `seroni build [--bundle --aot | --native --pgo]`, `./seroni` / `./artisan migrate`, `make:*` (including `make:queries`, `make:provider`), `wayfinder:generate`, `openapi:generate`, `docs <topic>`.
+        - Tests use JUnit 6 + AssertJ + `TestClient`, `DatabaseAssertions`, `Factory<T>`, `Application.swap(...)`, and fakes (`HttpFake`, `QueueFake`, `MailFake`, `EventFake`, `StorageFake`, `BroadcastFake`, `FeatureFake`, `OAuthFake`, `OidcFake`, `ProcessFake`).
         """;
   }
 
@@ -136,13 +145,33 @@ public final class EmbeddedDocs {
         - Localisation: `Lang.get/choice` + `SetLocale` middleware
         """);
     map.put(
+        "datastar",
+        """
+        # Datastar 1.0.5, Seroni UI Kit & Dashboard
+        - Zero-Node starter: `seroni new myapp --datastar` (uses `seroni-ui` + `seroni-bom`)
+        - Core SSE: `Datastar.stream(req, sse -> { sse.patchElements(...); sse.patchSignals(...); })`
+        - Component kit (`seroni-ui`): 118 precompiled JTE components (`Kit`, `Props`, `Markup`), `UiAssets.bundled()`, `UiViews.builder(assets)`, `Patches`, `ViewCsp`, per-tenant `ClientTheme`
+        - Operational dashboard: `SeroniDashboard.builder().authorize(...).probe("db", ...).traces(exporter).build().routes(router)`
+        """);
+    map.put(
+        "passport",
+        """
+        # Post-Quantum Passport, Sealed Principals, Enterprise OIDC & Signed Exports
+        - Sealed `Principal`: `CustomerPrincipal` (B2C), `WorkforcePrincipal` (B2B federated), `ApplicationPrincipal` (M2M dual-secret rotation via `ApplicationIdentityService` + `DatabaseApplicationIdentityStore`)
+        - `PassportManager` + `DatabasePassportStore`: `Ed25519`, `ML-DSA-44`/`65`/`87`, `Ed25519+ML-DSA-65` hybrid tokens, PKCE S256, rotating refresh tokens with family-reuse revocation, PATs (`seroni_pat_...`), `PassportGuard`, `RequireScopes`
+        - `ExportSigner` & `PqEnvelope`: streaming PQ signed exports (`ExportSignatureManifest`) and `ML-KEM-768`/`1024` + `AES-256-GCM` envelopes
+        - Enterprise OIDC (`dev.seroni.oidc`): `OidcProviderConfig.entraSingleTenant`/`entraMultiTenant` + `generic` + `OidcFake`
+        - Signed Webhooks: `WebhookSigner` & `VerifyWebhookSignature` (HMAC-SHA256 dual-secret + Ed25519 + ML-DSA-65/Hybrid)
+        - 2FA: `Totp` (RFC 6238), `TwoFactor`, `RequireTwoFactor` middleware
+        """);
+    map.put(
         "testing",
         """
         # Testing
         - `TestClient.of(app)`: `get`/`post`/`postForm`/`postMultipart`, `actingAs`, `asInertia`, `assertInertia`
-        - `DatabaseAssertions`: `assertDatabaseHas`, `assertSoftDeleted`, `assertModelExists`
+        - `DatabaseAssertions`: `assertDatabaseHas`, `assertSoftDeleted`, `assertModelExists`, `assertMaxQueryCount`
         - `Application.swap(ServiceKey, replacement)` for scoped service replacement
-        - Built-in fakes: `HttpFake`, `QueueFake`, `MailFake`, `EventFake`, `StorageFake`, `BroadcastFake`, `FeatureFake`, `OAuthFake`, `ProcessFake`
+        - Built-in fakes: `HttpFake`, `QueueFake`, `MailFake`, `EventFake`, `StorageFake`, `BroadcastFake`, `FeatureFake`, `OAuthFake`, `OidcFake`, `ProcessFake`
         """);
     return Collections.unmodifiableMap(map);
   }

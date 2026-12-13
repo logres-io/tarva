@@ -305,7 +305,7 @@ func buildGradle(pkg, db, frontend string) string {
 	}
 	uiDep := ""
 	if frontend == "datastar" {
-		uiDep = "\n    implementation(\"dev.seroni:seroni-ui:0.1.0-SNAPSHOT\")"
+		uiDep = "\n    implementation(\"dev.seroni:seroni-ui\")"
 	}
 	return fmt.Sprintf(`plugins {
     application
@@ -322,20 +322,23 @@ repositories {
 }
 
 dependencies {
-    implementation("dev.seroni:seroni-core:0.1.0-SNAPSHOT")
-    implementation("dev.seroni:seroni-http-vertx:0.1.0-SNAPSHOT")
-    implementation("dev.seroni:seroni-console:0.1.0-SNAPSHOT")
-    implementation("dev.seroni:seroni-database:0.1.0-SNAPSHOT")
-    implementation("dev.seroni:seroni-views:0.1.0-SNAPSHOT")%s
-    annotationProcessor("dev.seroni:seroni-processor:0.1.0-SNAPSHOT")
+    implementation(platform("dev.seroni:seroni-bom:0.1.0-SNAPSHOT"))
+    implementation("dev.seroni:seroni-core")
+    implementation("dev.seroni:seroni-http-vertx")
+    implementation("dev.seroni:seroni-console")
+    implementation("dev.seroni:seroni-database")
+    implementation("dev.seroni:seroni-views")%s
+    annotationProcessor(platform("dev.seroni:seroni-bom:0.1.0-SNAPSHOT"))
+    annotationProcessor("dev.seroni:seroni-processor")
     runtimeOnly(%s)
-    runtimeOnly("dev.seroni:seroni-logging:0.1.0-SNAPSHOT")
+    runtimeOnly("dev.seroni:seroni-logging")
 
-    testImplementation("dev.seroni:seroni-testing:0.1.0-SNAPSHOT")
+    testImplementation("dev.seroni:seroni-testing")
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.assertj.core)
     testRuntimeOnly(libs.junit.platform.launcher)
-    testAnnotationProcessor("dev.seroni:seroni-processor:0.1.0-SNAPSHOT")
+    testAnnotationProcessor(platform("dev.seroni:seroni-bom:0.1.0-SNAPSHOT"))
+    testAnnotationProcessor("dev.seroni:seroni-processor")
 }
 
 application {

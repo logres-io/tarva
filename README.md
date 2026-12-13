@@ -9,11 +9,11 @@ It is built to run in little memory, with the fewest thread hand-offs and the le
 request and per query; see [docs/performance.md](docs/performance.md) and
 [docs/threads-and-memory.md](docs/threads-and-memory.md).
 
-[docs/parity.md](docs/parity.md) lists what matches Laravel and what is still missing.
+[docs/parity.md](docs/parity.md) lists what matches Laravel; [docs/divergences-and-improvements.md](docs/divergences-and-improvements.md) catalogs every deliberate architectural difference and improvement over Laravel PHP / Go / Rust.
 [docs/design](docs/design) holds the contract each part was built from.
 
-**Status:** built and tested on Java 27 (`temurin-27.0.1.1+4`, Gradle 9.2.0) against SQLite and
-live PostgreSQL 18. MySQL and MariaDB SQL is generated and asserted as text only.
+**Status:** built and tested on Java 27 (`temurin-27.0.1.1+4`, Gradle 9.2.0) against live SQLite,
+live PostgreSQL 18 (both JDBC and Vert.x SQL), and live MySQL 8.4 (1,388+ Java tests + 20 Go CLI tests).
 
 **Against the other Laravels:** on the same posts API and the same PostgreSQL, with each app
 held to four CPUs, Seroni's throughput on a JVM is level with Laravel Rust (15% behind on
@@ -46,31 +46,35 @@ meant to become value classes are listed in [docs/threads-and-memory.md](docs/th
 ## A new app
 
 ```sh
-cd cli && go build -o lj ./cmd/seroni       # the CLI
-seroni new shop --seroni-dir ~/Developer/seroni
+cd cli && go build -o seroni ./cmd/seroni       # the native CLI
+seroni new shop --seroni-dir ~/Developer/seroni          # React + Inertia v3 (or --vue, --svelte, --auth)
+seroni new portal --datastar --seroni-dir ~/Developer/seroni  # Zero-Node Datastar 1.0.5 + Seroni UI Kit
 cd shop
-npm install                             # React, Inertia, Tailwind, Vite
-seroni dev                                  # the server and Vite, restarting on changes
+npm install                                     # skipped for --datastar apps
+seroni dev                                      # the server (and Vite), restarting on changes
 seroni test
+seroni build --bundle --aot                     # self-contained jlink + AOT deployment bundle
 ```
 
-The app is laid out like a Laravel Go one, with an Inertia + React + TypeScript + Tailwind
-frontend: `resources/js/pages/Welcome.tsx` is rendered by `handlers/Home.java` through
-`Inertia.render("Welcome", ...)`.
+Choose **Inertia v3** (React, Vue 3, or Svelte 5 + TypeScript + Tailwind) or the zero-Node **Datastar 1.0.5 + `seroni-ui`** server-rendered component kit (118 precompiled JTE components + built-in `SeroniDashboard`).
 
 ## Modules
 
 | Module | What it holds |
 |---|---|
-| `seroni-core` | Config and `.env`, routing, middleware, requests and responses, services, tasks, threads, error rendering, validation and typed inputs, Inertia, Vite, public files |
-| `seroni-http-vertx` | The HTTP server: one or two Vert.x event loops (`HTTP_EVENT_LOOPS`), one virtual thread per request |
-| `seroni-database` | Connections from a pool made for virtual threads, raw queries, transactions, the query builder, the schema builder, migrations, models and relationships, pagination, database validation rules, database session/rate-limit/cache/lock/semaphore stores |
-| `seroni-redis` | Virtual-thread-native RESP2 Redis/Valkey client (zero third-party deps, zero platform threads), `RedisCacheStore` (cache, atomic locks, Lua ZSET semaphores), `RedisRateLimitStore` |
-| `seroni-processor` | The annotation processor: writes model metadata and input binders as plain source during `javac` |
-| `seroni-views` | JTE 3.2.5 compiled, contextually auto-escaped HTML templates with package namespaces, fragments, and `JteHelpers` |
-| `seroni-console` | `serve`, `route:list`, `about`, `key:generate`, and the app's own commands, on picocli |
-| `seroni-testing` | `TestClient` (`getJson`, `postJson`, `asInertia`, …), response and Inertia page assertions, `MutableClock` |
-| `examples/hello` | A posts API laid out like a Laravel Go app: `bootstrap`, `models`, `database/migrations`, `http/requests`, `handlers`, `routes` |
+| `seroni-bom` | Gradle `java-platform` BOM aligning all Seroni module versions |
+| `seroni-core` | Config & `.env`, routing, Wayfinder & OpenAPI 3.1.0, middleware (`HandleCors`, `TrustProxies`, `TrustHosts`, `SecurityHeaders`, `HealthCheck`, `MaintenanceMode`, `ByteRanges`), JDK 27 Post-Quantum crypto (`ML-DSA`, `ML-KEM`, hybrid, `ExportSigner`), sealed B2C/B2B/M2M `Principal`s, Seroni Passport, Enterprise OIDC, signed webhooks, TOTP 2FA, encryption/hashing, sessions, CSRF, rate/concurrency limits, cache/locks/semaphores, events, queues, durable workflows, scheduler, mail/notifications, S3/local storage, broadcasting, OTel tracing, Datastar 1.0.5 core, Inertia v3, Vite, `PublicFiles`, validation |
+| `seroni-http-vertx` | Vert.x 5 HTTP & Reverb/Pusher v7 WebSocket server (`HTTP_EVENT_LOOPS`, `IO_TRANSPORT`), one virtual thread per request |
+| `seroni-database` | Virtual-thread `ConnectionPool`, raw queries, transactions, query & schema builders, migrations, `@Model` + `@Version` optimistic locking, `@SqlQueries` typed SQL, relationships, pagination, factories/seeders, DB stores for sessions/passwords/identities/Passport/cache/queues/features/workflows |
+| `seroni-database-vertx` | Non-blocking Vert.x 5 SQL client backend (`VertxDatabase::boot`) with PostgreSQL pipelining & prepared-statement caching |
+| `seroni-redis` | Virtual-thread-native RESP2 Redis/Valkey client (zero third-party deps, zero platform threads), cache/locks/semaphores, rate limits, queues, sessions, and Pub/Sub broadcasting |
+| `seroni-processor` | Annotation processor generating `<Model>_`, `<Model>_Rows`, `<Input>_`, `<SqlQueries>_Impl`, and GraalVM `reflect-config.json` metadata at `javac` time |
+| `seroni-views` | JTE 3.2.5 compiled, contextually auto-escaped HTML templates with namespaces, fragments, build-time precompilation (`JteSourceGenerator`), and `JteHelpers` |
+| `seroni-ui` | Full Datastar 1.0.5 + JTE server-rendered UI kit (118 precompiled components, `kit.css`, Lucide icon sprite, CodeMirror & Mermaid islands, themes, i18n, `UiViews`, `Patches`, `ViewCsp`, per-tenant `ClientTheme`, and `SeroniDashboard`) |
+| `seroni-console` | `serve`, `route:list`, `about`, `key:generate`, `wayfinder:generate`, `openapi:generate`, `docs`, `skills:install`, queue/schedule commands, and 16 `make:*` generators |
+| `seroni-logging` | Zero-XML SLF4J 2 backend configured by `LOG_*` (`stderr`, `stdout`, `file`, `daily`, `stack`, `null`, text/JSON, auto `Context` emission) |
+| `seroni-testing` | `TestClient`, `AssertableJson`, `TestConsole`, `TestHarness`, response/Inertia/cookie/session assertions, `MutableClock` |
+| `examples/hello` | Full Laravel-Go-style example app: `bootstrap`, `models`, `database/migrations`, `http/requests`, `handlers`, `routes` |
 
 ## A tour
 

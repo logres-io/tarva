@@ -16,14 +16,19 @@ val javaVersion = 27
 val javaRelease = providers.gradleProperty("seroni.release").map(String::toInt).getOrElse(javaVersion)
 
 subprojects {
+    group = "dev.seroni"
+    version = "0.1.0-SNAPSHOT"
+
+    if (name == "seroni-bom") {
+        apply(plugin = "java-platform")
+        return@subprojects
+    }
+
     apply(plugin = "java-library")
 
     if (javaRelease != javaVersion) {
         layout.buildDirectory.set(layout.projectDirectory.dir("build/release$javaRelease"))
     }
-
-    group = "dev.seroni"
-    version = "0.1.0-SNAPSHOT"
 
     repositories {
         mavenCentral()
