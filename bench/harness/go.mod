@@ -1,3 +1,3 @@
-module github.com/belac/larajava/bench/harness
+module github.com/belac/seroni/bench/harness
 
 go 1.27

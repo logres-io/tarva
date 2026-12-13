@@ -6,16 +6,16 @@ import app.models.Post;
 import app.models.Post_;
 import app.models.User;
 import app.models.User_;
-import io.belac.larajava.config.Env;
-import io.belac.larajava.console.Console;
-import io.belac.larajava.database.Database;
-import io.belac.larajava.database.Values;
-import io.belac.larajava.database.migrations.DatabaseCommands;
-import io.belac.larajava.database.migrations.Migrator;
-import io.belac.larajava.database.model.Models;
-import io.belac.larajava.foundation.Application;
-import io.belac.larajava.testing.MutableClock;
-import io.belac.larajava.testing.TestClient;
+import dev.seroni.config.Env;
+import dev.seroni.console.Console;
+import dev.seroni.database.Database;
+import dev.seroni.database.Values;
+import dev.seroni.database.migrations.DatabaseCommands;
+import dev.seroni.database.migrations.Migrator;
+import dev.seroni.database.model.Models;
+import dev.seroni.foundation.Application;
+import dev.seroni.testing.MutableClock;
+import dev.seroni.testing.TestClient;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -43,7 +43,7 @@ final class TestApp implements AutoCloseable {
 
   TestApp() {
     try {
-      dir = Files.createTempDirectory("larajava-hello");
+      dir = Files.createTempDirectory("seroni-hello");
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }

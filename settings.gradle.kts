@@ -1,16 +1,16 @@
-rootProject.name = "larajava"
+rootProject.name = "seroni"
 
 include(
-    "larajava-core",
-    "larajava-http-vertx",
-    "larajava-testing",
-    "larajava-console",
-    "larajava-database",
-    "larajava-database-vertx",
-    "larajava-processor",
-    "larajava-views",
-    "larajava-redis",
-    "larajava-logging",
+    "seroni-core",
+    "seroni-http-vertx",
+    "seroni-testing",
+    "seroni-console",
+    "seroni-database",
+    "seroni-database-vertx",
+    "seroni-processor",
+    "seroni-views",
+    "seroni-redis",
+    "seroni-logging",
     "examples:hello",
-    "bench:apps:larajava",
+    "bench:apps:seroni",
 )

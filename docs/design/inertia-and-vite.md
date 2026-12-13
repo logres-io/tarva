@@ -3,11 +3,11 @@
 The contract for Inertia pages and Vite assets. The reference is Laravel Go 0.3.0 (`inertia`,
 `vite` and the starter app `laravel new --go` makes), which implements the Inertia v3 protocol;
 the wire format below is taken from its source so that the stock `@inertiajs/react`,
-`@inertiajs/vite` and `laravel-vite-plugin` packages work unchanged against Larajava.
+`@inertiajs/vite` and `laravel-vite-plugin` packages work unchanged against Seroni.
 
 ## Shape
 
-| Laravel Go | Larajava |
+| Laravel Go | Seroni |
 |---|---|
 | `inertia.Render("Users/Show", inertia.Props{"user": user})` | `Inertia.render("Users/Show", "user", user)` or `Inertia.render("Users/Show", Map.of(...))` |
 | `inertia.Middleware{Share: share, ErrorPage: "Error"}` appended to `web` | `InertiaMiddleware.builder().share(...).errorPage("Error").build()`, aliased `inertia` and added to the `web` group |
@@ -22,7 +22,7 @@ the wire format below is taken from its source so that the stock `@inertiajs/rea
 A prop function is a `PropSupplier` (`Object get() throws Exception`); a plain `PropSupplier`
 in the props map is lazy, as a bare function is in Go.
 
-## Protocol (package `io.belac.larajava.inertia`)
+## Protocol (package `dev.seroni.inertia`)
 
 - **Full visit** (no `X-Inertia` header): the root view (`app` by default) rendered with an
   `InertiaRoot` (`component`, `props`, `url`, `version`, `head`, `body`, `ssr`, `data`). `body`
@@ -65,7 +65,7 @@ in the props map is lazy, as a bare function is in Go.
   runs; the reply's `head` and `body` are used. Five-second timeout; any failure is logged and
   the page renders in the browser.
 
-## Vite (package `io.belac.larajava.vite`)
+## Vite (package `dev.seroni.vite`)
 
 `Vite.of(publicDir)` reads `publicDir/hot` (the dev server's URL) and
 `publicDir/build/.vite/manifest.json` or `publicDir/build/manifest.json`.
@@ -95,22 +95,22 @@ is declared under `/api`.
 
 ## Starter and CLI
 
-`lj new` makes an Inertia + React + TypeScript + Tailwind app laid out like Laravel Go's:
+`seroni new` makes an Inertia + React + TypeScript + Tailwind app laid out like Laravel Go's:
 `resources/js/app.tsx`, `resources/js/pages/Welcome.tsx` and `Error.tsx`,
 `resources/css/app.css`, `resources/views/app.jte`, `vite.config.ts`, `package.json`,
 `tsconfig.json`, `public/robots.txt`. The app binds `Encrypter`, `SessionManager` and JTE views,
 appends `InertiaMiddleware` (with `Error` as its error page) to the `web` group, and ends that
 group with a fallback that throws a `404`, so a missing page renders as the Error component.
 
-`lj dev` runs `npm run dev` (Vite) beside the server when `package.json` has a `dev` script and
+`seroni dev` runs `npm run dev` (Vite) beside the server when `package.json` has a `dev` script and
 `node_modules` is installed, and says what to run when it is not. Vite starts once and is not
 restarted when Java changes; on exit its whole process group is stopped and a stale
-`public/hot` removed. `lj build` runs `npm run build` before Gradle when `package.json` has a
+`public/hot` removed. `seroni build` runs `npm run build` before Gradle when `package.json` has a
 `build` script.
 
 Without a build (`public/build/manifest.json`) and without the dev server, a view still
 renders: `lv.vite(...)` writes `<!-- Vite manifest not found -->`, logs a warning, and the
-asset version is empty. So `lj test` passes on a fresh project before `npm install`.
+asset version is empty. So `seroni test` passes on a fresh project before `npm install`.
 
 ## Not in this cut
 

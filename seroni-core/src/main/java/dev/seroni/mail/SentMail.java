@@ -1,0 +1,14 @@
+package dev.seroni.mail;
+
+import dev.seroni.ValueBased;
+import java.time.Duration;
+import org.jspecify.annotations.Nullable;
+
+/// Captured mail dispatch recorded by [MailFake].
+@ValueBased
+public record SentMail(
+    Email email,
+    @Nullable Mailable mailable,
+    String mailer,
+    boolean queued,
+    Duration delay) {}

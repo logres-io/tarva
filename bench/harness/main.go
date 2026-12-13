@@ -1,7 +1,7 @@
 // The cross-framework benchmark harness. See docs/design/benchmarks.md.
 //
 //	go build -C bench/harness -o bench-harness .
-//	bench/harness/bench-harness bench/apps/larajava/bench.json bench/apps/laravel-go/bench.json ...
+//	bench/harness/bench-harness bench/apps/seroni/bench.json bench/apps/laravel-go/bench.json ...
 package main
 
 import (
@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const container = "larajava-bench-pg"
+const container = "seroni-bench-pg"
 
 //go:embed scripts/*.lua
 var scripts embed.FS
@@ -407,7 +407,7 @@ func machineContainers() string {
 // unpackScripts writes the embedded wrk scripts to a temporary directory, so the harness runs
 // from anywhere.
 func unpackScripts() (string, error) {
-	dir, err := os.MkdirTemp("", "larajava-bench-wrk")
+	dir, err := os.MkdirTemp("", "seroni-bench-wrk")
 	if err != nil {
 		return "", err
 	}

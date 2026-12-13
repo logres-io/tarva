@@ -1,13 +1,13 @@
 # Design: HTTP, Uploads, Streaming, Routing & Exception Hooks
 
-Packages `io.belac.larajava.http`, `io.belac.larajava.routing`, `io.belac.larajava.foundation`,
-`io.belac.larajava.validation`, `io.belac.larajava.http.vertx`, and `io.belac.larajava.testing`.
+Packages `dev.seroni.http`, `dev.seroni.routing`, `dev.seroni.foundation`,
+`dev.seroni.validation`, `dev.seroni.http.vertx`, and `dev.seroni.testing`.
 
 ---
 
 ## 1. Multipart File Uploads & File Validation
 
-- **`UploadedFile`** (`@ValueBased` record in `io.belac.larajava.http`):
+- **`UploadedFile`** (`@ValueBased` record in `dev.seroni.http`):
   - `(String fieldName, String originalName, String contentType, byte[] bytes)`
   - Methods: `size()`, `extension()`, `isEmpty()`, `isImage()` (magic-byte sniffing for PNG, JPEG,
     GIF, WebP, BMP, SVG — never trusts `Content-Type` alone), `detectedMimeType()`, `inputStream()`,
@@ -23,7 +23,7 @@ Packages `io.belac.larajava.http`, `io.belac.larajava.routing`, `io.belac.laraja
   - `Request.hasFile(String name)` → `boolean`
   - `Request.form()` automatically parses multipart text fields when `Content-Type` is
     `multipart/form-data`!
-- **`FileRules`** (in `io.belac.larajava.validation`):
+- **`FileRules`** (in `dev.seroni.validation`):
   - Composable validation helpers for `UploadedFile` in `FormRequest.rules()` or handlers:
     `FileRules.file()`, `.image()`, `.mimes(String... extensions)`, `.mimeTypes(String... types)`,
     `.minKb(long)`, `.maxKb(long)`, `.maxBytes(long)`, `.validate(String field, @Nullable UploadedFile, ValidationErrors)`.

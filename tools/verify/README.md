@@ -1,6 +1,6 @@
 # tools/verify
 
-Scripts Claude uses to compile and test larajava in a workspace that has JDK 21 and no access to
+Scripts Claude uses to compile and test seroni in a workspace that has JDK 21 and no access to
 Maven Central. They are not part of the Gradle build; the real build is `./gradlew test` on
 Java 27. `HANDOVER.md` at the project root says how to set this up from scratch.
 

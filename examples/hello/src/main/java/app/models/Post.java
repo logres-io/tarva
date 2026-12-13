@@ -1,9 +1,9 @@
 package app.models;
 
-import io.belac.larajava.database.model.BelongsTo;
-import io.belac.larajava.database.model.Count;
-import io.belac.larajava.database.model.HasMany;
-import io.belac.larajava.database.model.Model;
+import dev.seroni.database.model.BelongsTo;
+import dev.seroni.database.model.Count;
+import dev.seroni.database.model.HasMany;
+import dev.seroni.database.model.Model;
 import java.time.Instant;
 import java.util.List;
 import org.jspecify.annotations.Nullable;

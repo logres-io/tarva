@@ -1,0 +1,37 @@
+{
+  "name": "seroni-native",
+  "versions": "Seroni 0.1.0-SNAPSHOT, Oracle GraalVM 25.0.4.1 native-image, Vert.x 5.2.3",
+  "port": 8101,
+  "database": "bench_seroni",
+  "clean": [
+    [
+      "./bench-build.sh",
+      "clean",
+      "native"
+    ]
+  ],
+  "build": [
+    [
+      "./bench-build.sh",
+      "native",
+      "native"
+    ]
+  ],
+  "start": [
+    "out/native/seroni-bench",
+    "-Xmx64m",
+    "serve"
+  ],
+  "env": {
+    "APP_ENV": "production",
+    "APP_DEBUG": "false",
+    "HTTP_HOST": "127.0.0.1",
+    "HTTP_PORT": "8101",
+    "DATABASE_URL": "postgres://postgres@127.0.0.1:55432/bench_seroni",
+    "DB_MAX_CONNECTIONS": "16"
+  },
+  "artifacts": [
+    "out/native"
+  ],
+  "notes": "The same app (JDBC) compiled ahead of time by GraalVM `native-image`: default optimisation level, no profile-guided optimisation, Serial GC with a 64 MB heap cap. Compiled from the same source at Java 25 class-file level, because GraalVM 25 is the newest there is."
+}

@@ -88,22 +88,22 @@ func AdoptiumURL(goos, goarch string) (string, error) {
 	), nil
 }
 
-// DefaultCacheDir returns the default directory for cached Larajava JDK installs.
+// DefaultCacheDir returns the default directory for cached Seroni JDK installs.
 func DefaultCacheDir() (string, error) {
 	if xdg := os.Getenv("XDG_CACHE_HOME"); xdg != "" {
-		return filepath.Join(xdg, "larajava", "jdks"), nil
+		return filepath.Join(xdg, "seroni", "jdks"), nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".larajava", "jdks"), nil
+	return filepath.Join(home, ".seroni", "jdks"), nil
 }
 
 // Find locates an existing JDK 27+ installation without downloading anything.
 func Find(opts Options) (*JDK, error) {
-	if v := strings.TrimSpace(os.Getenv("LARAJAVA_JAVA_HOME")); v != "" {
-		if j, err := probeHome(v, "LARAJAVA_JAVA_HOME"); err == nil {
+	if v := strings.TrimSpace(os.Getenv("SERONI_JAVA_HOME")); v != "" {
+		if j, err := probeHome(v, "SERONI_JAVA_HOME"); err == nil {
 			return j, nil
 		}
 	}
@@ -117,7 +117,7 @@ func Find(opts Options) (*JDK, error) {
 		cacheDir, _ = DefaultCacheDir()
 	}
 	if cacheDir != "" {
-		if j, err := probeHome(filepath.Join(cacheDir, fmt.Sprintf("temurin-%d", MinJavaVersion)), "larajava cache"); err == nil {
+		if j, err := probeHome(filepath.Join(cacheDir, fmt.Sprintf("temurin-%d", MinJavaVersion)), "seroni cache"); err == nil {
 			return j, nil
 		}
 	}
@@ -143,7 +143,7 @@ func Find(opts Options) (*JDK, error) {
 			}
 		}
 	}
-	return nil, fmt.Errorf("no JDK %d+ found (checked LARAJAVA_JAVA_HOME, JAVA_HOME, cache, PATH, mise)", MinJavaVersion)
+	return nil, fmt.Errorf("no JDK %d+ found (checked SERONI_JAVA_HOME, JAVA_HOME, cache, PATH, mise)", MinJavaVersion)
 }
 
 // Ensure finds an existing JDK 27+ or downloads Eclipse Temurin 27 when AutoInstall is true.
@@ -152,7 +152,7 @@ func Ensure(ctx context.Context, opts Options) (*JDK, error) {
 		return j, nil
 	}
 	if !opts.AutoInstall {
-		return nil, fmt.Errorf("JDK %d+ is required; install Temurin %d or run `lj jdk --install`", MinJavaVersion, MinJavaVersion)
+		return nil, fmt.Errorf("JDK %d+ is required; install Temurin %d or run `seroni jdk --install`", MinJavaVersion, MinJavaVersion)
 	}
 	return Install(ctx, opts)
 }
@@ -193,7 +193,7 @@ func Install(ctx context.Context, opts Options) (*JDK, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "larajava-cli/0.1")
+	req.Header.Set("User-Agent", "seroni-cli/0.1")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("download JDK %d: %w", MinJavaVersion, err)
@@ -250,7 +250,7 @@ func Install(ctx context.Context, opts Options) (*JDK, error) {
 		return nil, err
 	}
 
-	j, err := probeHome(targetDir, "larajava cache")
+	j, err := probeHome(targetDir, "seroni cache")
 	if err != nil {
 		return nil, fmt.Errorf("installed JDK failed verification: %w", err)
 	}

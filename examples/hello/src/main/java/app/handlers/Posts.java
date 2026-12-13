@@ -5,11 +5,11 @@ import app.http.requests.UpdatePost;
 import app.models.Post;
 import app.models.Post_;
 import app.services.Services;
-import io.belac.larajava.database.Values;
-import io.belac.larajava.database.model.Models;
-import io.belac.larajava.database.pagination.Page;
-import io.belac.larajava.http.Request;
-import io.belac.larajava.http.Response;
+import dev.seroni.database.Values;
+import dev.seroni.database.model.Models;
+import dev.seroni.database.pagination.Page;
+import dev.seroni.http.Request;
+import dev.seroni.http.Response;
 
 /// Post handlers.
 public final class Posts {

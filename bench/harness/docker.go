@@ -19,7 +19,7 @@ const (
 	appContainer   = "lb-app"
 	loadContainer  = "lb-load"
 	probeContainer = "lb-probe"
-	toolsImage     = "larajava-bench-tools"
+	toolsImage     = "seroni-bench-tools"
 )
 
 // Pinning is which CPUs each part of a containerised run may use.

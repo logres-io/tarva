@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the Linux image of one of the stock apps for the pinned-CPU run. The manifests in this
-# directory call it; the Larajava images are built by ../apps/larajava/bench-build.sh.
+# directory call it; the Seroni images are built by ../apps/seroni/bench-build.sh.
 #
 #   build.sh base            the helper image and the two builder images (once; downloads packages)
 #   build.sh go|rust|php     that app's image
@@ -9,9 +9,9 @@ cd "$(dirname "$0")"
 
 case $1 in
   base)
-    docker build -t larajava-bench-tools tools
-    docker build -t larajava-bench-rustc -f rust-builder.Dockerfile tools
-    docker build -t larajava-bench-php -f php-base.Dockerfile tools
+    docker build -t seroni-bench-tools tools
+    docker build -t seroni-bench-rustc -f rust-builder.Dockerfile tools
+    docker build -t seroni-bench-php -f php-base.Dockerfile tools
     ;;
 
   go)

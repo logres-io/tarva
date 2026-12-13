@@ -1,0 +1,9 @@
+package dev.seroni.database.model;
+
+import dev.seroni.ValueBased;
+import org.jspecify.annotations.Nullable;
+
+/// A post by an [Author], for the JSON tests (it has no table).
+@ValueBased
+@Model
+public record BlogPost(long id, long authorId, String title, @BelongsTo @Nullable Author author) {}

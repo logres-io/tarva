@@ -14,11 +14,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/belac/larajava/cli/internal/jdk"
-	"github.com/belac/larajava/cli/internal/project"
+	"seroni.dev/cli/internal/jdk"
+	"seroni.dev/cli/internal/project"
 )
 
-// CachedRuntime is persisted at `.larajava/classpath.json` to skip Gradle startup when running
+// CachedRuntime is persisted at `.seroni/classpath.json` to skip Gradle startup when running
 // Artisan commands.
 type CachedRuntime struct {
 	BuildHash       string   `json:"build_hash"`
@@ -31,7 +31,7 @@ const exportInitScript = `allprojects {
     afterEvaluate {
         val proj = this
         if (proj.plugins.hasPlugin("java")) {
-            proj.tasks.register("_larajavaExportRuntime") {
+            proj.tasks.register("_seroniExportRuntime") {
                 dependsOn(proj.tasks.named("classes"))
                 doLast {
                     val mainCls = proj.extensions.findByName("application")?.let { ext ->
@@ -43,8 +43,8 @@ const exportInitScript = `allprojects {
                     val sourceSets = proj.extensions.getByType(org.gradle.api.tasks.SourceSetContainer::class.java)
                     val cp = sourceSets.getByName("main").runtimeClasspath.files
                         .joinToString(java.io.File.pathSeparator) { it.absolutePath }
-                    println("LARAJAVA_MAIN_CLASS=$mainCls")
-                    println("LARAJAVA_CLASSPATH=$cp")
+                    println("SERONI_MAIN_CLASS=$mainCls")
+                    println("SERONI_CLASSPATH=$cp")
                 }
             }
         }
@@ -52,7 +52,7 @@ const exportInitScript = `allprojects {
 }
 `
 
-// DefaultJVMArgs matches Larajava's low-memory defaults in docs/threads-and-memory.md.
+// DefaultJVMArgs matches Seroni's low-memory defaults in docs/threads-and-memory.md.
 //
 // The JVM sizes itself from the machine: on a 14-core laptop it starts four JIT compiler
 // threads, and the memory their arenas use while the app warms up is what the process's
@@ -74,7 +74,7 @@ var DefaultJVMArgs = []string{
 	"--enable-native-access=ALL-UNNAMED",
 }
 
-// ResolveRuntime returns a fresh classpath and mainClass, using `.larajava/classpath.json` when
+// ResolveRuntime returns a fresh classpath and mainClass, using `.seroni/classpath.json` when
 // valid and invoking Gradle only when build files or sources have changed.
 func ResolveRuntime(ctx context.Context, proj *project.Project, j *jdk.JDK, stderr io.Writer) (*CachedRuntime, error) {
 	hash, err := proj.BuildHash()
@@ -225,7 +225,7 @@ func exportFromGradle(ctx context.Context, proj *project.Project, j *jdk.JDK, bu
 	if err != nil {
 		return nil, err
 	}
-	initFile, err := os.CreateTemp("", "larajava-init-*.gradle.kts")
+	initFile, err := os.CreateTemp("", "seroni-init-*.gradle.kts")
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +244,7 @@ func exportFromGradle(ctx context.Context, proj *project.Project, j *jdk.JDK, bu
 		"--no-configuration-cache",
 		"--console=plain",
 		"-q",
-		proj.Task("_larajavaExportRuntime"),
+		proj.Task("_seroniExportRuntime"),
 	)
 	cmd.Dir = proj.GradleRoot
 	cmd.Env = withJavaHome(os.Environ(), j.Home)
@@ -279,16 +279,16 @@ func exportFromGradle(ctx context.Context, proj *project.Project, j *jdk.JDK, bu
 func parseExportOutput(out string) (mainClass, classpath string) {
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
-		if v, ok := strings.CutPrefix(line, "LARAJAVA_MAIN_CLASS="); ok {
+		if v, ok := strings.CutPrefix(line, "SERONI_MAIN_CLASS="); ok {
 			mainClass = v
-		} else if v, ok := strings.CutPrefix(line, "LARAJAVA_CLASSPATH="); ok {
+		} else if v, ok := strings.CutPrefix(line, "SERONI_CLASSPATH="); ok {
 			classpath = v
 		}
 	}
 	return mainClass, classpath
 }
 
-// LoadCache reads `.larajava/classpath.json`.
+// LoadCache reads `.seroni/classpath.json`.
 func LoadCache(path string) (*CachedRuntime, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -301,7 +301,7 @@ func LoadCache(path string) (*CachedRuntime, error) {
 	return &rt, nil
 }
 
-// SaveCache writes `.larajava/classpath.json` atomically.
+// SaveCache writes `.seroni/classpath.json` atomically.
 func SaveCache(path string, rt *CachedRuntime) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err

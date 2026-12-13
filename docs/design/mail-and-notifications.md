@@ -8,13 +8,13 @@ classes; `@NullMarked`; `@ValueBased` records; `ScopedValue`; injected `InstantS
 threads via `Http`; SLF4J structured key-value logging (never logging email bodies, API keys, or
 webhook secrets); no `ThreadLocal`; no reflection/classpath scanning for wiring; no mocks.
 
-## Shared AWS SigV4 (`larajava-core`, package `io.belac.larajava.aws`)
+## Shared AWS SigV4 (`seroni-core`, package `dev.seroni.aws`)
 
 - `AwsCredentials(String accessKeyId, String secretAccessKey, @Nullable String sessionToken, String region)`
 - `AwsSigV4.signHeaders(Method, URI, Map<String, String> headers, byte[] payload, AwsCredentials, String service, Instant now)`
 - `AwsSigV4.presignUrl(Method, URI, Duration expiresIn, AwsCredentials, String service, Instant now)`
 
-## Mail (`larajava-core`, package `io.belac.larajava.mail`)
+## Mail (`seroni-core`, package `dev.seroni.mail`)
 
 ### Configuration
 
@@ -49,7 +49,7 @@ webhook secrets); no `ThreadLocal`; no reflection/classpath scanning for wiring;
   assertions `assertSent`, `assertSentTo`, `assertSentTimes`, `assertQueued`, `assertNotSent`,
   `assertNothingSent`, `assertNothingQueued`.
 
-## Notifications (`larajava-core`, `io.belac.larajava.notification` + `larajava-database`, `io.belac.larajava.database.notification`)
+## Notifications (`seroni-core`, `dev.seroni.notification` + `seroni-database`, `dev.seroni.database.notification`)
 
 - `Notifiable` interface (`notifiableType`, `notifiableId`, `routeNotificationFor(channel)`) and
   `AnonymousNotifiable` (`Notify.route("mail", ...)`).
@@ -61,7 +61,7 @@ webhook secrets); no `ThreadLocal`; no reflection/classpath scanning for wiring;
   & `Notify` static facade (`Notify.send`, `Notify.sendAfterCommit`, `Notify.route`).
 - `NotificationFake` (`AutoCloseable`): `assertSentTo`, `assertSentToTimes`, `assertSentOnChannel`,
   `assertNotSentTo`, `assertNothingSent`.
-- Database (`larajava-database`): `NotificationSchema.createTable()` (`notifications` table with
+- Database (`seroni-database`): `NotificationSchema.createTable()` (`notifications` table with
   UUID PK, `type`, `notifiable_type`, `notifiable_id`, `data`, `read_at_ms`, `created_at_ms`),
   `DatabaseNotification`, `DatabaseNotificationChannel` (`forNotifiable`, `unreadFor`, `markAsRead`,
   `markAllAsRead`, `delete`), `DatabaseNotifications.boot/channel`.

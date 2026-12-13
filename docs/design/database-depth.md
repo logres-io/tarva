@@ -1,7 +1,7 @@
 # Design: Database, Models & Testing Depth
 
-This document specifies the next milestone of `larajava-database`, `larajava-processor`,
-`larajava-console`, and `larajava-redis` bringing Larajava's database, model, pagination,
+This document specifies the next milestone of `seroni-database`, `seroni-processor`,
+`seroni-console`, and `seroni-redis` bringing Seroni's database, model, pagination,
 factory/seeding, and session layers to full Laravel parity.
 
 All standing house rules in [database.md](database.md) apply: Java 27 without preview, one
@@ -14,10 +14,10 @@ SQLite / real ephemeral Redis / real `javac`.
 
 ## 1. Soft Deletes
 
-Package `io.belac.larajava.database.model` + `larajava-processor`.
+Package `dev.seroni.database.model` + `seroni-processor`.
 
 - `@SoftDeletes` annotation on a `@Model` record: optional `String column() default "deleted_at"`.
-- **Compile-time checks (`larajava-processor`):**
+- **Compile-time checks (`seroni-processor`):**
   - The record must declare a `@Nullable Instant` column matching `column()` (default `deleted_at` /
     component `deletedAt` or `@Column`). Missing, non-nullable, or wrong type is a compile error.
   - Generated `<Model>_` overrides `softDeleteColumn()` returning the column name.
@@ -51,7 +51,7 @@ Package `io.belac.larajava.database.model` + `larajava-processor`.
 
 ## 2. Model Lifecycle Hooks & Events
 
-Package `io.belac.larajava.database.model`.
+Package `dev.seroni.database.model`.
 
 - `ModelObserver<T>`: interface with default no-op methods for immutable records:
   - `Values creating(Values values)` (may transform values before insert)
@@ -75,7 +75,7 @@ Package `io.belac.larajava.database.model`.
 
 ## 3. Query & Relationship Depth
 
-Packages `io.belac.larajava.database.query`, `io.belac.larajava.database.model`, `larajava-processor`.
+Packages `dev.seroni.database.query`, `dev.seroni.database.model`, `seroni-processor`.
 
 - **Query builder (`Query` + `Grammar`):**
   - Subqueries: `whereIn(col, Consumer<Query>)`, `whereNotIn(col, Consumer<Query>)`,
@@ -93,7 +93,7 @@ Packages `io.belac.larajava.database.query`, `io.belac.larajava.database.model`,
   - `whereDoesntHave(relation, UnaryOperator<ModelQuery<?>>)`
   - `whereRelation(relation, column, value)` and `whereRelation(relation, column, operator, value)`
   - Supports `BELONGS_TO`, `HAS_ONE`, `HAS_MANY`, `BELONGS_TO_MANY`, and respects related `@SoftDeletes`.
-- **Related aggregates (`ModelQuery` + `EagerLoader` + `larajava-processor`):**
+- **Related aggregates (`ModelQuery` + `EagerLoader` + `seroni-processor`):**
   - Annotations on `@Nullable` model components:
     - `@Sum(relation = "...", column = "...")` (`@Nullable BigDecimal`, `@Nullable Long`, or `@Nullable Double`)
     - `@Avg(relation = "...", column = "...")` (`@Nullable Double` or `@Nullable BigDecimal`)
@@ -113,7 +113,7 @@ Packages `io.belac.larajava.database.query`, `io.belac.larajava.database.model`,
 
 ## 4. Cursor Pagination & Bulk Model Writes
 
-Packages `io.belac.larajava.database.pagination` and `io.belac.larajava.database.model`.
+Packages `dev.seroni.database.pagination` and `dev.seroni.database.model`.
 
 - **Cursor pagination:**
   - `Cursor` (`@ValueBased` record): URL-safe base64 JSON of `(Map<String, @Nullable Object> parameters, boolean pointsToNextItems)`.
@@ -142,8 +142,8 @@ Packages `io.belac.larajava.database.pagination` and `io.belac.larajava.database
 
 ## 5. Factories, Seeding & Database Test Assertions
 
-Packages `io.belac.larajava.database.factory`, `io.belac.larajava.database.seeding`,
-`io.belac.larajava.database.testing`, `larajava-console`.
+Packages `dev.seroni.database.factory`, `dev.seroni.database.seeding`,
+`dev.seroni.database.testing`, `seroni-console`.
 
 - **`Factory<T>`:** abstract base class (immutable fluent configuration):
   - Subclass implements `Class<T> modelType()` and `Values definition(FakeData fake)`.
@@ -157,8 +157,8 @@ Packages `io.belac.larajava.database.factory`, `io.belac.larajava.database.seedi
   - `Seeder` functional interface (`void run() throws Exception`) with `Seeder.call(...)`.
   - `DatabaseCommands.register(console, migrations, seeders)` adds `db:seed [--class=<name>] [--force]`
     and enables `--seed` on `migrate` and `migrate:fresh`.
-  - `larajava-console`: adds `make:factory` (`--model`) and `make:seeder` generators.
-- **`DatabaseAssertions` (`io.belac.larajava.database.testing`):**
+  - `seroni-console`: adds `make:factory` (`--model`) and `make:seeder` generators.
+- **`DatabaseAssertions` (`dev.seroni.database.testing`):**
   - `assertDatabaseHas(table, criteria)`, `assertDatabaseMissing(table, criteria)`,
     `assertDatabaseCount(table, expected)`, `assertDatabaseEmpty(table)`,
     `assertModelExists(model)`, `assertModelMissing(model)`,
@@ -168,7 +168,7 @@ Packages `io.belac.larajava.database.factory`, `io.belac.larajava.database.seedi
 
 ## 6. Named Connections, Read Replicas & Redis Session Store
 
-Packages `io.belac.larajava.database` and `io.belac.larajava.redis`.
+Packages `dev.seroni.database` and `dev.seroni.redis`.
 
 - **Named connections (`DatabaseManager`):**
   - `ServiceKey<DatabaseManager> KEY`: holds named `Database` instances (`"default"` plus named entries).
@@ -184,7 +184,7 @@ Packages `io.belac.larajava.database` and `io.belac.larajava.redis`.
     to the write `SqlExecutor`.
   - When `sticky` is enabled, a write marks the current request/scope sticky (via `ScopedValue`), routing subsequent
     reads in the same scope to the primary for read-after-write consistency.
-- **Redis session store (`larajava-redis`):**
+- **Redis session store (`seroni-redis`):**
   - `RedisSessionStore implements SessionStore`: stores payloads under `<prefix>:session:<id>` with millisecond TTL,
     uses atomic `XX` updates when `existing == true` so logged-out sessions are never resurrected, and tracks
     per-user session IDs in `<prefix>:user_sessions:<userId>` to support `destroyOthers(userId, keepSessionId)`.

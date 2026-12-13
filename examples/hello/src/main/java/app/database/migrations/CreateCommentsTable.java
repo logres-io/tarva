@@ -1,6 +1,6 @@
 package app.database.migrations;
 
-import io.belac.larajava.database.schema.Schema;
+import dev.seroni.database.schema.Schema;
 
 /// Creates `comments`.
 final class CreateCommentsTable {

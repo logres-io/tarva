@@ -1,0 +1,40 @@
+{
+  "name": "seroni-default-jvm",
+  "versions": "Seroni 0.1.0-SNAPSHOT, Temurin 27.0.1 (eclipse-temurin:27-jdk), Vert.x 5.2.3",
+  "port": 8101,
+  "database": "bench_seroni",
+  "image": "seroni-bench:linux-default-jvm",
+  "clean": [
+    [
+      "sh",
+      "-c",
+      "rm -rf ../apps/seroni/out/linux-default-jvm"
+    ]
+  ],
+  "build": [
+    [
+      "../apps/seroni/bench-build.sh",
+      "docker-jvm",
+      "linux-default-jvm"
+    ]
+  ],
+  "start": [
+    "java",
+    "--enable-native-access=ALL-UNNAMED",
+    "@classpath.args",
+    "app.Main",
+    "serve"
+  ],
+  "env": {
+    "APP_ENV": "production",
+    "APP_DEBUG": "false",
+    "HTTP_HOST": "0.0.0.0",
+    "HTTP_PORT": "8101",
+    "DATABASE_URL": "postgres://postgres@${PG_HOST}:${PG_PORT}/bench_seroni",
+    "DB_MAX_CONNECTIONS": "16"
+  },
+  "artifacts": [
+    "../apps/seroni/out/linux-default-jvm"
+  ],
+  "notes": "The same app with no tuning flags and no AOT cache (native access is enabled, as it is for every Seroni launch): the collector, heap limit and thread counts are what the JDK derives from four CPUs."
+}

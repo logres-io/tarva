@@ -1,9 +1,9 @@
 # Design: pagination
 
-Package `io.belac.larajava.database.pagination` in `larajava-database`. Reference: Laravel Go's
+Package `dev.seroni.database.pagination` in `seroni-database`. Reference: Laravel Go's
 Pagination docs. House rules and verification are in [database.md](database.md).
 
-| Laravel Go | Larajava |
+| Laravel Go | Seroni |
 |---|---|
 | `r.Page(15)` | `Page.fromRequest(15)` (reads `Current.request()`, query parameter `page`) |
 | `r.PageNamed("users", 15)` | `Page.fromRequest("users", 15)` |

@@ -21,7 +21,7 @@ contents or credentials); no `ThreadLocal`; no mocks.
 | `AWS_URL` | `aws.url` | `""` | Custom public/CDN URL prefix |
 | `AWS_USE_PATH_STYLE_ENDPOINT` | `aws.use_path_style_endpoint` | `false` | Force path-style S3 URLs |
 
-## Core (`larajava-core`, package `io.belac.larajava.storage`)
+## Core (`seroni-core`, package `dev.seroni.storage`)
 
 - `Visibility` enum: `PUBLIC`, `PRIVATE`.
 - `FileMetadata` (`@ValueBased` record): `path`, `size`, `lastModified`, `contentType`, `visibility`.
@@ -39,7 +39,7 @@ contents or credentials); no `ThreadLocal`; no mocks.
   2. **`LocalDisk`** (`"local"`): real filesystem disk rooted safely within `root` (path traversal
      blocked), atomic write via temp file + move, visibility permissions, `url`, and HMAC-signed
      `temporaryUrl` (verifiable via `LocalDisk.hasValidTemporaryUrl`).
-  3. **`S3Disk`** (`"s3"`): S3-compatible disk using Larajava's `Http` client + `AwsSigV4` (`PUT`,
+  3. **`S3Disk`** (`"s3"`): S3-compatible disk using Seroni's `Http` client + `AwsSigV4` (`PUT`,
      `GET`, `HEAD`, `DELETE`, `PUT` copy, `ListObjectsV2` XML parsing, `public-read`/`private` ACLs,
      SigV4 presigned `temporaryUrl` and `temporaryUploadUrl`).
 - `StorageManager` (`ServiceKey<StorageManager> KEY`, auto-booted in `ApplicationBuilder`) &

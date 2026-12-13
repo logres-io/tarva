@@ -15,12 +15,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/belac/larajava/cli/internal/jdk"
-	"github.com/belac/larajava/cli/internal/project"
-	"github.com/belac/larajava/cli/internal/runner"
+	"seroni.dev/cli/internal/jdk"
+	"seroni.dev/cli/internal/project"
+	"seroni.dev/cli/internal/runner"
 )
 
-// Options configures `lj dev`.
+// Options configures `seroni dev`.
 type Options struct {
 	Host         string
 	Port         int
@@ -48,7 +48,7 @@ func WatchSnapshot(dirs []string) (map[string]int64, error) {
 			}
 			if d.IsDir() {
 				name := d.Name()
-				if name == "build" || name == ".gradle" || name == ".larajava" || name == ".git" {
+				if name == "build" || name == ".gradle" || name == ".seroni" || name == ".git" {
 					return filepath.SkipDir
 				}
 				return nil

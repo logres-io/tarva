@@ -1,21 +1,21 @@
-# Vert.x SQL Backend (`larajava-database-vertx`)
+# Vert.x SQL Backend (`seroni-database-vertx`)
 
 ## Purpose
 
-Provide a non-blocking, Netty/Vert.x 5 SQL client backend behind Larajava's `SqlExecutor` seam so
+Provide a non-blocking, Netty/Vert.x 5 SQL client backend behind Seroni's `SqlExecutor` seam so
 PostgreSQL, MySQL, and MariaDB applications can switch between JDBC and Vert.x SQL with a
 one-line bootstrap change — keeping the exact same blocking `DB`, `Query`, `Schema`, `Migrator`,
 and `Models` API on virtual threads, with zero reactive types exposed to user code.
 
 ## Module & Dependencies
 
-- New module: `larajava-database-vertx` (keeps `larajava-database` free of Netty/Vert.x for
-  SQLite/JDBC-only apps, mirroring `larajava-http-vertx`).
+- New module: `seroni-database-vertx` (keeps `seroni-database` free of Netty/Vert.x for
+  SQLite/JDBC-only apps, mirroring `seroni-http-vertx`).
 - Dependencies:
-  - `api(project(":larajava-database"))`
+  - `api(project(":seroni-database"))`
   - `implementation(libs.vertx.pg.client)` (`io.vertx:vertx-pg-client:5.2.3`)
   - `implementation(libs.vertx.mysql.client)` (`io.vertx:vertx-mysql-client:5.2.3`)
-- Public package: `io.belac.larajava.database.vertx` (`@NullMarked` `package-info.java`).
+- Public package: `dev.seroni.database.vertx` (`@NullMarked` `package-info.java`).
 
 ## Wiring
 
@@ -37,9 +37,9 @@ try (Database db = VertxDatabase.open(DatabaseConfig.of(url), threads, clock)) {
 SQLite is rejected with a clear `ConfigException` (Vert.x SQL clients speak wire protocols for
 PostgreSQL, MySQL, and MariaDB; SQLite stays on `JdbcExecutor`).
 
-## SPI Exposed by `larajava-database`
+## SPI Exposed by `seroni-database`
 
-To avoid reflection or duplicate abstractions, `larajava-database` makes its existing internal
+To avoid reflection or duplicate abstractions, `seroni-database` makes its existing internal
 backend seam `public`:
 
 - `SqlRunner`, `SqlExecutor`, `SqlSession`, `RowSink`
@@ -77,13 +77,13 @@ backend seam `public`:
 - **Start the JVM with `--enable-native-access=ALL-UNNAMED`.** Without it Netty frees each
   result-set buffer by closing a shared memory arena, which stops every thread; a paginated
   read ran at a third of its speed ([performance.md](../performance.md), rule 5). A native
-  image cannot use the flag, so there Larajava selects Netty's pooled allocator.
+  image cannot use the flag, so there Seroni selects Netty's pooled allocator.
 - **One reusable `VertxRow` wrapper** per query iterates the `RowSet`, avoiding per-row wrapper
   allocations and unwrapping Vert.x `Numeric` -> `BigDecimal` and `Buffer` -> `byte[]`.
 
 ### Placeholder Rewriting (`PlaceholderRewriter`)
 
-- Larajava emits `?` placeholders across all dialects; PostgreSQL's Vert.x wire protocol requires
+- Seroni emits `?` placeholders across all dialects; PostgreSQL's Vert.x wire protocol requires
   `$1, $2, ...` positional placeholders (MySQL/MariaDB keep `?`).
 - `PlaceholderRewriter` scans SQL in one pass, skipping `'...'`, `"..."`, `-- ...`, `/* ... */`,
   and PostgreSQL `$tag$...$tag$` dollar-quoted strings, and caches rewritten SQL strings in a
@@ -96,7 +96,7 @@ Matches `Jdbc.bind` semantics:
   `LocalDate`, `LocalDateTime`, `LocalTime`, `UUID` bound natively.
 - `BigInteger` -> `new BigDecimal(bi)`.
 - `Instant` -> `LocalDateTime.ofInstant(t.truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC)`
-  (matching Larajava's `timestamp` column grammar and `Jdbc.bind`).
+  (matching Seroni's `timestamp` column grammar and `Jdbc.bind`).
 - `byte[]` -> `Buffer.buffer(bytes)`.
 - `Enum<?>` -> `e.name()`.
 

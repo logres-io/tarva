@@ -1,4 +1,4 @@
-# Larajava
+# Seroni
 
 Laravel on Java 27, ported from Laravel Go's design with Laravel Rust's compile-time checks: one
 virtual thread per request, services in a record instead of a container, models as records with
@@ -16,7 +16,7 @@ request and per query; see [docs/performance.md](docs/performance.md) and
 live PostgreSQL 18. MySQL and MariaDB SQL is generated and asserted as text only.
 
 **Against the other Laravels:** on the same posts API and the same PostgreSQL, with each app
-held to four CPUs, Larajava's throughput on a JVM is level with Laravel Rust (15% behind on
+held to four CPUs, Seroni's throughput on a JVM is level with Laravel Rust (15% behind on
 plain routes, 15% ahead reading one row), 1.7 to 3 times Laravel Go and many times Laravel
 PHP on Octane. It is at full speed within three seconds of starting. On a JVM it uses 60 MB
 idle and 110–170 MB under load, several times Go and Rust; compiled to a GraalVM native image
@@ -46,12 +46,12 @@ meant to become value classes are listed in [docs/threads-and-memory.md](docs/th
 ## A new app
 
 ```sh
-cd cli && go build -o lj ./cmd/lj       # the CLI
-lj new shop --larajava-dir ~/Developer/larajava
+cd cli && go build -o lj ./cmd/seroni       # the CLI
+seroni new shop --seroni-dir ~/Developer/seroni
 cd shop
 npm install                             # React, Inertia, Tailwind, Vite
-lj dev                                  # the server and Vite, restarting on changes
-lj test
+seroni dev                                  # the server and Vite, restarting on changes
+seroni test
 ```
 
 The app is laid out like a Laravel Go one, with an Inertia + React + TypeScript + Tailwind
@@ -62,14 +62,14 @@ frontend: `resources/js/pages/Welcome.tsx` is rendered by `handlers/Home.java` t
 
 | Module | What it holds |
 |---|---|
-| `larajava-core` | Config and `.env`, routing, middleware, requests and responses, services, tasks, threads, error rendering, validation and typed inputs, Inertia, Vite, public files |
-| `larajava-http-vertx` | The HTTP server: one or two Vert.x event loops (`HTTP_EVENT_LOOPS`), one virtual thread per request |
-| `larajava-database` | Connections from a pool made for virtual threads, raw queries, transactions, the query builder, the schema builder, migrations, models and relationships, pagination, database validation rules, database session/rate-limit/cache/lock/semaphore stores |
-| `larajava-redis` | Virtual-thread-native RESP2 Redis/Valkey client (zero third-party deps, zero platform threads), `RedisCacheStore` (cache, atomic locks, Lua ZSET semaphores), `RedisRateLimitStore` |
-| `larajava-processor` | The annotation processor: writes model metadata and input binders as plain source during `javac` |
-| `larajava-views` | JTE 3.2.5 compiled, contextually auto-escaped HTML templates with package namespaces, fragments, and `JteHelpers` |
-| `larajava-console` | `serve`, `route:list`, `about`, `key:generate`, and the app's own commands, on picocli |
-| `larajava-testing` | `TestClient` (`getJson`, `postJson`, `asInertia`, …), response and Inertia page assertions, `MutableClock` |
+| `seroni-core` | Config and `.env`, routing, middleware, requests and responses, services, tasks, threads, error rendering, validation and typed inputs, Inertia, Vite, public files |
+| `seroni-http-vertx` | The HTTP server: one or two Vert.x event loops (`HTTP_EVENT_LOOPS`), one virtual thread per request |
+| `seroni-database` | Connections from a pool made for virtual threads, raw queries, transactions, the query builder, the schema builder, migrations, models and relationships, pagination, database validation rules, database session/rate-limit/cache/lock/semaphore stores |
+| `seroni-redis` | Virtual-thread-native RESP2 Redis/Valkey client (zero third-party deps, zero platform threads), `RedisCacheStore` (cache, atomic locks, Lua ZSET semaphores), `RedisRateLimitStore` |
+| `seroni-processor` | The annotation processor: writes model metadata and input binders as plain source during `javac` |
+| `seroni-views` | JTE 3.2.5 compiled, contextually auto-escaped HTML templates with package namespaces, fragments, and `JteHelpers` |
+| `seroni-console` | `serve`, `route:list`, `about`, `key:generate`, and the app's own commands, on picocli |
+| `seroni-testing` | `TestClient` (`getJson`, `postJson`, `asInertia`, …), response and Inertia page assertions, `MutableClock` |
 | `examples/hello` | A posts API laid out like a Laravel Go app: `bootstrap`, `models`, `database/migrations`, `http/requests`, `handlers`, `routes` |
 
 ## A tour
@@ -235,7 +235,7 @@ t.api.postJson("/api/posts", Map.of("title", "Taken", "body", "b", "user_id", 1)
   blocking with HTTP 423 `LockTimeoutException`, `restoreLock`), `CacheSemaphore` (counting
   semaphore / concurrency funnel with TTL leases across memory, SQLite/DB `cache_semaphores`, and
   Redis ZSET Lua scripts), `MemoryCacheStore`, `DiscardCacheStore`, `FailoverCacheStore`,
-  `DatabaseCacheStore`, and `larajava-redis` (`RedisClient`, `RedisCacheStore`, `RedisCache`).
+  `DatabaseCacheStore`, and `seroni-redis` (`RedisClient`, `RedisCacheStore`, `RedisCache`).
 - **Events & listeners:** `Events` (`dispatch`, `dispatchInBackground`), `EventDispatcher` with
   concrete, interface and wildcard listeners, automatic `AfterCommit` deferral inside database
   transactions (discarded on rollback; `listenAtDispatch` and `AtDispatchEvent` run inside the
@@ -244,7 +244,7 @@ t.api.postJson("/api/posts", Map.of("title", "Taken", "body", "b", "user_id", 1)
   Open Graph, Twitter cards, JSON-LD), pluggable `ViewEngine`, `Views` (`make`, `of`, `render`,
   `exists`, `share`, `fragment`/`fragmentIf`, `withHtml`, `withErrors`), `Router.view(...)`,
   `ViewHelpers` (`csrfField`, `methodField`, `old`, `error`/`errors`, `route`, `head`, `auth`,
-  `session`, `shared`), and `larajava-views` powered by JTE 3.2.5 with contextual auto-escaping,
+  `session`, `shared`), and `seroni-views` powered by JTE 3.2.5 with contextual auto-escaping,
   namespaces and `vendor/` overrides.
 - **Inertia & Vite:** Inertia v3 on the server (`Inertia.render("Posts/Show", "post", post)`,
   `InertiaMiddleware`, `router.inertia(...)`): partial reloads, `lazy`/`always`/`optional`/`defer`
@@ -253,8 +253,8 @@ t.api.postJson("/api/posts", Map.of("title", "Taken", "body", "b", "user_id", 1)
   `Vite` reads the build manifest or the dev server's hot file (`${lv.vite(...)}` in JTE); files in
   `public/` are served with `ETag`s and immutable caching for built assets; `router.fallback(...)`
   catches unmatched pages. Tests read the page (`assertInertia("Welcome").assertProp(...)`,
-  `reloadOnly`, `loadDeferredProps`). `lj new` makes a React + TypeScript + Tailwind app and
-  `lj dev` runs Vite beside the server. See [docs/design/inertia-and-vite.md](docs/design/inertia-and-vite.md).
+  `reloadOnly`, `loadDeferredProps`). `seroni new` makes a React + TypeScript + Tailwind app and
+  `seroni dev` runs Vite beside the server. See [docs/design/inertia-and-vite.md](docs/design/inertia-and-vite.md).
 - **HTTP client & processes:** Outbound `Http` client on JDK 27's `HttpClient` + virtual threads
   (`baseUrl`, `{name}` URL params, JSON/form/multipart attachments, `Retry-After`-aware retries,
   hooks, streaming + SSE `SseReader`, `redactUrl`, and per-app `HttpFake`); external `Processes`

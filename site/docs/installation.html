@@ -120,23 +120,23 @@
 <p>Seroni runs on Java 27 and needs no preview features. You do not have to install Java yourself: the CLI looks for a Java 27 on your machine and downloads Eclipse Temurin when it finds none.</p>
 <div class="table"><table><thead><tr><th>Tool</th><th>Version</th><th>Used for</th></tr></thead><tbody><tr><td>Java</td><td>27</td><td>Running and building the app. Found or downloaded by the CLI.</td></tr><tr><td>Node.js</td><td>A current LTS</td><td>The frontend: React, Inertia, Tailwind and Vite.</td></tr><tr><td>Go</td><td>1.27</td><td>Building the CLI from source, until it is released as a binary.</td></tr></tbody></table></div>
 <h2 id="cli">Install the CLI<a class="anchor" href="#cli" aria-label="Link to this section">#</a></h2>
-<p>The CLI is one binary, <code>lj</code>. It creates apps, runs them while you work, runs the tests and passes everything else to the app's console.</p>
+<p>The CLI is one binary, <code>seroni</code>. It creates apps, runs them while you work, runs the tests and passes everything else to the app's console.</p>
 <div class="code"><div class="code-head"><span class="file">Terminal</span><button class="copy" type="button">Copy</button></div><pre><code data-copy="cd cli
-go build -o lj ./cmd/lj
-./lj doctor"><span class="p">$ </span>cd cli
-<span class="p">$ </span>go build -o lj ./cmd/lj
-<span class="p">$ </span>./lj doctor</code></pre></div>
-<p><code>lj doctor</code> prints the Java it will use and where it found it. Put the binary somewhere on your <code>PATH</code>.</p>
+go build -o lj ./cmd/seroni
+./seroni doctor"><span class="p">$ </span>cd cli
+<span class="p">$ </span>go build -o lj ./cmd/seroni
+<span class="p">$ </span>./seroni doctor</code></pre></div>
+<p><code>seroni doctor</code> prints the Java it will use and where it found it. Put the binary somewhere on your <code>PATH</code>.</p>
 <h2 id="new-app">Create an app<a class="anchor" href="#new-app" aria-label="Link to this section">#</a></h2>
-<div class="code"><div class="code-head"><span class="file">Terminal</span><button class="copy" type="button">Copy</button></div><pre><code data-copy="lj new shop
+<div class="code"><div class="code-head"><span class="file">Terminal</span><button class="copy" type="button">Copy</button></div><pre><code data-copy="seroni new shop
 cd shop
 npm install
-lj dev"><span class="p">$ </span>lj new shop
+seroni dev"><span class="p">$ </span>seroni new shop
 <span class="p">$ </span>cd shop
 <span class="p">$ </span>npm install
-<span class="p">$ </span>lj dev</code></pre></div>
-<p>The app is now at <code>http://127.0.0.1:8000</code>. <code>lj dev</code> runs the server and Vite together and restarts the server when a source file changes.</p>
-<div class="callout"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.500v.500"/></svg></span><p><strong>Before the first release.</strong> The framework is not in a package repository yet, so a new app builds against a checkout of it. Pass its path when you create the app: <code>lj new shop --larajava-dir ~/code/larajava</code>.</p></div>
+<span class="p">$ </span>seroni dev</code></pre></div>
+<p>The app is now at <code>http://127.0.0.1:8000</code>. <code>seroni dev</code> runs the server and Vite together and restarts the server when a source file changes.</p>
+<div class="callout"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.500v.500"/></svg></span><p><strong>Before the first release.</strong> The framework is not in a package repository yet, so a new app builds against a checkout of it. Pass its path when you create the app: <code>seroni new shop --seroni-dir ~/code/seroni</code>.</p></div>
 <h3 id="options">Options<a class="anchor" href="#options" aria-label="Link to this section">#</a></h3>
 <div class="table"><table><thead><tr><th>Option</th><th>Default</th><th>Meaning</th></tr></thead><tbody><tr><td><code>--database</code></td><td><code>sqlite</code></td><td><code>sqlite</code> or <code>postgres</code>.</td></tr><tr><td><code>--package</code></td><td><code>app</code></td><td>The base Java package, such as <code>com.acme.shop</code>.</td></tr><tr><td><code>--force</code></td><td>off</td><td>Create the app in a directory that is not empty.</td></tr></tbody></table></div>
 <h2 id="layout">What you get<a class="anchor" href="#layout" aria-label="Link to this section">#</a></h2>
@@ -160,11 +160,11 @@ vite.config.ts
 <div class="code"><div class="code-head"><span class="file">Terminal</span><button class="copy" type="button">Copy</button></div><pre><code data-copy="./artisan route:list
 ./artisan make:model Invoice --all
 ./artisan migrate
-lj test"><span class="p">$ </span>./artisan route:list
+seroni test"><span class="p">$ </span>./artisan route:list
 <span class="p">$ </span>./artisan make:model Invoice --all
 <span class="p">$ </span>./artisan migrate
-<span class="p">$ </span>lj test</code></pre></div>
-<div class="callout plain"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.500v.500"/></svg></span><p><code>lj</code> runs any console command too: <code>lj migrate</code> is the same as <code>./artisan migrate</code>.</p></div>
+<span class="p">$ </span>seroni test</code></pre></div>
+<div class="callout plain"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.500v.500"/></svg></span><p><code>seroni</code> runs any console command too: <code>seroni migrate</code> is the same as <code>./artisan migrate</code>.</p></div>
       <nav class="pager" aria-label="Pages"><a class="next" href="routing.html"><small>Next</small><b>Routing</b></a></nav>
     </article>
   </main>

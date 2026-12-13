@@ -116,7 +116,7 @@ export default defineConfig({
     ]),
     server: {
         host: 'localhost',
-        watch: { ignored: ['**/build/**', '**/.gradle/**', '**/.larajava/**', '**/database/**'] },
+        watch: { ignored: ['**/build/**', '**/.gradle/**', '**/.seroni/**', '**/database/**'] },
     },
 });
 `
@@ -146,8 +146,8 @@ func tsconfig() string {
 }
 
 func rootView() string {
-	return `@param io.belac.larajava.inertia.InertiaRoot page
-@param io.belac.larajava.views.jte.JteHelpers lv
+	return `@param dev.seroni.inertia.InertiaRoot page
+@param dev.seroni.views.jte.JteHelpers lv
 <!DOCTYPE html>
 <html lang="en">
     <head>
@@ -209,7 +209,7 @@ export default function Welcome({ appName, javaVersion }: Props) {
     return (
         <div className="flex min-h-screen items-center justify-center bg-stone-50 p-6 text-stone-900 dark:bg-stone-950 dark:text-stone-100">
             <main className="w-full max-w-xl rounded-xl border border-stone-200 bg-white p-10 shadow-sm dark:border-stone-800 dark:bg-stone-900">
-                <p className="text-sm font-medium text-orange-600">Larajava on Java {javaVersion}</p>
+                <p className="text-sm font-medium text-orange-600">Seroni on Java {javaVersion}</p>
                 <h1 className="mt-2 text-3xl font-semibold tracking-tight">{appName} is running</h1>
                 <p className="mt-3 text-stone-600 dark:text-stone-400">
                     The server chose this page and its props; React rendered it. Change any of these and the browser
@@ -310,7 +310,7 @@ export default defineConfig({
     ]),
     server: {
         host: 'localhost',
-        watch: { ignored: ['**/build/**', '**/.gradle/**', '**/.larajava/**', '**/database/**'] },
+        watch: { ignored: ['**/build/**', '**/.gradle/**', '**/.seroni/**', '**/database/**'] },
     },
 });
 `
@@ -337,8 +337,8 @@ func vueTsconfig() string {
 }
 
 func vueRootView() string {
-	return `@param io.belac.larajava.inertia.InertiaRoot page
-@param io.belac.larajava.views.jte.JteHelpers lv
+	return `@param dev.seroni.inertia.InertiaRoot page
+@param dev.seroni.views.jte.JteHelpers lv
 <!DOCTYPE html>
 <html lang="en">
     <head>
@@ -384,7 +384,7 @@ const steps = [
 <template>
     <div class="flex min-h-screen items-center justify-center bg-stone-50 p-6 text-stone-900 dark:bg-stone-950 dark:text-stone-100">
         <main class="w-full max-w-xl rounded-xl border border-stone-200 bg-white p-10 shadow-sm dark:border-stone-800 dark:bg-stone-900">
-            <p class="text-sm font-medium text-orange-600">Larajava on Java {{ javaVersion }}</p>
+            <p class="text-sm font-medium text-orange-600">Seroni on Java {{ javaVersion }}</p>
             <h1 class="mt-2 text-3xl font-semibold tracking-tight">{{ appName }} is running</h1>
             <p class="mt-3 text-stone-600 dark:text-stone-400">
                 The server chose this page and its props; Vue rendered it.
@@ -476,7 +476,7 @@ export default defineConfig({
     ]),
     server: {
         host: 'localhost',
-        watch: { ignored: ['**/build/**', '**/.gradle/**', '**/.larajava/**', '**/database/**'] },
+        watch: { ignored: ['**/build/**', '**/.gradle/**', '**/.seroni/**', '**/database/**'] },
     },
 });
 `
@@ -503,8 +503,8 @@ func svelteTsconfig() string {
 }
 
 func svelteRootView() string {
-	return `@param io.belac.larajava.inertia.InertiaRoot page
-@param io.belac.larajava.views.jte.JteHelpers lv
+	return `@param dev.seroni.inertia.InertiaRoot page
+@param dev.seroni.views.jte.JteHelpers lv
 <!DOCTYPE html>
 <html lang="en">
     <head>
@@ -546,7 +546,7 @@ func svelteWelcomePage() string {
 
 <div class="flex min-h-screen items-center justify-center bg-stone-50 p-6 text-stone-900 dark:bg-stone-950 dark:text-stone-100">
     <main class="w-full max-w-xl rounded-xl border border-stone-200 bg-white p-10 shadow-sm dark:border-stone-800 dark:bg-stone-900">
-        <p class="text-sm font-medium text-orange-600">Larajava on Java {javaVersion}</p>
+        <p class="text-sm font-medium text-orange-600">Seroni on Java {javaVersion}</p>
         <h1 class="mt-2 text-3xl font-semibold tracking-tight">{appName} is running</h1>
         <p class="mt-3 text-stone-600 dark:text-stone-400">
             The server chose this page and its props; Svelte rendered it.

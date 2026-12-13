@@ -1,9 +1,9 @@
 package app.handlers;
 
-import io.belac.larajava.foundation.Tasks;
-import io.belac.larajava.http.HttpException;
-import io.belac.larajava.http.Request;
-import io.belac.larajava.http.Response;
+import dev.seroni.foundation.Tasks;
+import dev.seroni.http.HttpException;
+import dev.seroni.http.Request;
+import dev.seroni.http.Response;
 import java.util.Map;
 
 /// A CPU-heavy handler: counting primes is pure computation, so it runs on the platform CPU pool

@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// Project describes a discovered Larajava Gradle application (standalone or inside a multi-project
+// Project describes a discovered Seroni Gradle application (standalone or inside a multi-project
 // build such as `examples/hello`).
 type Project struct {
 	// Dir is the module directory containing the app's build.gradle(.kts) and src/.
@@ -25,7 +25,7 @@ type Project struct {
 	ModulePath string
 }
 
-// Discover walks upward from startDir to locate the nearest Larajava application directory and
+// Discover walks upward from startDir to locate the nearest Seroni application directory and
 // its enclosing Gradle root.
 func Discover(startDir string) (*Project, error) {
 	abs, err := filepath.Abs(startDir)
@@ -35,7 +35,7 @@ func Discover(startDir string) (*Project, error) {
 
 	appDir := findBuildDir(abs)
 	if appDir == "" {
-		return nil, fmt.Errorf("not inside a Larajava Gradle project (no build.gradle.kts found above %s)", abs)
+		return nil, fmt.Errorf("not inside a Seroni Gradle project (no build.gradle.kts found above %s)", abs)
 	}
 
 	gradleRoot := findSettingsDir(appDir)
@@ -118,9 +118,9 @@ func (p *Project) WrapperCommand() (string, error) {
 	return "", errors.New("neither ./gradlew nor gradle on PATH was found")
 }
 
-// CacheFile returns the path to `.larajava/classpath.json` for this project.
+// CacheFile returns the path to `.seroni/classpath.json` for this project.
 func (p *Project) CacheFile() string {
-	return filepath.Join(p.Dir, ".larajava", "classpath.json")
+	return filepath.Join(p.Dir, ".seroni", "classpath.json")
 }
 
 // BuildHash hashes the Gradle build definition files that affect runtime classpath or mainClass.

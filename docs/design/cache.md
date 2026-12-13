@@ -7,7 +7,7 @@ classes; `@NullMarked`; `@ValueBased` records; `ScopedValue`; injected `InstantS
 threads (`Tasks.background`) for stale-while-revalidate refresh; SLF4J structured key-value logging
 (never logging cached values); no `ThreadLocal`; no mocks.
 
-## Core (`larajava-core`, package `io.belac.larajava.cache`)
+## Core (`seroni-core`, package `dev.seroni.cache`)
 
 1. **`CacheStore`** interface (bytes-in/bytes-out backend):
    - `get(String key)` -> `@Nullable byte[]`
@@ -48,7 +48,7 @@ threads (`Tasks.background`) for stale-while-revalidate refresh; SLF4J structure
    `memory`, `discard`, `failover` + extensible named stores) & **`Cache`** static facade (`Cache.get`,
    `Cache.put`, `Cache.remember`, `Cache.flexible`, `Cache.lock`, `Cache.memo`, `Cache.use(name)`, …).
 
-## Database (`larajava-database`, package `io.belac.larajava.database.cache`)
+## Database (`seroni-database`, package `dev.seroni.database.cache`)
 
 - `CacheSchema.createTables()` creating `cache` (`key` PK, `value` blob/text, `expires_at_ms` bigint)
   and `cache_locks` (`name` PK, `owner` text, `expires_at_ms` bigint).
@@ -57,7 +57,7 @@ threads (`Tasks.background`) for stale-while-revalidate refresh; SLF4J structure
 - `DatabaseCache.boot(BootContext)` registering `database`, `memory`, `discard`, and `failover`
   stores on `CacheManager`.
 
-## Redis / Valkey (`larajava-redis`, package `io.belac.larajava.redis`)
+## Redis / Valkey (`seroni-redis`, package `dev.seroni.redis`)
 
 - Zero-platform-thread RESP2 `RedisClient` built directly on JDK 27 virtual-thread `Socket` /
   `SSLSocket` with bounded connection pooling, `redis://` and `rediss://` URL parsing (`REDIS_URL`,

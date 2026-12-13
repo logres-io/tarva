@@ -1,14 +1,14 @@
 package app.http.requests;
 
-import static io.belac.larajava.validation.Rule.field;
-import static io.belac.larajava.validation.Rule.required;
+import static dev.seroni.validation.Rule.field;
+import static dev.seroni.validation.Rule.required;
 
 import app.models.User;
-import io.belac.larajava.database.validation.ModelRules;
-import io.belac.larajava.validation.Authorization;
-import io.belac.larajava.validation.FormRequest;
-import io.belac.larajava.validation.Input;
-import io.belac.larajava.validation.Rules;
+import dev.seroni.database.validation.ModelRules;
+import dev.seroni.validation.Authorization;
+import dev.seroni.validation.FormRequest;
+import dev.seroni.validation.Input;
+import dev.seroni.validation.Rules;
 
 /// The body of `POST /api/posts/{post}/comments`.
 @Input

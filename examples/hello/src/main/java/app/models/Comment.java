@@ -1,7 +1,7 @@
 package app.models;
 
-import io.belac.larajava.database.model.BelongsTo;
-import io.belac.larajava.database.model.Model;
+import dev.seroni.database.model.BelongsTo;
+import dev.seroni.database.model.Model;
 import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 

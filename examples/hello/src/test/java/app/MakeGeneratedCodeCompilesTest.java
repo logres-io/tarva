@@ -2,9 +2,9 @@ package app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.belac.larajava.config.Env;
-import io.belac.larajava.console.Console;
-import io.belac.larajava.foundation.Application;
+import dev.seroni.config.Env;
+import dev.seroni.console.Console;
+import dev.seroni.foundation.Application;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;

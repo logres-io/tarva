@@ -1,12 +1,12 @@
 # Design: the database layer (phase 2)
 
-Module `larajava-database`, package root `io.belac.larajava.database`. This is the contract the
+Module `seroni-database`, package root `dev.seroni.database`. This is the contract the
 code is written from. The reference is Laravel Go's database, query builder, schema and
 migrations docs; names follow it in camelCase, and behaviour follows it unless stated.
 
 ## How Go's shapes map to Java
 
-| Laravel Go | Larajava |
+| Laravel Go | Seroni |
 |---|---|
 | `ctx` carries the connection and the transaction | A `ScopedValue` carries them; nothing is passed |
 | `db.Select[T](ctx, sql, args...)` | `DB.select(Post.class, sql, args...)` |
@@ -25,7 +25,7 @@ migrations docs; names follow it in camelCase, and behaviour follows it unless s
   anonymous classes** (lambdas are fine). Package-private unless it is API.
 - Every package has a `package-info.java` with `@NullMarked` (jspecify). Use `@Nullable` where
   null is allowed.
-- Values are records carrying `@io.belac.larajava.ValueBased`; outcomes are sealed types.
+- Values are records carrying `@dev.seroni.ValueBased`; outcomes are sealed types.
 - No reflection or classpath scanning for wiring. The one reflective place is `RecordMapper`
   (below), which resolves once per class and caches method handles.
 - Time comes from the injected `InstantSource`, never `Instant.now()`.
@@ -34,7 +34,7 @@ migrations docs; names follow it in camelCase, and behaviour follows it unless s
   values or secrets; SQL text is fine.
 - Javadoc uses `///` Markdown comments. Plain, short, says what a caller needs.
 - Threads: all I/O on virtual threads. A library gets its threads from
-  `io.belac.larajava.concurrent.Threads` (see the connection pool below). No `ThreadLocal`; use `ScopedValue`.
+  `dev.seroni.concurrent.Threads` (see the connection pool below). No `ThreadLocal`; use `ScopedValue`.
 - Allocation: nothing per query that can be built once. No `String.format` on hot paths.
 - Tests: JUnit 6 + AssertJ, real SQLite database in a temp file (never mocks), names say the
   behaviour. Tests must not use nested classes either; helper types get their own files.
@@ -53,7 +53,7 @@ picocli, JUnit 6, AssertJ), and runs every test. It must end with `0 tests faile
 compiler warnings or errors. Do not edit `verify.sh` or anything outside the files you own
 without saying so. Do not use Java APIs newer than 21 other than `ScopedValue`.
 
-## 1. Foundation (package `io.belac.larajava.database`)
+## 1. Foundation (package `dev.seroni.database`)
 
 ### Configuration
 
@@ -93,7 +93,7 @@ Apps register it with `.withServices(Database.KEY, Database::boot)`.
 
 ### The connection pool
 
-`ConnectionPool` is Larajava's own, made for one virtual thread per request. A
+`ConnectionPool` is Seroni's own, made for one virtual thread per request. A
 general-purpose pool such as HikariCP (used until December 2026) keeps a per-thread list of
 the connections a thread used last, and wraps every connection, statement and result set in a
 proxy. A virtual thread borrows once or a few times and ends, so the list is built and
@@ -199,7 +199,7 @@ void afterCommit(Runnable hook);
   `failure()` returns `DatabaseFailure`: `UNIQUE_VIOLATION`, `FOREIGN_KEY_VIOLATION`,
   `CHECK_VIOLATION`, `DEADLOCK`, `LOCK_TIMEOUT`, `CONNECTION_FAILURE`, `OTHER`; classified from
   SQLState and, for SQLite, the vendor code.
-- `NotFoundException extends io.belac.larajava.http.HttpException`: status 404, message
+- `NotFoundException extends dev.seroni.http.HttpException`: status 404, message
   `Not Found`. So a handler that calls `first`/`find` on a missing row answers 404 with no code.
 - `MultipleRowsException` (unchecked) for `sole`.
 
@@ -208,7 +208,7 @@ void afterCommit(Runnable hook);
 At debug level, one event per statement: message `query ran`, key-values `sql`, `duration_ms`,
 `connection`. Never the bound values.
 
-## 2. Query builder (package `io.belac.larajava.database.query`)
+## 2. Query builder (package `dev.seroni.database.query`)
 
 `DB.table("posts")` returns a `Query`. It is a mutable builder used by one thread; terminal
 methods run it. SQL is produced by a `Grammar` per dialect (identifier quoting: `"x"` on
@@ -251,7 +251,7 @@ In scope for this slice (names exactly as below):
 - **Locks:** `lockForUpdate()`, `sharedLock()` (ignored on SQLite, which locks the database).
 - **Debug:** `toSql()` returning a `@ValueBased` record `Sql(String sql, List<Object> args)`.
 
-`Values` (in `io.belac.larajava.database`): an ordered column→value list, `Values.of("title",
+`Values` (in `dev.seroni.database`): an ordered column→value list, `Values.of("title",
 "x", "votes", 1)` and `Values.of(Map)`. A value may be `DB.raw("votes + ?", 1)`.
 
 Not in this slice (record them in `docs/parity.md` as missing): subqueries (`TableSub`,
@@ -259,7 +259,7 @@ Not in this slice (record them in `docs/parity.md` as missing): subqueries (`Tab
 operators, date helpers, full-text, vectors, `InsertUsing`, `UpsertSet`, `Cursor`, `Chunk`,
 `LimitPer`, `InOrderOf`, `SkipLocked`/`NoWait`, pagination, read replicas, named connections.
 
-## 3. Schema builder (package `io.belac.larajava.database.schema`)
+## 3. Schema builder (package `dev.seroni.database.schema`)
 
 `Schema` is a final class of static methods using the bound `Database`:
 `create(table, t -> …)`, `alter(table, t -> …)`, `rename(from, to)`, `drop(table)` (error if
@@ -301,7 +301,7 @@ adding a foreign key to an existing table is unsupported and throws a clear erro
 columns, full-text/spatial/vector indexes, morphs, views, `WithoutForeignKeyConstraints`,
 `Online()`, checks, schema dumps.
 
-## 4. Migrations (package `io.belac.larajava.database.migrations`)
+## 4. Migrations (package `dev.seroni.database.migrations`)
 
 Forward-only, compiled into the jar, listed explicitly (no scanning):
 
@@ -327,6 +327,6 @@ public final class Migrations {
   `migrate [--force]`, `migrate:fresh [--force]`, `migrate:status`. When `APP_ENV` is
   `production` or unset, `migrate` and `migrate:fresh` refuse to run without `--force` (there is
   no prompt). Output goes to the command's `PrintWriter` from picocli's spec, as
-  `RouteListCommand` in `larajava-console` does.
+  `RouteListCommand` in `seroni-console` does.
 
 Not in this slice: `make:migration`, `schema:dump`, `--database`, `--seed`.

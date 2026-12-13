@@ -1,8 +1,8 @@
 package app.handlers;
 
 import app.services.Services;
-import io.belac.larajava.http.Request;
-import io.belac.larajava.http.Response;
+import dev.seroni.http.Request;
+import dev.seroni.http.Response;
 
 /// Greeting handlers.
 public final class Greetings {

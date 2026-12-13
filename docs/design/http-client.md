@@ -7,7 +7,7 @@ classes; `@NullMarked`; `@ValueBased` records; `ScopedValue`; injected `InstantS
 threads (`Threads.virtual("http-client")`) for all I/O; SLF4J structured key-value logging (never
 logging secrets or query strings); no `ThreadLocal`; no mocks.
 
-## Package `io.belac.larajava.httpclient` (`larajava-core`)
+## Package `dev.seroni.httpclient` (`seroni-core`)
 
 1. **`HttpClientService`** (`ServiceKey<HttpClientService> KEY`, auto-booted in `ApplicationBuilder`,
    closed on `Application.close()`):

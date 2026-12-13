@@ -9,7 +9,7 @@ type per file, **no nested, inner, local or anonymous classes**; `@NullMarked` o
 SLF4J key-value logging (never log secrets, keys, cookie values or session payloads); `///`
 Markdown Javadoc; zero compiler warnings; real tests, no mocks.
 
-## 1. Encryption (`io.belac.larajava.crypt`, in `larajava-core`)
+## 1. Encryption (`dev.seroni.crypt`, in `seroni-core`)
 
 - `Cipher` enum: `AES_256_CBC` (default, 32-byte key), `AES_128_CBC` (16-byte key),
   `AES_256_GCM` (32-byte key), `AES_128_GCM` (16-byte key). `Cipher.parse(String)` accepts
@@ -37,13 +37,13 @@ Markdown Javadoc; zero compiler warnings; real tests, no mocks.
   - `toString()` ALWAYS returns `"Encrypted([redacted])"`.
   - Registered with `Json` via `CryptJsonModule`: serializing an `Encrypted<?>` to JSON throws
     an exception so secrets never leak onto JSON responses by accident (matching Go & Rust).
-- `KeyGenerateCommand` (`larajava-console`): `key:generate [--force] [--show]` generates an
+- `KeyGenerateCommand` (`seroni-console`): `key:generate [--force] [--show]` generates an
   `APP_KEY` for `APP_CIPHER` and prints or writes `.env`.
 
-## 2. Cookies (`io.belac.larajava.http` & `io.belac.larajava.cookie`, in `larajava-core`)
+## 2. Cookies (`dev.seroni.http` & `dev.seroni.cookie`, in `seroni-core`)
 
-- `SameSite` enum (`io.belac.larajava.http`): `LAX` (`Lax`), `STRICT` (`Strict`), `NONE` (`None`).
-- `Cookie` (`@ValueBased` record in `io.belac.larajava.http`):
+- `SameSite` enum (`dev.seroni.http`): `LAX` (`Lax`), `STRICT` (`Strict`), `NONE` (`None`).
+- `Cookie` (`@ValueBased` record in `dev.seroni.http`):
   `(String name, String value, @Nullable Duration maxAge, @Nullable Instant expires,
   @Nullable String path, @Nullable String domain, boolean secure, boolean httpOnly,
   @Nullable SameSite sameSite)`.
@@ -68,7 +68,7 @@ Markdown Javadoc; zero compiler warnings; real tests, no mocks.
   - `cookies()` -> `List<Cookie>`
   - `with(String key, @Nullable Object value)`, `withInput()`, `withError(String field, String message)`,
     `withErrors(ValidationErrors)` (flash directly onto `Current.session()`).
-- `EncryptCookies` (`io.belac.larajava.cookie.EncryptCookies`, implements `Middleware`):
+- `EncryptCookies` (`dev.seroni.cookie.EncryptCookies`, implements `Middleware`):
   - `EncryptCookies.defaults()`, `EncryptCookies.except(String... names)`.
   - Name-bound value prefix: `hex(HMAC-SHA256(key, name)) + "|" + value` before encrypting, so
     a cookie copied from one name to another is rejected (cookie-swapping protection).
@@ -76,12 +76,12 @@ Markdown Javadoc; zero compiler warnings; real tests, no mocks.
     `request.cookie(name)` returns `null`.
   - Outgoing: encrypts non-excluded, non-expired `Set-Cookie` values.
 
-## 3. Lottery (`io.belac.larajava.foundation.Lottery`)
+## 3. Lottery (`dev.seroni.foundation.Lottery`)
 
 - `Lottery` (`@ValueBased` record `(int chances, int outOf)`):
   `Lottery.odds(int chances, int outOf)`, `boolean wins()`. Used for session GC (default 2/100).
 
-## 4. Sessions (`io.belac.larajava.session` in `larajava-core`, DB store in `larajava-database`)
+## 4. Sessions (`dev.seroni.session` in `seroni-core`, DB store in `seroni-database`)
 
 - `SessionConfig` (`@ValueBased` record):
   - `SESSION_DRIVER`: `cookie` (default when unset), `memory`, `file`, `database`
@@ -108,7 +108,7 @@ Markdown Javadoc; zero compiler warnings; real tests, no mocks.
   - `FileSessionStore` (atomic temp-file + rename in `filesDir`, `InstantSource` expiration, GC)
   - `CookieSessionStore` (stores payload in cookie via `StartSession`; enforces 4 KB limit,
     throwing in debug mode / tests when exceeded)
-  - `DatabaseSessionStore` + `SessionSchema.createTable()` in `larajava-database` (`sessions`
+  - `DatabaseSessionStore` + `SessionSchema.createTable()` in `seroni-database` (`sessions`
     table: `id`, `user_id`, `ip_address`, `user_agent`, `payload`, `last_activity`; respects
     `existing` on update; GC + `destroyOthers`).
 - `Session` (per-request state, bound via `ScopedValue` inside `StartSession`):
@@ -133,7 +133,7 @@ Markdown Javadoc; zero compiler warnings; real tests, no mocks.
     `password`, `password_confirmation`, `current_password`, `_token`), and redirects back
     to `Referer` / `session.previousUrl()` / `/` (302).
 
-## 5. CSRF Protection (`io.belac.larajava.http.PreventRequestForgery`)
+## 5. CSRF Protection (`dev.seroni.http.PreventRequestForgery`)
 
 - Safe methods (`GET`, `HEAD`, `OPTIONS`) pass without verification.
 - `PreventRequestForgery.defaults()`, `.except(String... uris)` (glob `*`), `.allowSameSite()`.
@@ -148,7 +148,7 @@ Markdown Javadoc; zero compiler warnings; real tests, no mocks.
   - `MiddlewareRegistry.replace(String alias, Middleware)` and `replace(Class<? extends Middleware>, Middleware)`
   - `HttpException.abortIf`, `HttpException.abortUnless`, `HttpException.withHeader`
 
-## 6. Testing (`larajava-testing`)
+## 6. Testing (`seroni-testing`)
 
 - `TestClient`:
   - Maintains a shared cookie jar across requests (`newBrowser()` creates a separate jar).

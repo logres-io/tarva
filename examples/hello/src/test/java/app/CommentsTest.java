@@ -4,8 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import app.models.Comment;
 import app.models.Post;
-import io.belac.larajava.database.DB;
-import io.belac.larajava.database.model.Models;
+import dev.seroni.database.DB;
+import dev.seroni.database.model.Models;
 import java.time.Instant;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;

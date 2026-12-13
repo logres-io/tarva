@@ -37,12 +37,14 @@ func TestCreateScaffoldsCompleteProjectWithAppKeyAndArtisanShim(t *testing.T) {
 		t.Fatalf(".env missing postgres URL:\n%s", envText)
 	}
 
-	artisanInfo, err := os.Stat(filepath.Join(dir, "artisan"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if artisanInfo.Mode()&0o111 == 0 {
-		t.Fatalf("artisan shim is not executable: mode=%o", artisanInfo.Mode())
+	for _, shim := range []string{"artisan", "seroni"} {
+		shimInfo, err := os.Stat(filepath.Join(dir, shim))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if shimInfo.Mode()&0o111 == 0 {
+			t.Fatalf("%s shim is not executable: mode=%o", shim, shimInfo.Mode())
+		}
 	}
 
 	mainBytes, err := os.ReadFile(filepath.Join(dir, "src/main/java/com/acme/blog/Main.java"))
@@ -82,7 +84,7 @@ func TestCreateScaffoldsTheInertiaReactStarter(t *testing.T) {
 	contains("vite.config.ts", `input: ['resources/css/app.css', 'resources/js/app.tsx']`, "inertia()", "react()", "tailwindcss()")
 	contains("tsconfig.json", `"jsx": "react-jsx"`)
 	contains("resources/views/app.jte",
-		"@param io.belac.larajava.inertia.InertiaRoot page",
+		"@param dev.seroni.inertia.InertiaRoot page",
 		`${lv.vite("resources/js/app.tsx", "resources/js/pages/" + page.component() + ".tsx")}`,
 		"${lv.raw(page.head())}", "${lv.raw(page.body())}")
 	contains("resources/js/app.tsx", "createInertiaApp", "serverHead: true")
@@ -91,7 +93,7 @@ func TestCreateScaffoldsTheInertiaReactStarter(t *testing.T) {
 	contains("resources/css/app.css", "@import 'tailwindcss';")
 	contains("public/robots.txt", "User-agent: *")
 	contains(".gitignore", "node_modules/", "public/build/", "public/hot")
-	contains("build.gradle.kts", "io.belac.larajava:larajava-views:")
+	contains("build.gradle.kts", "dev.seroni:seroni-views:")
 	contains("src/main/java/app/bootstrap/App.java",
 		`InertiaMiddleware.builder().errorPage("Error").build()`, `.appendToGroup("web", "inertia")`,
 		`JteViews.directory(Path.of("resources/views"))`)
@@ -133,5 +135,49 @@ func TestCreateScaffoldsVueAndSvelteStarters(t *testing.T) {
 
 	if _, err := Create(Options{Name: "bad", TargetDir: filepath.Join(t.TempDir(), "bad"), Frontend: "angular"}); err == nil {
 		t.Fatal("expected error for unsupported frontend")
+	}
+}
+
+func TestCreateScaffoldsAuthStarterForAllFrontends(t *testing.T) {
+	cases := []struct {
+		frontend string
+		ext      string
+	}{
+		{"react", ".tsx"},
+		{"vue", ".vue"},
+		{"svelte", ".svelte"},
+	}
+	for _, tc := range cases {
+		dir := filepath.Join(t.TempDir(), "auth-"+tc.frontend)
+		if _, err := Create(Options{
+			Name:      "auth-" + tc.frontend,
+			TargetDir: dir,
+			Frontend:  tc.frontend,
+			Auth:      true,
+		}); err != nil {
+			t.Fatalf("Create(auth, %s) error: %v", tc.frontend, err)
+		}
+		for _, page := range []string{"auth/Login", "auth/Register", "auth/ForgotPassword", "auth/ResetPassword", "Dashboard"} {
+			p := filepath.Join(dir, "resources/js/pages", page+tc.ext)
+			if _, err := os.Stat(p); err != nil {
+				t.Fatalf("missing auth page %s: %v", p, err)
+			}
+		}
+		for _, javaFile := range []string{
+			"src/main/java/app/handlers/AuthHandlers.java",
+			"src/main/java/app/bootstrap/App.java",
+			"src/main/java/app/models/User.java",
+		} {
+			raw, err := os.ReadFile(filepath.Join(dir, javaFile))
+			if err != nil {
+				t.Fatalf("missing %s: %v", javaFile, err)
+			}
+			if javaFile == "src/main/java/app/models/User.java" && !strings.Contains(string(raw), "implements Authenticatable") {
+				t.Fatalf("expected User to implement Authenticatable")
+			}
+			if javaFile == "src/main/java/app/bootstrap/App.java" && !strings.Contains(string(raw), "AuthSession.of") {
+				t.Fatalf("expected App.java to wire AuthSession")
+			}
+		}
 	}
 }

@@ -1,7 +1,7 @@
-import io.belac.larajava.config.Env;
-import io.belac.larajava.database.*;
-import io.belac.larajava.database.model.Models;
-import io.belac.larajava.foundation.Application;
+import dev.seroni.config.Env;
+import dev.seroni.database.*;
+import dev.seroni.database.model.Models;
+import dev.seroni.foundation.Application;
 import java.lang.management.ManagementFactory;
 import java.nio.file.*;
 import java.sql.*;

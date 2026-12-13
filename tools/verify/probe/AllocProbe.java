@@ -1,6 +1,6 @@
-import io.belac.larajava.config.Env;
-import io.belac.larajava.foundation.Application;
-import io.belac.larajava.http.*;
+import dev.seroni.config.Env;
+import dev.seroni.foundation.Application;
+import dev.seroni.http.*;
 import java.lang.management.ManagementFactory;
 import java.util.Map;
 

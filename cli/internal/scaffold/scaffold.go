@@ -12,18 +12,19 @@ import (
 	"strings"
 )
 
-// Options configures `lj new <name>`.
+// Options configures `seroni new <name>`.
 type Options struct {
 	Name        string
 	TargetDir   string
 	BasePackage string
 	Database    string // "sqlite" (default) or "postgres"
 	Frontend    string // "react" (default), "vue", or "svelte"
-	LarajavaDir string // optional local Larajava checkout for includeBuild + gradle wrapper copy
+	Auth        bool   // include pre-built auth starter pages & handlers
+	SeroniDir string // optional local Seroni checkout for includeBuild + gradle wrapper copy
 	Force       bool
 }
 
-// Result summarizes what `lj new` created.
+// Result summarizes what `seroni new` created.
 type Result struct {
 	Dir         string
 	AppName     string
@@ -35,22 +36,22 @@ type Result struct {
 var validAppNameRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
 var validPkgRe = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`)
 
-// ArtisanShim is the POSIX shell wrapper written to `./artisan` in every Larajava project.
+// ArtisanShim is the POSIX shell wrapper written to `./artisan` in every Seroni project.
 const ArtisanShim = `#!/usr/bin/env sh
 set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
-if [ -n "${LARAJAVA_CLI:-}" ] && [ -x "$LARAJAVA_CLI" ]; then
-  exec "$LARAJAVA_CLI" "$@"
+if [ -n "${SERONI_CLI:-}" ] && [ -x "$SERONI_CLI" ]; then
+  exec "$SERONI_CLI" "$@"
 fi
 
-if command -v lj >/dev/null 2>&1; then
-  exec lj "$@"
+if command -v seroni >/dev/null 2>&1; then
+  exec seroni "$@"
 fi
 
-if [ -x "$SCRIPT_DIR/../../cli/lj" ]; then
-  exec "$SCRIPT_DIR/../../cli/lj" "$@"
+if [ -x "$SCRIPT_DIR/../../cli/seroni" ]; then
+  exec "$SCRIPT_DIR/../../cli/seroni" "$@"
 fi
 
 GRADLE_ROOT="$SCRIPT_DIR"
@@ -64,7 +65,7 @@ elif [ -x "$SCRIPT_DIR/../../gradlew" ]; then
   MOD=":$(printf '%s' "$REL" | tr '/' ':')"
   GRADLE_TASK="$MOD:run"
 else
-  echo "Error: neither 'lj' nor './gradlew' was found." >&2
+  echo "Error: neither 'seroni' nor './gradlew' was found." >&2
   exit 1
 fi
 
@@ -94,7 +95,7 @@ func GenerateAppKey() (string, error) {
 	return "base64:" + base64.StdEncoding.EncodeToString(buf), nil
 }
 
-// Create scaffolds a complete, runnable, testable Larajava Java 27 application.
+// Create scaffolds a complete, runnable, testable Seroni Java 27 application.
 func Create(opts Options) (*Result, error) {
 	name := strings.TrimSpace(opts.Name)
 	if name == "" || !validAppNameRe.MatchString(name) {
@@ -150,16 +151,16 @@ func Create(opts Options) (*Result, error) {
 	appTitle := titleCase(name)
 	pkgDir := filepath.FromSlash(strings.ReplaceAll(pkg, ".", "/"))
 
-	var larajavaAbs string
-	if strings.TrimSpace(opts.LarajavaDir) != "" {
-		larajavaAbs, err = filepath.Abs(opts.LarajavaDir)
+	var seroniAbs string
+	if strings.TrimSpace(opts.SeroniDir) != "" {
+		seroniAbs, err = filepath.Abs(opts.SeroniDir)
 		if err != nil {
 			return nil, err
 		}
 	}
 
 	files := map[string]string{
-		"settings.gradle.kts":       settingsGradle(name, larajavaAbs),
+		"settings.gradle.kts":       settingsGradle(name, seroniAbs),
 		"build.gradle.kts":          buildGradle(pkg, db),
 		"gradle.properties":         gradleProperties(),
 		"gradle/libs.versions.toml": libsVersionsToml(),
@@ -167,6 +168,7 @@ func Create(opts Options) (*Result, error) {
 		".gitignore":                gitignore(),
 		".env":                      envFile(appTitle, appKey, db, name),
 		".env.example":              envFile(appTitle, "", db, name),
+		"seroni":                    ArtisanShim,
 		"artisan":                   ArtisanShim,
 		"database/.gitkeep":         "",
 		filepath.Join("src/main/java", pkgDir, "package-info.java"):                            packageInfo(pkg),
@@ -191,6 +193,9 @@ func Create(opts Options) (*Result, error) {
 	for rel, content := range frontendFiles(frontend) {
 		files[filepath.FromSlash(rel)] = content
 	}
+	if opts.Auth {
+		addAuthFiles(files, pkg, pkgDir, appTitle, frontend)
+	}
 
 	var written []string
 	for rel, content := range files {
@@ -199,7 +204,7 @@ func Create(opts Options) (*Result, error) {
 			return nil, err
 		}
 		mode := os.FileMode(0o644)
-		if rel == "artisan" {
+		if rel == "artisan" || rel == "seroni" {
 			mode = 0o755
 		}
 		if err := os.WriteFile(full, []byte(content), mode); err != nil {
@@ -208,8 +213,8 @@ func Create(opts Options) (*Result, error) {
 		written = append(written, rel)
 	}
 
-	if larajavaAbs != "" {
-		if err := copyGradleWrapper(larajavaAbs, absDir); err != nil {
+	if seroniAbs != "" {
+		if err := copyGradleWrapper(seroniAbs, absDir); err != nil {
 			return nil, err
 		}
 	}
@@ -277,11 +282,11 @@ func titleCase(name string) string {
 	return strings.Join(parts, " ")
 }
 
-func settingsGradle(name, larajavaAbs string) string {
+func settingsGradle(name, seroniAbs string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "rootProject.name = %q\n", name)
-	if larajavaAbs != "" {
-		fmt.Fprintf(&b, "\nincludeBuild(%q)\n", filepath.ToSlash(larajavaAbs))
+	if seroniAbs != "" {
+		fmt.Fprintf(&b, "\nincludeBuild(%q)\n", filepath.ToSlash(seroniAbs))
 	}
 	return b.String()
 }
@@ -306,20 +311,20 @@ repositories {
 }
 
 dependencies {
-    implementation("io.belac.larajava:larajava-core:0.1.0-SNAPSHOT")
-    implementation("io.belac.larajava:larajava-http-vertx:0.1.0-SNAPSHOT")
-    implementation("io.belac.larajava:larajava-console:0.1.0-SNAPSHOT")
-    implementation("io.belac.larajava:larajava-database:0.1.0-SNAPSHOT")
-    implementation("io.belac.larajava:larajava-views:0.1.0-SNAPSHOT")
-    annotationProcessor("io.belac.larajava:larajava-processor:0.1.0-SNAPSHOT")
+    implementation("dev.seroni:seroni-core:0.1.0-SNAPSHOT")
+    implementation("dev.seroni:seroni-http-vertx:0.1.0-SNAPSHOT")
+    implementation("dev.seroni:seroni-console:0.1.0-SNAPSHOT")
+    implementation("dev.seroni:seroni-database:0.1.0-SNAPSHOT")
+    implementation("dev.seroni:seroni-views:0.1.0-SNAPSHOT")
+    annotationProcessor("dev.seroni:seroni-processor:0.1.0-SNAPSHOT")
     runtimeOnly(%s)
-    runtimeOnly("io.belac.larajava:larajava-logging:0.1.0-SNAPSHOT")
+    runtimeOnly("dev.seroni:seroni-logging:0.1.0-SNAPSHOT")
 
-    testImplementation("io.belac.larajava:larajava-testing:0.1.0-SNAPSHOT")
+    testImplementation("dev.seroni:seroni-testing:0.1.0-SNAPSHOT")
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.assertj.core)
     testRuntimeOnly(libs.junit.platform.launcher)
-    testAnnotationProcessor("io.belac.larajava:larajava-processor:0.1.0-SNAPSHOT")
+    testAnnotationProcessor("dev.seroni:seroni-processor:0.1.0-SNAPSHOT")
 }
 
 application {
@@ -384,7 +389,7 @@ assertj-core = { module = "org.assertj:assertj-core", version.ref = "assertj" }
 
 func gitignore() string {
 	return `.gradle/
-.larajava/
+.seroni/
 build/
 node_modules/
 public/build/
@@ -430,10 +435,10 @@ func mainJava(pkg string) string {
 
 import %s.bootstrap.App;
 import %s.database.migrations.Migrations;
-import io.belac.larajava.config.Env;
-import io.belac.larajava.console.Console;
-import io.belac.larajava.database.migrations.DatabaseCommands;
-import io.belac.larajava.foundation.Application;
+import dev.seroni.config.Env;
+import dev.seroni.console.Console;
+import dev.seroni.database.migrations.DatabaseCommands;
+import dev.seroni.foundation.Application;
 import java.nio.file.Path;
 
 /// CLI entrypoint (serve, migrate, route:list, make:*, queue:*, schedule:*, ...).
@@ -459,16 +464,16 @@ func appJava(pkg string) string {
 import %s.routes.Api;
 import %s.routes.Web;
 import %s.services.Services;
-import io.belac.larajava.config.Env;
-import io.belac.larajava.crypt.Encrypter;
-import io.belac.larajava.database.Database;
-import io.belac.larajava.foundation.Application;
-import io.belac.larajava.foundation.ApplicationBuilder;
-import io.belac.larajava.http.vertx.VertxHttpServer;
-import io.belac.larajava.inertia.InertiaMiddleware;
-import io.belac.larajava.session.SessionManager;
-import io.belac.larajava.view.ViewRegistry;
-import io.belac.larajava.views.jte.JteViews;
+import dev.seroni.config.Env;
+import dev.seroni.crypt.Encrypter;
+import dev.seroni.database.Database;
+import dev.seroni.foundation.Application;
+import dev.seroni.foundation.ApplicationBuilder;
+import dev.seroni.http.vertx.VertxHttpServer;
+import dev.seroni.inertia.InertiaMiddleware;
+import dev.seroni.session.SessionManager;
+import dev.seroni.view.ViewRegistry;
+import dev.seroni.views.jte.JteViews;
 import java.nio.file.Path;
 
 /// Configures and boots the application.
@@ -504,8 +509,8 @@ func webRoutesJava(pkg, appTitle string) string {
 	return fmt.Sprintf(`package %s.routes;
 
 import %s.handlers.Home;
-import io.belac.larajava.http.HttpException;
-import io.belac.larajava.routing.Router;
+import dev.seroni.http.HttpException;
+import dev.seroni.routing.Router;
 
 /// Browser routes for %s.
 public final class Web {
@@ -530,8 +535,8 @@ public final class Web {
 func apiRoutesJava(pkg string) string {
 	return fmt.Sprintf(`package %s.routes;
 
-import io.belac.larajava.http.Response;
-import io.belac.larajava.routing.Router;
+import dev.seroni.http.Response;
+import dev.seroni.routing.Router;
 import java.util.Map;
 
 /// API routes under /api.
@@ -551,11 +556,11 @@ public final class Api {
 func homeHandlerJava(pkg, appTitle string) string {
 	return fmt.Sprintf(`package %s.handlers;
 
-import io.belac.larajava.foundation.Current;
-import io.belac.larajava.head.Head;
-import io.belac.larajava.http.Request;
-import io.belac.larajava.http.Response;
-import io.belac.larajava.inertia.Inertia;
+import dev.seroni.foundation.Current;
+import dev.seroni.head.Head;
+import dev.seroni.http.Request;
+import dev.seroni.http.Response;
+import dev.seroni.inertia.Inertia;
 
 /// The landing page of %s.
 public final class Home {
@@ -576,7 +581,7 @@ public final class Home {
 func userModelJava(pkg string) string {
 	return fmt.Sprintf(`package %s.models;
 
-import io.belac.larajava.database.model.Model;
+import dev.seroni.database.model.Model;
 import java.time.Instant;
 
 /// Registered user.
@@ -593,7 +598,7 @@ public record User(
 func createUsersMigrationJava(pkg string) string {
 	return fmt.Sprintf(`package %s.database.migrations;
 
-import io.belac.larajava.database.schema.Schema;
+import dev.seroni.database.schema.Schema;
 
 /// Creates the users table.
 public final class CreateUsersTable {
@@ -615,7 +620,7 @@ public final class CreateUsersTable {
 func migrationsJava(pkg string) string {
 	return fmt.Sprintf(`package %s.database.migrations;
 
-import io.belac.larajava.database.migrations.Migration;
+import dev.seroni.database.migrations.Migration;
 import java.util.List;
 
 /// Ordered list of all database migrations.
@@ -632,9 +637,9 @@ public final class Migrations {
 func servicesJava(pkg string) string {
 	return fmt.Sprintf(`package %s.services;
 
-import io.belac.larajava.ValueBased;
-import io.belac.larajava.foundation.BootContext;
-import io.belac.larajava.foundation.ServiceKey;
+import dev.seroni.ValueBased;
+import dev.seroni.foundation.BootContext;
+import dev.seroni.foundation.ServiceKey;
 import java.time.InstantSource;
 
 /// Shared application services, bound once per request or command.
@@ -658,10 +663,10 @@ func appTestJava(pkg string) string {
 	return fmt.Sprintf(`package %s;
 
 import %s.bootstrap.App;
-import io.belac.larajava.config.Env;
-import io.belac.larajava.crypt.Encrypter;
-import io.belac.larajava.foundation.Application;
-import io.belac.larajava.testing.TestClient;
+import dev.seroni.config.Env;
+import dev.seroni.crypt.Encrypter;
+import dev.seroni.foundation.Application;
+import dev.seroni.testing.TestClient;
 import java.nio.file.Path;
 import java.util.Map;
 import org.junit.jupiter.api.Test;

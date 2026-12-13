@@ -11,7 +11,7 @@ import org.junit.platform.launcher.listeners.TestExecutionSummary;
 public class RunTests {
   public static void main(String[] args) {
     LauncherDiscoveryRequest request = LauncherDiscoveryRequestBuilder.request()
-        .selectors(selectPackage("io.belac.larajava"), selectPackage("app")).build();
+        .selectors(selectPackage("dev.seroni"), selectPackage("app")).build();
     Launcher launcher = LauncherFactory.create();
     SummaryGeneratingListener listener = new SummaryGeneratingListener();
     launcher.execute(request, listener);

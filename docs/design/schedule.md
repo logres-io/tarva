@@ -7,7 +7,7 @@ All house rules apply: Java 27 no preview; one top-level type per file, no neste
 classes; `@NullMarked`; `@ValueBased` records; `ScopedValue`; injected `InstantSource`; virtual
 threads (`Threads.io()`); SLF4J structured key-value logging; no `ThreadLocal`; no mocks.
 
-## Core (`larajava-core`, package `io.belac.larajava.schedule`)
+## Core (`seroni-core`, package `dev.seroni.schedule`)
 
 ### 1. Cron Expressions (`CronExpression`)
 
@@ -45,10 +45,10 @@ Filtering, timezone, overlap prevention, and hooks:
 - `when(BooleanSupplier)` / `skip(BooleanSupplier)`
 - `between(LocalTime, LocalTime)` / `unlessBetween(LocalTime, LocalTime)`
 - **`withoutOverlapping()`** (default TTL 24h) / **`withoutOverlapping(Duration expiresAfter)`**:
-  acquires a `CacheLock` keyed by `"larajava:schedule:overlap:" + mutexKey()` before running; skips
+  acquires a `CacheLock` keyed by `"seroni:schedule:overlap:" + mutexKey()` before running; skips
   with `ScheduleTaskStatus.SKIPPED_OVERLAP` if busy; always releases the lock on completion or error.
 - **`onOneServer()`**: acquires a per-minute `CacheLock` keyed by
-  `"larajava:schedule:one-server:" + mutexKey() + ":" + epochMinute` with TTL 2 minutes and leaves it
+  `"seroni:schedule:one-server:" + mutexKey() + ":" + epochMinute` with TTL 2 minutes and leaves it
   to expire naturally so only one node runs that minute's occurrence (`SKIPPED_OTHER_SERVER` on peers).
 - `lockStore(String storeName)` — selects a specific `CacheManager` store for locks (default store if unset).
 - `runInBackground()` — runs the task on a virtual thread via `Application.background(...)`, releasing
@@ -73,7 +73,7 @@ Filtering, timezone, overlap prevention, and hooks:
 - A failing task logs a structured error, runs `onFailure` and `after`, records `FAILED`, and never
   prevents other due tasks from running.
 
-## Console Commands (`larajava-console`, package `io.belac.larajava.console`)
+## Console Commands (`seroni-console`, package `dev.seroni.console`)
 
 Registered automatically on `Console`:
 - **`schedule:run`**: executes `Schedule.KEY.get().runDue()`, prints Laravel-style status lines

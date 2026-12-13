@@ -3,16 +3,16 @@ set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
-if [ -n "${LARAJAVA_CLI:-}" ] && [ -x "$LARAJAVA_CLI" ]; then
-  exec "$LARAJAVA_CLI" "$@"
+if [ -n "${SERONI_CLI:-}" ] && [ -x "$SERONI_CLI" ]; then
+  exec "$SERONI_CLI" "$@"
 fi
 
-if command -v lj >/dev/null 2>&1; then
-  exec lj "$@"
+if command -v seroni >/dev/null 2>&1; then
+  exec seroni "$@"
 fi
 
-if [ -x "$SCRIPT_DIR/../../cli/lj" ]; then
-  exec "$SCRIPT_DIR/../../cli/lj" "$@"
+if [ -x "$SCRIPT_DIR/../../cli/seroni" ]; then
+  exec "$SCRIPT_DIR/../../cli/seroni" "$@"
 fi
 
 GRADLE_ROOT="$SCRIPT_DIR"
@@ -26,7 +26,7 @@ elif [ -x "$SCRIPT_DIR/../../gradlew" ]; then
   MOD=":$(printf '%s' "$REL" | tr '/' ':')"
   GRADLE_TASK="$MOD:run"
 else
-  echo "Error: neither 'lj' nor './gradlew' was found." >&2
+  echo "Error: neither 'seroni' nor './gradlew' was found." >&2
   exit 1
 fi
 

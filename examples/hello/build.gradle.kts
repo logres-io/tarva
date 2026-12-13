@@ -5,19 +5,19 @@ plugins {
 description = "Example app, laid out like a Laravel Go app: bootstrap, services, routes, handlers."
 
 dependencies {
-    implementation(project(":larajava-core"))
-    implementation(project(":larajava-http-vertx"))
-    implementation(project(":larajava-console"))
-    implementation(project(":larajava-database"))
-    annotationProcessor(project(":larajava-processor"))
+    implementation(project(":seroni-core"))
+    implementation(project(":seroni-http-vertx"))
+    implementation(project(":seroni-console"))
+    implementation(project(":seroni-database"))
+    annotationProcessor(project(":seroni-processor"))
     runtimeOnly(libs.sqlite.jdbc)
-    runtimeOnly(project(":larajava-logging"))
+    runtimeOnly(project(":seroni-logging"))
 
-    testImplementation(project(":larajava-testing"))
+    testImplementation(project(":seroni-testing"))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.assertj.core)
     testRuntimeOnly(libs.junit.platform.launcher)
-    testAnnotationProcessor(project(":larajava-processor"))
+    testAnnotationProcessor(project(":seroni-processor"))
 }
 
 application {

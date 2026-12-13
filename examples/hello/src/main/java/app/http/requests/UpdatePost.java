@@ -1,17 +1,17 @@
 package app.http.requests;
 
-import static io.belac.larajava.validation.Rule.field;
-import static io.belac.larajava.validation.Rule.max;
-import static io.belac.larajava.validation.Rule.required;
+import static dev.seroni.validation.Rule.field;
+import static dev.seroni.validation.Rule.max;
+import static dev.seroni.validation.Rule.required;
 
 import app.models.Post;
-import io.belac.larajava.database.validation.ModelRules;
-import io.belac.larajava.foundation.Current;
-import io.belac.larajava.validation.Authorization;
-import io.belac.larajava.validation.FormRequest;
-import io.belac.larajava.validation.Input;
-import io.belac.larajava.validation.Rules;
-import io.belac.larajava.validation.Sometimes;
+import dev.seroni.database.validation.ModelRules;
+import dev.seroni.foundation.Current;
+import dev.seroni.validation.Authorization;
+import dev.seroni.validation.FormRequest;
+import dev.seroni.validation.Input;
+import dev.seroni.validation.Rules;
+import dev.seroni.validation.Sometimes;
 
 /// The body of `PUT /api/posts/{post}`: send only the fields to change.
 @Input

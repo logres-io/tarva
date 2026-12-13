@@ -1,9 +1,12 @@
 package app.routes;
 
 import app.handlers.Greetings;
-import io.belac.larajava.foundation.Redirect;
-import io.belac.larajava.http.Response;
-import io.belac.larajava.routing.Router;
+import dev.seroni.foundation.Redirect;
+import dev.seroni.head.Head;
+import dev.seroni.http.Response;
+import dev.seroni.inertia.Inertia;
+import dev.seroni.routing.Router;
+import java.util.Map;
 
 /// Browser routes, like `routes/web.go`.
 public final class Web {
@@ -12,7 +15,7 @@ public final class Web {
 
   public static void routes(Router router) {
     router.get("/", request -> Response.html(
-        "<!doctype html><title>Larajava</title><h1>Larajava</h1>"
+        "<!doctype html><title>Seroni</title><h1>Seroni</h1>"
             + "<p>Try <a href=\"/hello/Ada\">/hello/Ada</a>.</p>"))
         .name("home");
 
@@ -20,5 +23,12 @@ public final class Web {
 
     router.get("/hi/{name}", request -> Redirect.route("hello", "name", request.param("name")))
         .name("hi");
+
+    router.get("/inertia", request -> {
+      Head.setTitle("Hello Inertia");
+      return Inertia.render("Hello",
+          "greeting", "Hello from Seroni",
+          "stats", Inertia.defer(() -> Map.of("java", Runtime.version().feature())));
+    }).middleware("inertia").name("inertia");
   }
 }

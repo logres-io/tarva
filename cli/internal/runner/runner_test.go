@@ -7,7 +7,7 @@ import (
 )
 
 func TestCacheRoundTripAndParseExportOutput(t *testing.T) {
-	cachePath := filepath.Join(t.TempDir(), ".larajava", "classpath.json")
+	cachePath := filepath.Join(t.TempDir(), ".seroni", "classpath.json")
 	orig := &CachedRuntime{
 		BuildHash:       "abc123",
 		MainClass:       "app.Main",
@@ -25,7 +25,7 @@ func TestCacheRoundTripAndParseExportOutput(t *testing.T) {
 		t.Fatalf("loaded mismatch: %+v vs %+v", loaded, orig)
 	}
 
-	out := "some gradle noise\nLARAJAVA_MAIN_CLASS=app.Main\nLARAJAVA_CLASSPATH=/a:/b\n"
+	out := "some gradle noise\nSERONI_MAIN_CLASS=app.Main\nSERONI_CLASSPATH=/a:/b\n"
 	mainCls, cp := parseExportOutput(out)
 	if mainCls != "app.Main" || cp != "/a:/b" {
 		t.Fatalf("parseExportOutput = (%q, %q)", mainCls, cp)

@@ -6,7 +6,7 @@ All house rules apply: Java 27 no preview; one top-level type per file, no neste
 classes; `@NullMarked`; `@ValueBased` records; `ScopedValue`; injected `InstantSource` (no `Instant.now()`);
 no `ThreadLocal`; no mocks.
 
-## Core (`larajava-core`, package `io.belac.larajava.rate`)
+## Core (`seroni-core`, package `dev.seroni.rate`)
 
 1. **`Limit`** (`@ValueBased` record `(int maxAttempts, Duration decay)`):
    - Factories: `Limit.perSecond(n)`, `Limit.perMinute(n)`, `Limit.perHour(n)`, `Limit.perDay(n)`,
@@ -26,23 +26,23 @@ no `ThreadLocal`; no mocks.
    - Implementations:
      - `MemoryRateLimitStore` (`ConcurrentHashMap`, lock-free per-key `compute`, `Lottery.odds(2, 100)` stale GC).
      - `DiscardRateLimitStore` (never throttles).
-5. **`RateLimiter`** (`ServiceKey<RateLimiter> KEY`, booted via `RateLimiter::boot` defaulting to `MemoryRateLimitStore`, or `DatabaseRateLimits::boot` in `larajava-database`):
+5. **`RateLimiter`** (`ServiceKey<RateLimiter> KEY`, booted via `RateLimiter::boot` defaulting to `MemoryRateLimitStore`, or `DatabaseRateLimits::boot` in `seroni-database`):
    - Multi-limit `attempt(key, limits...)`: checks EVERY limit first before consuming so a failing secondary limit does not waste tokens on a passing primary limit, returning the tightest `Quota`.
    - `check(key, limits...)`, `hit(key, limits...)`, `clear(key)`, `remaining(key, limit)`.
 6. **`RateLimit`** static facade delegating to `RateLimiter.KEY.get()` (with fallback to a process-scoped default if not registered? No — like `SessionManager` / `Encrypter`, bound via `RateLimiter.KEY`, and `ApplicationBuilder` registers an in-memory `RateLimiter` by default if none was configured so `Throttle` works out of the box just like Laravel Go/Rust!).
-7. **`Throttle`** middleware (`io.belac.larajava.rate.Throttle`):
+7. **`Throttle`** middleware (`dev.seroni.rate.Throttle`):
    - Factories: `Throttle.perSecond(n)`, `Throttle.perMinute(n)`, `Throttle.perHour(n)`, `Throttle.perDay(n)`, `Throttle.per(n, duration)`, `Throttle.of(Limit)`.
    - Immutable fluent refinements: `.and(Limit...)`, `.bucket(String)`, `.by(String)`, `.global()`.
    - Client key: explicit `by(key)` > `global` > authenticated user `"user:" + Auth.id()` > guest `"ip:" + remoteAddress` (defaulting to `"127.0.0.1"`).
    - Adds `X-RateLimit-Limit` and `X-RateLimit-Remaining` headers to every response (including 429 + `Retry-After`).
 
-## Database (`larajava-database`, package `io.belac.larajava.database.rate`)
+## Database (`seroni-database`, package `dev.seroni.database.rate`)
 
 - `RateLimitSchema.createTable()` (`rate_limits`: `bucket_key` PK, `base_key` indexed, `tokens` double, `updated_at_nanos` bigint, `expires_at` bigint).
 - `DatabaseRateLimitStore` implementing `RateLimitStore` (transactional read-modify-write on SQLite/Postgres/MySQL/MariaDB).
 - `DatabaseRateLimits.boot(BootContext)` for `withServices(RateLimiter.KEY, DatabaseRateLimits::boot)`.
 
-## Testing (`larajava-testing`)
+## Testing (`seroni-testing`)
 
 - `TestClient.withIp(String ip)` (defaults to `"127.0.0.1"`).
 - `TestResponse.assertTooManyRequests()` (asserts 429).

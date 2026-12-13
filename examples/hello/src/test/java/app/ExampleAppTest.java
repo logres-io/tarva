@@ -65,7 +65,20 @@ class ExampleAppTest {
         .contains("api.posts.show")
         .contains("POST      /api/posts/{post}/comments")
         .contains("PUT       /api/posts/{post}")
-        .contains("Showing [11] routes");
+        .contains("Showing [12] routes");
+  }
+
+  @Test
+  void rendersInertiaPageAndLoadsDeferredProps() {
+    t.http.get("/inertia")
+        .assertOk()
+        .assertInertia("Hello")
+        .assertProp("greeting", "Hello from Seroni")
+        .assertPropMissing("stats")
+        .assertDeferred("stats")
+        .loadDeferredProps()
+        .assertOk()
+        .assertProp("stats.java", Runtime.version().feature());
   }
 
   @Test

@@ -2,10 +2,10 @@ package app;
 
 import app.bootstrap.App;
 import app.database.migrations.Migrations;
-import io.belac.larajava.config.Env;
-import io.belac.larajava.console.Console;
-import io.belac.larajava.database.migrations.DatabaseCommands;
-import io.belac.larajava.foundation.Application;
+import dev.seroni.config.Env;
+import dev.seroni.console.Console;
+import dev.seroni.database.migrations.DatabaseCommands;
+import dev.seroni.foundation.Application;
 import java.nio.file.Path;
 
 /// The command line: `serve`, `route:list`, `about`, `migrate`, `migrate:fresh`,

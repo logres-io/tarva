@@ -2,7 +2,7 @@
 # Laravel Rust, compiled in Linux from the crates the host already has (the cargoreg build
 # context is ~/.cargo/registry; what is missing is downloaded), then copied onto a plain Debian
 # image.
-FROM larajava-bench-rustc AS build
+FROM seroni-bench-rustc AS build
 WORKDIR /src
 COPY . .
 RUN --mount=type=bind,from=cargoreg,target=/host-registry \
