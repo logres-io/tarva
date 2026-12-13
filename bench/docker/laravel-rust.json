@@ -1,0 +1,52 @@
+{
+  "name": "laravel-rust",
+  "versions": "laravel-rust 0.3.0, Rust 1.100.1",
+  "port": 8103,
+  "database": "bench_rust",
+  "clean": [
+    [
+      "sh",
+      "-c",
+      "rm -rf ../apps/laravel-rust/.docker"
+    ]
+  ],
+  "build": [
+    [
+      "./build.sh",
+      "rust"
+    ]
+  ],
+  "start": [
+    "/app/laravel-rust"
+  ],
+  "env": {
+    "APP_ENV": "production",
+    "APP_DEBUG": "false",
+    "APP_URL": "http://127.0.0.1:8103",
+    "SERVER_HOST": "0.0.0.0",
+    "SERVER_PORT": "8103",
+    "LOG_CHANNEL": "stderr",
+    "LOG_LEVEL": "warn",
+    "DB_CONNECTION": "postgres",
+    "DATABASE_URL": "postgres://postgres@${PG_HOST}:${PG_PORT}/bench_rust",
+    "DB_MAX_CONNECTIONS": "16",
+    "DB_TIME_PRECISION": "0",
+    "SESSION_DRIVER": "cookie",
+    "CACHE_STORE": "memory",
+    "QUEUE_CONNECTION": "sync",
+    "BROADCAST_CONNECTION": "discard",
+    "MAIL_MAILER": "log",
+    "INERTIA_SSR": "false"
+  },
+  "artifacts": [
+    "../apps/laravel-rust/.docker",
+    "../apps/laravel-rust/public",
+    "../apps/laravel-rust/resources/views",
+    "../apps/laravel-rust/storage"
+  ],
+  "random_keys": [
+    "APP_KEY"
+  ],
+  "notes": "Stock `laravel new --rust` app (mimalloc, Tokio with one worker per CPU it can see, default release profile), compiled inside `rust:1.100.1-slim-bookworm` from the crates already on the Mac and copied onto `debian:bookworm-slim`. The session guard was removed from `src/app.rs` because the benchmark's `users` table has no password column; it only affected web routes. `DB_TIME_PRECISION=0` matches the schema's `timestamp(0)` columns.",
+  "image": "laravel-rust-bench"
+}

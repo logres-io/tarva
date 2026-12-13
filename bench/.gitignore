@@ -1,2 +1,5 @@
 results/logs/
 harness/bench-harness
+apps/larajava/out/
+apps/*/.docker/
+results/*/logs/

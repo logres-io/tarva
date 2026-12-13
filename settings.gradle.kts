@@ -10,6 +10,7 @@ include(
     "larajava-processor",
     "larajava-views",
     "larajava-redis",
+    "larajava-logging",
     "examples:hello",
     "bench:apps:larajava",
 )

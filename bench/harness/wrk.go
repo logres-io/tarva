@@ -41,6 +41,8 @@ type wrkOptions struct {
 	threads     int
 	connections int
 	scriptDir   string
+	// inContainer runs wrk in the load container, against an app that is in one too.
+	inContainer bool
 }
 
 func runWrk(base string, e Endpoint, d time.Duration, o wrkOptions) (Load, error) {
@@ -50,11 +52,16 @@ func runWrk(base string, e Endpoint, d time.Duration, o wrkOptions) (Load, error
 		"-d", fmt.Sprintf("%ds", int(d.Seconds())),
 		"--latency",
 	}
+	scriptDir, command := o.scriptDir, "wrk"
+	if o.inContainer {
+		scriptDir, command = "/scripts", "docker"
+		args = append([]string{"exec", loadContainer, "wrk"}, args...)
+	}
 	if e.Script != "" {
-		args = append(args, "-s", o.scriptDir+"/"+e.Script)
+		args = append(args, "-s", scriptDir+"/"+e.Script)
 	}
 	args = append(args, base+e.Path)
-	out, err := exec.Command("wrk", args...).CombinedOutput()
+	out, err := exec.Command(command, args...).CombinedOutput()
 	if err != nil {
 		return Load{}, fmt.Errorf("wrk %s: %w\n%s", e.Key, err, tail(string(out), 20))
 	}

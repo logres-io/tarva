@@ -94,7 +94,15 @@ public final class Console {
   /// Runs the command the arguments name and returns its exit code.
   public int run(String... args) {
     CommandLine cli = new CommandLine(new RootCommand(app.name()));
-    commands.forEach(cli::addSubcommand);
+    // picocli reads a command's annotations by reflection when it is added. A named command
+    // needs only its own, so `serve` does not pay for the other twenty-odd at every start; the
+    // whole list is read only to print it, or to find a command by an alias.
+    Object named = args.length > 0 ? commands.get(args[0]) : null;
+    if (named != null) {
+      cli.addSubcommand(args[0], named);
+    } else {
+      commands.forEach(cli::addSubcommand);
+    }
     if (out != null) {
       cli.setOut(out);
     }

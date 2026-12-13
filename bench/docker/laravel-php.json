@@ -1,0 +1,59 @@
+{
+  "name": "laravel-php",
+  "versions": "laravel/framework v13.46.0, laravel/octane v2.27.0, Swoole (pecl, in serversideup/php:8.4-cli), PHP 8.4 (OPcache on, JIT off)",
+  "port": 8104,
+  "database": "bench_php",
+  "clean": [
+    [
+      "sh",
+      "-c",
+      "rm -rf ../apps/laravel-php/.docker"
+    ]
+  ],
+  "build": [
+    [
+      "./build.sh",
+      "php"
+    ]
+  ],
+  "start": [
+    "php",
+    "artisan",
+    "octane:start",
+    "--server=swoole",
+    "--host=0.0.0.0",
+    "--port=8104",
+    "--workers=16",
+    "--task-workers=4"
+  ],
+  "env": {
+    "APP_NAME": "Laravel",
+    "APP_ENV": "production",
+    "APP_DEBUG": "false",
+    "APP_URL": "http://127.0.0.1:8104",
+    "APP_MAINTENANCE_DRIVER": "file",
+    "LOG_CHANNEL": "stack",
+    "LOG_STACK": "single",
+    "LOG_LEVEL": "warning",
+    "LOG_DEPRECATIONS_CHANNEL": "null",
+    "DB_CONNECTION": "pgsql",
+    "DB_HOST": "${PG_HOST}",
+    "DB_PORT": "${PG_PORT}",
+    "DB_DATABASE": "bench_php",
+    "DB_USERNAME": "postgres",
+    "DB_PASSWORD": "",
+    "SESSION_DRIVER": "array",
+    "CACHE_STORE": "array",
+    "QUEUE_CONNECTION": "sync",
+    "BROADCAST_CONNECTION": "null",
+    "MAIL_MAILER": "log",
+    "OCTANE_SERVER": "swoole",
+    "PHP_OPCACHE_ENABLE": "1"
+  },
+  "artifacts": [],
+  "notes": "Stock `laravel new --php` app (no starter kit) on Laravel Octane with Swoole, in `serversideup/php:8.4-cli` with the Swoole extension added. 16 workers, so that it holds the same 16 database connections as the others (one per worker; Octane's own default is one worker per core), and 4 task workers, which is what Octane starts on a four-core machine (inside a container Swoole counts the host's CPUs instead). Octane's defaults otherwise, including a worker restart every 500 requests. `composer install --no-dev` and `artisan optimize` run when the image is built, with the benchmark's environment written to `.env` so the cached configuration is the one that runs.",
+  "random_keys": [
+    "APP_KEY"
+  ],
+  "image": "laravel-php-bench"
+}

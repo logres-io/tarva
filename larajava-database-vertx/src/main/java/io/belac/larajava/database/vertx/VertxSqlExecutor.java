@@ -27,8 +27,9 @@ import org.slf4j.LoggerFactory;
 /// Non-blocking Vert.x 5 [SqlExecutor] for PostgreSQL, MySQL, and MariaDB.
 ///
 /// Runs all wire I/O on a single Netty event loop (or a caller-supplied [Vertx] instance) while
-/// calling virtual threads park cleanly on each statement's `Future`. Prepared-statement caching
-/// and PostgreSQL pipelining are enabled automatically.
+/// calling virtual threads park on each statement's `Future`. Prepared statements are cached
+/// per connection. Each statement outside a transaction leases a connection from the pool, so
+/// statements run on as many PostgreSQL backends as the pool has connections.
 final class VertxSqlExecutor implements SqlExecutor {
 
   private static final Logger LOG = LoggerFactory.getLogger(Database.class);
@@ -54,11 +55,14 @@ final class VertxSqlExecutor implements SqlExecutor {
     this.ops = new VertxSqlOps(dialect);
   }
 
-  static VertxSqlExecutor open(DatabaseConfig config, @Nullable Vertx sharedVertx) {
+  /// `transport` is the `IO_TRANSPORT` name for the Vert.x instance made here; a shared
+  /// instance keeps its own.
+  static VertxSqlExecutor open(
+      DatabaseConfig config, @Nullable Vertx sharedVertx, String transport) {
     Dialect dialect = config.url().dialect();
     VertxConnectOptions.requireSupportedDialect(dialect);
     boolean ownsVertx = sharedVertx == null;
-    Vertx vertx = sharedVertx != null ? sharedVertx : createMinimalVertx();
+    Vertx vertx = sharedVertx != null ? sharedVertx : createMinimalVertx(transport);
     try {
       PoolOptions poolOpts = VertxConnectOptions.pool(config);
       Pool pool = switch (dialect) {
@@ -83,8 +87,8 @@ final class VertxSqlExecutor implements SqlExecutor {
     }
   }
 
-  private static Vertx createMinimalVertx() {
-    return Vertx.vertx(
+  private static Vertx createMinimalVertx(String transport) {
+    return IoTransport.vertx(
         new VertxOptions()
             .setEventLoopPoolSize(1)
             .setWorkerPoolSize(1)
@@ -92,7 +96,8 @@ final class VertxSqlExecutor implements SqlExecutor {
             .setFileSystemOptions(
                 new FileSystemOptions()
                     .setFileCachingEnabled(false)
-                    .setClassPathResolvingEnabled(false)));
+                    .setClassPathResolvingEnabled(false)),
+        transport);
   }
 
   private void ensureOpen(String sql) {

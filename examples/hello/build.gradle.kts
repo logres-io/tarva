@@ -11,7 +11,7 @@ dependencies {
     implementation(project(":larajava-database"))
     annotationProcessor(project(":larajava-processor"))
     runtimeOnly(libs.sqlite.jdbc)
-    runtimeOnly(libs.logback.classic)
+    runtimeOnly(project(":larajava-logging"))
 
     testImplementation(project(":larajava-testing"))
     testImplementation(libs.junit.jupiter)
@@ -26,7 +26,12 @@ application {
     applicationDefaultJvmArgs = listOf(
         "-XX:+UseSerialGC",
         "-XX:MaxRAMPercentage=75",
+        "-XX:+UseCompactObjectHeaders",
+        "-XX:CICompilerCount=2",
         "-XX:+UseStringDeduplication",
+        // Without this Netty frees its buffers the slow way on Java 25 and later
+        // (docs/performance.md, "Native access").
+        "--enable-native-access=ALL-UNNAMED",
     )
 }
 

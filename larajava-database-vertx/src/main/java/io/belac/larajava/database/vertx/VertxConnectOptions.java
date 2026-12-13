@@ -20,6 +20,12 @@ import java.util.concurrent.TimeUnit;
 /// and [PoolOptions].
 final class VertxConnectOptions {
 
+  /// How many statements one connection may have in flight. It applies only to statements
+  /// sent on the same connection, which here means inside a transaction: the pool leases a
+  /// connection for each statement outside one and never pipelines across them, so this is
+  /// not what decides throughput. Measured on four CPUs at 1, 16 and 256 with no difference;
+  /// Vert.x's pooled client, which does pipeline across statements, put the whole load on one
+  /// PostgreSQL backend (`docs/performance.md`).
   static final int DEFAULT_PG_PIPELINING_LIMIT = 256;
 
   private VertxConnectOptions() {}

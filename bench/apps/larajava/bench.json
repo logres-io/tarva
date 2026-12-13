@@ -5,33 +5,29 @@
   "database": "bench_larajava",
   "clean": [
     [
-      "../../../gradlew",
-      "-p",
-      "../../..",
-      "--no-daemon",
-      "--console=plain",
-      "-q",
-      "clean"
+      "./bench-build.sh",
+      "clean",
+      "jdbc"
     ]
   ],
   "build": [
     [
-      "../../../gradlew",
-      "-p",
-      "../../..",
-      "--no-daemon",
-      "--console=plain",
-      "-q",
-      "--no-build-cache",
-      ":bench:apps:larajava:installDist"
+      "./bench-build.sh",
+      "aot",
+      "jdbc"
     ]
   ],
   "start": [
     "java",
+    "--enable-native-access=ALL-UNNAMED",
     "-XX:+UseSerialGC",
-    "-Xmx256m",
+    "-Xmx64m",
+    "-XX:CICompilerCount=2",
+    "-XX:+UseCompactObjectHeaders",
+    "-XX:AOTCache=out/jdbc/app.aot",
+    "-XX:AOTMode=on",
     "-cp",
-    "build/install/larajava-bench/lib/*",
+    "out/jdbc/lib/*",
     "app.Main",
     "serve"
   ],
@@ -41,10 +37,11 @@
     "HTTP_HOST": "127.0.0.1",
     "HTTP_PORT": "8101",
     "DATABASE_URL": "postgres://postgres@127.0.0.1:55432/bench_larajava",
-    "DB_MAX_CONNECTIONS": "16"
+    "DB_MAX_CONNECTIONS": "16",
+    "MallocSpaceEfficient": "1"
   },
   "artifacts": [
-    "build/install/larajava-bench/lib"
+    "out/jdbc"
   ],
-  "notes": "JDBC/HikariCP on virtual threads. Serial GC with a 256 MB heap cap; the JDK is not counted in the package size."
+  "notes": "JDBC/HikariCP on virtual threads, on a JVM sized for a small server instead of this machine: Serial GC, a 64 MB heap cap, two JIT compiler threads (the JVM picks four here, from the core count) and an AOT cache recorded during the build. `MallocSpaceEfficient=1` asks macOS's allocator to give freed memory back. The JDK is not counted in the package size."
 }

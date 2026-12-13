@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -52,9 +53,20 @@ const exportInitScript = `allprojects {
 `
 
 // DefaultJVMArgs matches Larajava's low-memory defaults in docs/threads-and-memory.md.
+//
+// The JVM sizes itself from the machine: on a 14-core laptop it starts four JIT compiler
+// threads, and the memory their arenas use while the app warms up is what the process's
+// footprint peaks at (docs/performance.md). Two is what it picks on a small server, and costs
+// no throughput once warm. Compact object headers are the default on Java 27; the flag keeps
+// them on if a later JDK changes its mind. Native access is not only for sqlite-jdbc: without
+// it Netty frees every direct buffer by closing a shared memory arena, which stops all threads
+// at a handshake each time and cost two thirds of the throughput on a route that returns a
+// page of rows (docs/performance.md, "Native access"). JAVA_OPTS replaces the whole list.
 var DefaultJVMArgs = []string{
 	"-XX:+UseSerialGC",
 	"-XX:MaxRAMPercentage=75",
+	"-XX:+UseCompactObjectHeaders",
+	"-XX:CICompilerCount=2",
 	"-XX:+UseStringDeduplication",
 	"--enable-native-access=ALL-UNNAMED",
 }
@@ -104,8 +116,35 @@ func BuildJavaCommand(ctx context.Context, proj *project.Project, j *jdk.JDK, rt
 
 	cmd := exec.CommandContext(ctx, j.JavaBin, args...)
 	cmd.Dir = proj.Dir
-	cmd.Env = withJavaHome(os.Environ(), j.Home)
+	cmd.Env = withLeanMalloc(withJavaHome(os.Environ(), j.Home))
 	return cmd
+}
+
+// withLeanMalloc asks the system allocator to keep less freed memory, unless the environment
+// already says how it should behave. The JIT compiler frees tens of megabytes as the app warms
+// up. macOS's allocator keeps them by default; glibc's keeps a separate pool (an arena) for
+// each of up to eight times as many threads as there are cores, and two is enough for a JVM,
+// whose Java heap does not come from malloc at all (docs/performance.md).
+func withLeanMalloc(env []string) []string {
+	return leanMalloc(env, runtime.GOOS)
+}
+
+func leanMalloc(env []string, goos string) []string {
+	var name, value string
+	switch goos {
+	case "darwin":
+		name, value = "MallocSpaceEfficient", "1"
+	case "linux":
+		name, value = "MALLOC_ARENA_MAX", "2"
+	default:
+		return env
+	}
+	for _, kv := range env {
+		if strings.HasPrefix(kv, name+"=") {
+			return env
+		}
+	}
+	return append(env, name+"="+value)
 }
 
 // RunArtisan resolves the cached classpath and executes an Artisan command directly on Java 27.
@@ -291,8 +330,17 @@ func resolveJVMArgs() []string {
 	if raw := strings.TrimSpace(os.Getenv("JAVA_OPTS")); raw != "" {
 		return strings.Fields(raw)
 	}
-	out := make([]string, len(DefaultJVMArgs))
+	return defaultJVMArgs(runtime.GOOS)
+}
+
+// defaultJVMArgs adds what only one system has. On Linux the JVM can hand freed malloc memory
+// back to the system once a second; other systems have no such call.
+func defaultJVMArgs(goos string) []string {
+	out := make([]string, len(DefaultJVMArgs), len(DefaultJVMArgs)+1)
 	copy(out, DefaultJVMArgs)
+	if goos == "linux" {
+		out = append(out, "-XX:TrimNativeHeapInterval=1000")
+	}
 	return out
 }
 

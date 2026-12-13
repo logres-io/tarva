@@ -12,6 +12,7 @@ import io.vertx.sqlclient.SqlClient;
 import io.vertx.sqlclient.Tuple;
 import java.util.Iterator;
 import java.util.Locale;
+import java.util.concurrent.locks.LockSupport;
 import org.jspecify.annotations.Nullable;
 
 /// Shared statement execution logic for pooled queries ([VertxSqlExecutor]) and transaction-scoped
@@ -85,16 +86,23 @@ final class VertxSqlOps {
     QueryLog.ran(sql, started, connectionName);
   }
 
-  /// Parks the calling virtual thread on `future` until the Netty event loop completes it.
+  /// Parks the calling virtual thread until the event loop completes `future`. The thread is
+  /// unparked straight from the completion; there is no `CompletableFuture` in between.
   <T> T await(String sql, Future<T> future) {
-    try {
-      return future.toCompletionStage().toCompletableFuture().get();
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      throw VertxExceptions.translate(sql, e, dialect);
-    } catch (Throwable t) {
-      throw VertxExceptions.translate(sql, t, dialect);
+    Thread waiter = Thread.currentThread();
+    future.onComplete(done -> LockSupport.unpark(waiter));
+    while (!future.isComplete()) {
+      LockSupport.park(future);
+      if (Thread.interrupted()) {
+        Thread.currentThread().interrupt();
+        throw VertxExceptions.translate(
+            sql, new InterruptedException("interrupted while waiting for the database"), dialect);
+      }
     }
+    if (future.succeeded()) {
+      return future.result();
+    }
+    throw VertxExceptions.translate(sql, future.cause(), dialect);
   }
 
   private String wireSql(String sql) {

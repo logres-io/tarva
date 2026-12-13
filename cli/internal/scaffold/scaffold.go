@@ -151,34 +151,33 @@ func Create(opts Options) (*Result, error) {
 	}
 
 	files := map[string]string{
-		"settings.gradle.kts": settingsGradle(name, larajavaAbs),
-		"build.gradle.kts":    buildGradle(pkg, db),
-		"gradle.properties":   gradleProperties(),
+		"settings.gradle.kts":       settingsGradle(name, larajavaAbs),
+		"build.gradle.kts":          buildGradle(pkg, db),
+		"gradle.properties":         gradleProperties(),
 		"gradle/libs.versions.toml": libsVersionsToml(),
-		"mise.toml":           "[tools]\njava = \"temurin-27\"\n",
-		".gitignore":          gitignore(),
-		".env":                envFile(appTitle, appKey, db, name),
-		".env.example":        envFile(appTitle, "", db, name),
-		"artisan":             ArtisanShim,
-		"database/.gitkeep":   "",
-		"src/main/resources/logback.xml": logbackXml(),
-		filepath.Join("src/main/java", pkgDir, "package-info.java"):                             packageInfo(pkg),
-		filepath.Join("src/main/java", pkgDir, "Main.java"):                                     mainJava(pkg),
-		filepath.Join("src/main/java", pkgDir, "bootstrap", "package-info.java"):                packageInfo(pkg + ".bootstrap"),
-		filepath.Join("src/main/java", pkgDir, "bootstrap", "App.java"):                         appJava(pkg),
-		filepath.Join("src/main/java", pkgDir, "routes", "package-info.java"):                   packageInfo(pkg + ".routes"),
-		filepath.Join("src/main/java", pkgDir, "routes", "Web.java"):                            webRoutesJava(pkg, appTitle),
-		filepath.Join("src/main/java", pkgDir, "routes", "Api.java"):                            apiRoutesJava(pkg),
-		filepath.Join("src/main/java", pkgDir, "handlers", "package-info.java"):                 packageInfo(pkg + ".handlers"),
-		filepath.Join("src/main/java", pkgDir, "handlers", "Home.java"):                         homeHandlerJava(pkg, appTitle),
-		filepath.Join("src/main/java", pkgDir, "models", "package-info.java"):                   packageInfo(pkg + ".models"),
-		filepath.Join("src/main/java", pkgDir, "models", "User.java"):                           userModelJava(pkg),
-		filepath.Join("src/main/java", pkgDir, "database/migrations", "package-info.java"):      packageInfo(pkg + ".database.migrations"),
-		filepath.Join("src/main/java", pkgDir, "database/migrations", "CreateUsersTable.java"):  createUsersMigrationJava(pkg),
-		filepath.Join("src/main/java", pkgDir, "database/migrations", "Migrations.java"):        migrationsJava(pkg),
-		filepath.Join("src/main/java", pkgDir, "services", "package-info.java"):                 packageInfo(pkg + ".services"),
-		filepath.Join("src/main/java", pkgDir, "services", "Services.java"):                     servicesJava(pkg),
-		filepath.Join("src/test/java", pkgDir, "AppTest.java"):                                  appTestJava(pkg),
+		"mise.toml":                 "[tools]\njava = \"temurin-27\"\n",
+		".gitignore":                gitignore(),
+		".env":                      envFile(appTitle, appKey, db, name),
+		".env.example":              envFile(appTitle, "", db, name),
+		"artisan":                   ArtisanShim,
+		"database/.gitkeep":         "",
+		filepath.Join("src/main/java", pkgDir, "package-info.java"):                            packageInfo(pkg),
+		filepath.Join("src/main/java", pkgDir, "Main.java"):                                    mainJava(pkg),
+		filepath.Join("src/main/java", pkgDir, "bootstrap", "package-info.java"):               packageInfo(pkg + ".bootstrap"),
+		filepath.Join("src/main/java", pkgDir, "bootstrap", "App.java"):                        appJava(pkg),
+		filepath.Join("src/main/java", pkgDir, "routes", "package-info.java"):                  packageInfo(pkg + ".routes"),
+		filepath.Join("src/main/java", pkgDir, "routes", "Web.java"):                           webRoutesJava(pkg, appTitle),
+		filepath.Join("src/main/java", pkgDir, "routes", "Api.java"):                           apiRoutesJava(pkg),
+		filepath.Join("src/main/java", pkgDir, "handlers", "package-info.java"):                packageInfo(pkg + ".handlers"),
+		filepath.Join("src/main/java", pkgDir, "handlers", "Home.java"):                        homeHandlerJava(pkg, appTitle),
+		filepath.Join("src/main/java", pkgDir, "models", "package-info.java"):                  packageInfo(pkg + ".models"),
+		filepath.Join("src/main/java", pkgDir, "models", "User.java"):                          userModelJava(pkg),
+		filepath.Join("src/main/java", pkgDir, "database/migrations", "package-info.java"):     packageInfo(pkg + ".database.migrations"),
+		filepath.Join("src/main/java", pkgDir, "database/migrations", "CreateUsersTable.java"): createUsersMigrationJava(pkg),
+		filepath.Join("src/main/java", pkgDir, "database/migrations", "Migrations.java"):       migrationsJava(pkg),
+		filepath.Join("src/main/java", pkgDir, "services", "package-info.java"):                packageInfo(pkg + ".services"),
+		filepath.Join("src/main/java", pkgDir, "services", "Services.java"):                    servicesJava(pkg),
+		filepath.Join("src/test/java", pkgDir, "AppTest.java"):                                 appTestJava(pkg),
 	}
 
 	for rel, content := range frontendFiles() {
@@ -306,7 +305,7 @@ dependencies {
     implementation("io.belac.larajava:larajava-views:0.1.0-SNAPSHOT")
     annotationProcessor("io.belac.larajava:larajava-processor:0.1.0-SNAPSHOT")
     runtimeOnly(%s)
-    runtimeOnly(libs.logback.classic)
+    runtimeOnly("io.belac.larajava:larajava-logging:0.1.0-SNAPSHOT")
 
     testImplementation("io.belac.larajava:larajava-testing:0.1.0-SNAPSHOT")
     testImplementation(libs.junit.jupiter)
@@ -320,7 +319,12 @@ application {
     applicationDefaultJvmArgs = listOf(
         "-XX:+UseSerialGC",
         "-XX:MaxRAMPercentage=75",
+        "-XX:+UseCompactObjectHeaders",
+        "-XX:CICompilerCount=2",
         "-XX:+UseStringDeduplication",
+        // Without this Netty frees its buffers the slow way on Java 25 and later
+        // (docs/performance.md, "Native access").
+        "--enable-native-access=ALL-UNNAMED",
     )
 }
 
@@ -334,7 +338,7 @@ tasks.withType<JavaCompile>().configureEach {
 
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
-    jvmArgs("-XX:+UseSerialGC")
+    jvmArgs("-XX:+UseSerialGC", "--enable-native-access=ALL-UNNAMED")
 }
 
 tasks.named<JavaExec>("run") {
@@ -353,14 +357,12 @@ org.gradle.parallel=true
 
 func libsVersionsToml() string {
 	return `[versions]
-logback = "1.5.18"
 sqlite = "3.47.2.0"
 postgresql = "42.7.14"
 junit = "6.1.3"
 assertj = "3.27.7"
 
 [libraries]
-logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite" }
 postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
@@ -398,28 +400,14 @@ APP_DEBUG=true
 APP_KEY=%s
 APP_URL=http://127.0.0.1:8000
 
+LOG_CHANNEL=stderr
+LOG_LEVEL=info
+
 HTTP_HOST=127.0.0.1
 HTTP_PORT=8000
 
 DATABASE_URL=%s
 `, appTitle, appKey, dbURL)
-}
-
-func logbackXml() string {
-	return `<configuration>
-  <appender name="STDERR" class="ch.qos.logback.core.ConsoleAppender">
-    <target>System.err</target>
-    <encoder>
-      <pattern>%d{HH:mm:ss.SSS} %-5level %logger{20} - %msg %kvp%n%ex</pattern>
-    </encoder>
-  </appender>
-  <logger name="io.netty" level="WARN"/>
-  <logger name="io.vertx" level="WARN"/>
-  <root level="INFO">
-    <appender-ref ref="STDERR"/>
-  </root>
-</configuration>
-`
 }
 
 func packageInfo(pkg string) string {

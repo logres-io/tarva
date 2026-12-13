@@ -5,31 +5,23 @@
   "database": "bench_larajava",
   "clean": [
     [
-      "../../../gradlew",
-      "-p",
-      "../../..",
-      "--no-daemon",
-      "--console=plain",
-      "-q",
-      "clean"
+      "./bench-build.sh",
+      "clean",
+      "default-jvm"
     ]
   ],
   "build": [
     [
-      "../../../gradlew",
-      "-p",
-      "../../..",
-      "--no-daemon",
-      "--console=plain",
-      "-q",
-      "--no-build-cache",
-      ":bench:apps:larajava:installDist"
+      "./bench-build.sh",
+      "jvm",
+      "default-jvm"
     ]
   ],
   "start": [
     "java",
+    "--enable-native-access=ALL-UNNAMED",
     "-cp",
-    "build/install/larajava-bench/lib/*",
+    "out/default-jvm/lib/*",
     "app.Main",
     "serve"
   ],
@@ -42,7 +34,7 @@
     "DB_MAX_CONNECTIONS": "16"
   },
   "artifacts": [
-    "build/install/larajava-bench/lib"
+    "out/default-jvm"
   ],
-  "notes": "The same app with no JVM flags at all: G1 and the JDK's default heap sizing for this machine."
+  "notes": "The same app with no tuning flags and no AOT cache (native access is enabled, as it is for every Larajava launch): G1, and the heap limit and thread counts the JDK derives from this machine."
 }

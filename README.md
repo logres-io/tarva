@@ -15,11 +15,14 @@ request and per query; see [docs/performance.md](docs/performance.md) and
 **Status:** built and tested on Java 27 (`temurin-27.0.1.1+4`, Gradle 9.2.0) against SQLite and
 live PostgreSQL 18. MySQL and MariaDB SQL is generated and asserted as text only.
 
-**Against the other Laravels:** on the same posts API and the same PostgreSQL, Larajava's
-throughput is level with Laravel Rust, ahead of Laravel Go and several times Laravel PHP on
-Octane; it uses three to five times the memory of Go and Rust. The
-numbers and their limits are in [docs/performance.md](docs/performance.md); the benchmark
-itself is in [bench](bench).
+**Against the other Laravels:** on the same posts API and the same PostgreSQL, with each app
+held to four CPUs, Larajava's throughput on a JVM is level with Laravel Rust (15% behind on
+plain routes, 15% ahead reading one row), 1.7 to 3 times Laravel Go and many times Laravel
+PHP on Octane. It is at full speed within three seconds of starting. On a JVM it uses 60 MB
+idle and 110–170 MB under load, several times Go and Rust; compiled to a GraalVM native image
+with profile-guided optimisation the same app uses 7 MB idle and 29 MB under load, the same as
+either, and is faster than the JVM with those memory settings. The numbers and their limits
+are in [docs/performance.md](docs/performance.md); the benchmark itself is in [bench](bench).
 
 ## Requirements
 
@@ -60,7 +63,7 @@ frontend: `resources/js/pages/Welcome.tsx` is rendered by `handlers/Home.java` t
 | Module | What it holds |
 |---|---|
 | `larajava-core` | Config and `.env`, routing, middleware, requests and responses, services, tasks, threads, error rendering, validation and typed inputs, Inertia, Vite, public files |
-| `larajava-http-vertx` | The HTTP server: one Vert.x event loop, one virtual thread per request |
+| `larajava-http-vertx` | The HTTP server: one or two Vert.x event loops (`HTTP_EVENT_LOOPS`), one virtual thread per request |
 | `larajava-database` | Connections on HikariCP with virtual threads, raw queries, transactions, the query builder, the schema builder, migrations, models and relationships, pagination, database validation rules, database session/rate-limit/cache/lock/semaphore stores |
 | `larajava-redis` | Virtual-thread-native RESP2 Redis/Valkey client (zero third-party deps, zero platform threads), `RedisCacheStore` (cache, atomic locks, Lua ZSET semaphores), `RedisRateLimitStore` |
 | `larajava-processor` | The annotation processor: writes model metadata and input binders as plain source during `javac` |

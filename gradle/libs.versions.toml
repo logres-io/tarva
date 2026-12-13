@@ -3,7 +3,6 @@
 [versions]
 jspecify = "1.0.1"
 slf4j = "2.0.20"
-logback = "1.5.18"
 jackson = "3.3.0"
 vertx = "5.2.3"
 picocli = "4.7.7"
@@ -18,7 +17,6 @@ jte = "3.2.5"
 jspecify = { module = "org.jspecify:jspecify", version.ref = "jspecify" }
 slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 slf4j-simple = { module = "org.slf4j:slf4j-simple", version.ref = "slf4j" }
-logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 jackson-databind = { module = "tools.jackson.core:jackson-databind", version.ref = "jackson" }
 vertx-core = { module = "io.vertx:vertx-core", version.ref = "vertx" }
 vertx-pg-client = { module = "io.vertx:vertx-pg-client", version.ref = "vertx" }

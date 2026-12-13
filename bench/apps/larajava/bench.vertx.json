@@ -5,33 +5,29 @@
   "database": "bench_larajava",
   "clean": [
     [
-      "../../../gradlew",
-      "-p",
-      "../../..",
-      "--no-daemon",
-      "--console=plain",
-      "-q",
-      "clean"
+      "./bench-build.sh",
+      "clean",
+      "vertx"
     ]
   ],
   "build": [
     [
-      "../../../gradlew",
-      "-p",
-      "../../..",
-      "--no-daemon",
-      "--console=plain",
-      "-q",
-      "--no-build-cache",
-      ":bench:apps:larajava:installDist"
+      "./bench-build.sh",
+      "aot",
+      "vertx"
     ]
   ],
   "start": [
     "java",
+    "--enable-native-access=ALL-UNNAMED",
     "-XX:+UseSerialGC",
-    "-Xmx256m",
+    "-Xmx64m",
+    "-XX:CICompilerCount=2",
+    "-XX:+UseCompactObjectHeaders",
+    "-XX:AOTCache=out/vertx/app.aot",
+    "-XX:AOTMode=on",
     "-cp",
-    "build/install/larajava-bench/lib/*",
+    "out/vertx/lib/*",
     "app.Main",
     "serve"
   ],
@@ -42,10 +38,11 @@
     "HTTP_PORT": "8101",
     "DATABASE_URL": "postgres://postgres@127.0.0.1:55432/bench_larajava",
     "DB_MAX_CONNECTIONS": "16",
+    "MallocSpaceEfficient": "1",
     "BENCH_DB_BACKEND": "vertx"
   },
   "artifacts": [
-    "build/install/larajava-bench/lib"
+    "out/vertx"
   ],
-  "notes": "The same app with the Vert.x SQL client (`VertxDatabase::boot`) instead of JDBC."
+  "notes": "The same app and JVM settings with the Vert.x SQL client (`VertxDatabase::boot`) instead of JDBC."
 }

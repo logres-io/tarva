@@ -84,10 +84,15 @@ final class VertxSqlSession implements SqlSession {
 
   @Override
   public void close() {
-    try {
-      ops.await("close", connection.close());
-    } catch (RuntimeException e) {
-      LOG.atWarn().setMessage("returning a Vert.x connection to the pool failed").setCause(e).log();
-    }
+    // The connection goes back to the pool on the event loop; this thread has no reason to
+    // wait for that.
+    connection
+        .close()
+        .onFailure(
+            e ->
+                LOG.atWarn()
+                    .setMessage("returning a Vert.x connection to the pool failed")
+                    .setCause(e)
+                    .log());
   }
 }

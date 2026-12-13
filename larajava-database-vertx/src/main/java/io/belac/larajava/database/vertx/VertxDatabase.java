@@ -23,9 +23,15 @@ public final class VertxDatabase {
   private VertxDatabase() {}
 
   /// Service factory reading [DatabaseConfig] from the application's config and owning a minimal
-  /// 1-event-loop [Vertx] instance closed on shutdown.
+  /// 1-event-loop [Vertx] instance closed on shutdown. `IO_TRANSPORT` chooses that instance's
+  /// socket transport, as it does for the HTTP server.
   public static Database boot(BootContext ctx) {
-    Database db = open(DatabaseConfig.from(ctx.config()), ctx.threads(), ctx.clock());
+    DatabaseConfig config = DatabaseConfig.from(ctx.config());
+    Database db =
+        Database.open(
+            VertxSqlExecutor.open(config, null, ctx.config().string("io.transport", "nio")),
+            config.url().dialect(),
+            ctx.clock());
     ctx.onClose(db::close);
     return db;
   }
@@ -42,11 +48,13 @@ public final class VertxDatabase {
 
   /// Opens a Vert.x-backed [Database] with a minimal dedicated 1-event-loop [Vertx] instance.
   public static Database open(DatabaseConfig config, Threads threads, InstantSource clock) {
-    return Database.open(VertxSqlExecutor.open(config, null), config.url().dialect(), clock);
+    return Database.open(
+        VertxSqlExecutor.open(config, null, "nio"), config.url().dialect(), clock);
   }
 
   /// Opens a Vert.x-backed [Database] sharing a caller-managed [Vertx] instance.
   public static Database open(DatabaseConfig config, Vertx sharedVertx, InstantSource clock) {
-    return Database.open(VertxSqlExecutor.open(config, sharedVertx), config.url().dialect(), clock);
+    return Database.open(
+        VertxSqlExecutor.open(config, sharedVertx, "nio"), config.url().dialect(), clock);
   }
 }

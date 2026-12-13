@@ -11,17 +11,15 @@ import org.jspecify.annotations.Nullable;
 /// values so callers see the exact same Java types as JDBC.
 final class VertxRow extends Row {
 
-  private final String[] names;
+  private final List<String> columnNames;
   private final int count;
+  /// Copied out of `columnNames` only when a row is detached; reading by position never needs it.
+  private String @Nullable [] names;
   private io.vertx.sqlclient.Row current;
 
   VertxRow(List<String> columnNames, io.vertx.sqlclient.Row first) {
-    int n = columnNames.size();
-    this.count = n;
-    this.names = new String[n];
-    for (int i = 0; i < n; i++) {
-      this.names[i] = columnNames.get(i);
-    }
+    this.columnNames = columnNames;
+    this.count = columnNames.size();
     this.current = first;
   }
 
@@ -36,7 +34,7 @@ final class VertxRow extends Row {
 
   @Override
   public String columnName(int index) {
-    return names[index];
+    return columnNames.get(index);
   }
 
   @Override
@@ -45,7 +43,12 @@ final class VertxRow extends Row {
     for (int i = 0; i < count; i++) {
       values[i] = raw(i);
     }
-    return Row.detached(names, values);
+    String[] copied = names;
+    if (copied == null) {
+      copied = columnNames.toArray(new String[0]);
+      names = copied;
+    }
+    return Row.detached(copied, values);
   }
 
   @Override

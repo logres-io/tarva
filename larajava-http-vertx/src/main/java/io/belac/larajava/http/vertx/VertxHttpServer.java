@@ -22,12 +22,14 @@ import io.vertx.core.file.FileSystemOptions;
 import io.vertx.core.http.HttpServerOptions;
 import io.vertx.core.http.HttpServerRequest;
 import io.vertx.core.http.HttpServerResponse;
+import io.vertx.core.internal.VertxInternal;
 import io.vertx.core.internal.buffer.BufferInternal;
 import io.vertx.core.net.SocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -40,8 +42,10 @@ import org.slf4j.LoggerFactory;
 
 /// The HTTP server on Vert.x 5, threaded for low memory and few thread hand-offs:
 ///
-/// - **One** Vert.x event loop (a platform thread) does all socket I/O and HTTP framing, and
-///   gathers each request's body.
+/// - A Vert.x event loop (a platform thread) does all socket I/O and HTTP framing for the
+///   connections it is given, and gathers each request's body. There are **two** loops on a
+///   machine with four or more cores and **one** on a smaller one; `HTTP_EVENT_LOOPS` says
+///   otherwise.
 /// - Each request then runs on **one** virtual thread from the app's I/O executor.
 /// - The response goes back to the loop with `runOnContext`; the virtual thread does not wait
 ///   for the write, so it ends at once.
@@ -79,6 +83,9 @@ public final class VertxHttpServer implements HttpServer {
   private final ServerConfig config;
   private final Vertx vertx;
   private final io.vertx.core.http.HttpServer server;
+  /// One more server per extra event loop, all on the same port; Vert.x shares the connections
+  /// out between them.
+  private final List<io.vertx.core.http.HttpServer> more = new java.util.ArrayList<>();
   private final AtomicBoolean draining = new AtomicBoolean();
   private final AtomicInteger inFlight = new AtomicInteger();
   private final int port;
@@ -87,19 +94,20 @@ public final class VertxHttpServer implements HttpServer {
     this.app = app;
     this.config = config;
     this.vertx =
-        Vertx.vertx(
+        IoTransport.vertx(
             new VertxOptions()
-                .setEventLoopPoolSize(1)
+                .setEventLoopPoolSize(config.eventLoops())
                 .setWorkerPoolSize(1)
                 .setInternalBlockingPoolSize(1)
                 .setFileSystemOptions(
                     new FileSystemOptions()
                         .setFileCachingEnabled(false)
-                        .setClassPathResolvingEnabled(false)));
+                        .setClassPathResolvingEnabled(false)),
+            config.transport());
     HttpServerOptions options =
         new HttpServerOptions()
             .setHost(config.host())
-            .setPort(config.port())
+            .setPort(listenPort(config))
             .setMaxHeaderSize(MAX_HEADER_BYTES)
             .setHttp2ClearTextEnabled(false)
             .setCompressionSupported(false)
@@ -122,10 +130,53 @@ public final class VertxHttpServer implements HttpServer {
           cause);
     }
     this.port = server.actualPort();
+    for (int loop = 1; loop < config.eventLoops(); loop++) {
+      // A server belongs to the event loop it starts listening on. Listening from this thread
+      // again would reuse the first one's, so each extra server listens from a new context,
+      // and a new context takes the next loop.
+      io.vertx.core.http.HttpServer another =
+          vertx.createHttpServer(new HttpServerOptions(options));
+      another.invalidRequestHandler(VertxHttpServer::rejectMalformed);
+      another.requestHandler(this::onRequest);
+      CompletableFuture<Void> listening = new CompletableFuture<>();
+      ((VertxInternal) vertx)
+          .createEventLoopContext()
+          .runOnContext(
+              ignored ->
+                  another
+                      .listen()
+                      .onSuccess(listened -> listening.complete(null))
+                      .onFailure(listening::completeExceptionally));
+      try {
+        listening.get(30, TimeUnit.SECONDS);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        closeVertx();
+        throw new IllegalStateException("interrupted while starting the HTTP server", e);
+      } catch (ExecutionException | TimeoutException e) {
+        closeVertx();
+        throw new IllegalStateException("cannot start event loop " + (loop + 1), e);
+      }
+      more.add(another);
+    }
     LOG.atInfo()
         .setMessage("http server listening")
         .addKeyValue("addr", config.host() + ":" + port)
+        .addKeyValue("event_loops", config.eventLoops())
         .log();
+  }
+
+  /// Vert.x shares one listening socket between servers that ask for the same port, but never
+  /// port 0. So several loops on "any free port" (tests, mostly) find a free one first.
+  private static int listenPort(ServerConfig config) {
+    if (config.port() != 0 || config.eventLoops() == 1) {
+      return config.port();
+    }
+    try (java.net.ServerSocket free = new java.net.ServerSocket(0)) {
+      return free.getLocalPort();
+    } catch (java.io.IOException e) {
+      throw new IllegalStateException("cannot find a free port: " + e.getMessage(), e);
+    }
   }
 
   /// The factory to pass to `withServer`.
@@ -301,6 +352,9 @@ public final class VertxHttpServer implements HttpServer {
     Duration grace = config.shutdownGrace();
     long deadline = System.nanoTime() + grace.toNanos();
     var shutdown = server.shutdown(grace);
+    for (io.vertx.core.http.HttpServer another : more) {
+      another.shutdown(grace);
+    }
     while (inFlight.get() > 0 && System.nanoTime() < deadline) {
       LockSupport.parkNanos(5_000_000L);
     }

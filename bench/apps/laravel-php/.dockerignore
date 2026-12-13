@@ -1,0 +1,9 @@
+vendor
+node_modules
+.docker
+.git
+.env
+bench
+bootstrap/cache/*.php
+storage/logs/*
+storage/framework/views/*.php

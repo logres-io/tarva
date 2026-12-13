@@ -18,6 +18,8 @@ type Server struct {
 	cmd  *exec.Cmd
 	pgid int
 	log  *os.File
+	// container is true when the process group is a `docker run` and the app is in appContainer.
+	container bool
 }
 
 // run executes a build-style command in the app's directory and fails on a non-zero exit.
@@ -43,6 +45,9 @@ func tail(s string, lines int) string {
 // start launches the app in its own process group and returns once GET /api/text answers 200,
 // with the time that took.
 func start(m *Manifest, logPath string) (*Server, time.Duration, error) {
+	if m.Image != "" {
+		return startContainer(m, logPath)
+	}
 	if portOpen(m.Port) {
 		return nil, 0, fmt.Errorf("port %d is already in use", m.Port)
 	}
@@ -91,6 +96,10 @@ func start(m *Manifest, logPath string) (*Server, time.Duration, error) {
 
 // stop sends SIGTERM to the process group, then SIGKILL if it lingers, and waits for the port.
 func (s *Server) stop(port int) {
+	if s.container {
+		exec.Command("docker", "stop", "-t", "10", appContainer).Run()
+		defer exec.Command("docker", "rm", "-f", appContainer).Run()
+	}
 	syscall.Kill(-s.pgid, syscall.SIGTERM)
 	for i := 0; i < 100 && (groupAlive(s.pgid) || portOpen(port)); i++ {
 		time.Sleep(100 * time.Millisecond)
@@ -115,32 +124,62 @@ func portOpen(port int) bool {
 	return true
 }
 
-// Usage is the resident memory and accumulated CPU time of a whole process group.
+// ProcInfo is what the kernel counts for one process beyond what ps reports.
+type ProcInfo struct {
+	// FootprintBytes is the memory the process is charged for: its dirty and compressed pages,
+	// but not file-backed pages the system can drop and reload. It is what Activity Monitor
+	// shows, and unlike resident size it does not fall when the system compresses idle pages.
+	FootprintBytes     int64
+	PeakFootprintBytes int64
+	ContextSwitches    int64
+	Syscalls           int64
+	Threads            int
+}
+
+// Usage is the memory, accumulated CPU time and kernel counters of a whole process group.
 type Usage struct {
-	RSSBytes   int64
-	CPUSeconds float64
-	Processes  int
+	RSSBytes           int64
+	FootprintBytes     int64
+	PeakFootprintBytes int64
+	CPUSeconds         float64
+	ContextSwitches    int64
+	Syscalls           int64
+	Threads            int
+	Processes          int
+	// DBConnections is filled only by a Sampler: the most connections seen open to the database.
+	DBConnections int
 }
 
 // usage sums every process in the server's group, so worker processes count too.
 func (s *Server) usage() (Usage, error) {
-	out, err := exec.Command("ps", "-axo", "pgid=,rss=,time=").Output()
+	if s.container {
+		return containerUsage()
+	}
+	out, err := exec.Command("ps", "-axo", "pid=,pgid=,rss=,time=").Output()
 	if err != nil {
 		return Usage{}, err
 	}
 	var u Usage
 	for _, line := range strings.Split(string(out), "\n") {
 		f := strings.Fields(line)
-		if len(f) != 3 {
+		if len(f) != 4 {
 			continue
 		}
-		if pgid, _ := strconv.Atoi(f[0]); pgid != s.pgid {
+		if pgid, _ := strconv.Atoi(f[1]); pgid != s.pgid {
 			continue
 		}
-		rssKB, _ := strconv.ParseInt(f[1], 10, 64)
+		rssKB, _ := strconv.ParseInt(f[2], 10, 64)
 		u.RSSBytes += rssKB * 1024
-		u.CPUSeconds += cpuSeconds(f[2])
+		u.CPUSeconds += cpuSeconds(f[3])
 		u.Processes++
+		pid, _ := strconv.Atoi(f[0])
+		if info, ok := readProc(pid); ok {
+			u.FootprintBytes += info.FootprintBytes
+			u.PeakFootprintBytes += info.PeakFootprintBytes
+			u.ContextSwitches += info.ContextSwitches
+			u.Syscalls += info.Syscalls
+			u.Threads += info.Threads
+		}
 	}
 	if u.Processes == 0 {
 		return u, fmt.Errorf("no processes left in group %d", s.pgid)
@@ -163,24 +202,29 @@ func cpuSeconds(s string) float64 {
 	return total + days*86400
 }
 
-// Sampler tracks the peak resident memory of a server while a load run is in flight.
+// Sampler tracks the peak memory and thread count of a server while a load run is in flight.
 type Sampler struct {
 	server *Server
 	stopCh chan struct{}
 	wg     sync.WaitGroup
-	peak   int64
+	peak   Usage
 }
 
-func sample(server *Server) *Sampler {
+func sample(server *Server, database string) *Sampler {
 	s := &Sampler{server: server, stopCh: make(chan struct{})}
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
 		ticker := time.NewTicker(500 * time.Millisecond)
 		defer ticker.Stop()
-		for {
-			if u, err := server.usage(); err == nil && u.RSSBytes > s.peak {
-				s.peak = u.RSSBytes
+		for tick := 0; ; tick++ {
+			if tick%4 == 2 {
+				s.peak.DBConnections = max(s.peak.DBConnections, dbConnections(database))
+			}
+			if u, err := server.usage(); err == nil {
+				s.peak.RSSBytes = max(s.peak.RSSBytes, u.RSSBytes)
+				s.peak.FootprintBytes = max(s.peak.FootprintBytes, u.FootprintBytes)
+				s.peak.Threads = max(s.peak.Threads, u.Threads)
 			}
 			select {
 			case <-s.stopCh:
@@ -192,7 +236,8 @@ func sample(server *Server) *Sampler {
 	return s
 }
 
-func (s *Sampler) stop() int64 {
+// stop returns the highest resident size, footprint and thread count seen.
+func (s *Sampler) stop() Usage {
 	close(s.stopCh)
 	s.wg.Wait()
 	return s.peak

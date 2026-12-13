@@ -22,6 +22,11 @@ type Manifest struct {
 	Env       map[string]string `json:"env"`
 	Artifacts []string          `json:"artifacts"`
 	Notes     string            `json:"notes"`
+	// Image makes this a containerised app: Start is the command run inside the image, on the
+	// CPUs the harness was told to pin apps to. DockerArgs are extra `docker run` arguments.
+	// In Env, ${PG_HOST} and ${PG_PORT} stand for PostgreSQL as a container sees it.
+	Image      string   `json:"image"`
+	DockerArgs []string `json:"docker_args"`
 	// RandomKeys names environment variables that get a fresh `base64:` 32-byte key each run, so
 	// no application key is ever written to the repository.
 	RandomKeys []string `json:"random_keys"`
@@ -62,6 +67,9 @@ func loadManifest(path string) (*Manifest, error) {
 func (m *Manifest) environ() []string {
 	env := os.Environ()
 	for k, v := range m.Env {
+		if m.Image != "" {
+			v = expand(v)
+		}
 		env = append(env, k+"="+v)
 	}
 	return env

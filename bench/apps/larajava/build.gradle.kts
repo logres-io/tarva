@@ -12,7 +12,12 @@ dependencies {
     implementation(project(":larajava-database-vertx"))
     annotationProcessor(project(":larajava-processor"))
     runtimeOnly(libs.postgresql)
-    runtimeOnly(libs.logback.classic)
+    runtimeOnly(project(":larajava-logging"))
+    // Netty's native transports for Linux, used only when IO_TRANSPORT asks for one.
+    for (arch in listOf("linux-aarch_64", "linux-x86_64")) {
+        runtimeOnly("io.netty:netty-transport-native-epoll:4.2.20.Final:$arch")
+        runtimeOnly("io.netty:netty-transport-native-io_uring:4.2.20.Final:$arch")
+    }
 }
 
 application {

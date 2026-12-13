@@ -9,8 +9,18 @@ plugins {
 
 val javaVersion = 27
 
+// The release the class files target: 27, always. The one exception is the GraalVM native-image
+// comparison in bench/ (docs/design/benchmarks.md): the newest GraalVM reads Java 25 class
+// files, so `-Plarajava.release=25` compiles to that level into `build/release25`, leaving the
+// normal build outputs alone. The compiler is still the JDK 27 one.
+val javaRelease = providers.gradleProperty("larajava.release").map(String::toInt).getOrElse(javaVersion)
+
 subprojects {
     apply(plugin = "java-library")
+
+    if (javaRelease != javaVersion) {
+        layout.buildDirectory.set(layout.projectDirectory.dir("build/release$javaRelease"))
+    }
 
     group = "io.belac.larajava"
     version = "0.1.0-SNAPSHOT"
@@ -27,7 +37,7 @@ subprojects {
 
     tasks.withType<JavaCompile>().configureEach {
         options.encoding = "UTF-8"
-        options.release.set(javaVersion)
+        options.release.set(javaRelease)
         options.compilerArgs.addAll(
             listOf("-Xlint:all,-serial,-processing,-try,-classfile", "-parameters"),
         )
@@ -36,7 +46,8 @@ subprojects {
     tasks.withType<Test>().configureEach {
         useJUnitPlatform()
         // The same memory settings the example app ships with (docs/threads-and-memory.md).
-        jvmArgs("-XX:+UseSerialGC")
+        // Native access as every Larajava launch has it: Netty and sqlite-jdbc both use it.
+        jvmArgs("-XX:+UseSerialGC", "--enable-native-access=ALL-UNNAMED")
         testLogging {
             events("failed")
             exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
