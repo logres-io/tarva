@@ -57,6 +57,8 @@ public final class Console {
     commands.put("make:seeder", new MakeSeederCommand(generator));
     commands.put("docs", new DocsCommand());
     commands.put("skills:install", new SkillsInstallCommand(generatorContext));
+    commands.put("wayfinder:generate", new WayfinderGenerateCommand(app, generatorContext));
+    commands.put("openapi:generate", new OpenApiGenerateCommand(app, generatorContext));
   }
 
   public static Console of(Application app) {
