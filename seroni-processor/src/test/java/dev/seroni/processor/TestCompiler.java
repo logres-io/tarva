@@ -48,6 +48,7 @@ final class TestCompiler {
       path.append(System.getProperty("java.class.path"));
       List<String> all = new ArrayList<>(List.of(
           "--release", String.valueOf(Runtime.version().feature()),
+          "-parameters",
           "-classpath", path.toString()));
       if (!process) {
         all.add("-proc:none");
@@ -55,7 +56,8 @@ final class TestCompiler {
       all.addAll(options);
       JavaCompiler.CompilationTask task = javac.getTask(null, files, diagnostics, all, null, sources);
       if (process) {
-        task.setProcessors(List.of(new ModelProcessor(), new InputProcessor()));
+        task.setProcessors(
+            List.of(new ModelProcessor(), new InputProcessor(), new SqlQueriesProcessor()));
       }
       boolean success = task.call();
       return new Compilation(success, diagnostics.getDiagnostics(), read(generated), classes);

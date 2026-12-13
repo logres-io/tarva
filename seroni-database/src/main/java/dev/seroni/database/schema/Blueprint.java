@@ -63,6 +63,16 @@ public final class Blueprint {
     return column(name, ColumnKind.BIG_INTEGER);
   }
 
+  /// An optimistic-locking version column named `version` (`BIGINT NOT NULL DEFAULT 1`).
+  public ColumnDefinition version() {
+    return version("version");
+  }
+
+  /// An optimistic-locking version column with a custom name (`BIGINT NOT NULL DEFAULT 1`).
+  public ColumnDefinition version(String name) {
+    return bigInteger(name).defaultValue(1);
+  }
+
   public ColumnDefinition smallInteger(String name) {
     return column(name, ColumnKind.SMALL_INTEGER);
   }

@@ -1,8 +1,11 @@
 package dev.seroni.database.model;
 
+import dev.seroni.database.DB;
 import dev.seroni.database.Database;
+import dev.seroni.database.Identifiers;
 import dev.seroni.database.MultipleRowsException;
 import dev.seroni.database.NotFoundException;
+import dev.seroni.database.Row;
 import dev.seroni.database.RowMapper;
 import dev.seroni.database.Values;
 import dev.seroni.database.pagination.CursorPage;
@@ -17,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
@@ -755,7 +759,88 @@ public final class ModelQuery<T> {
         : paginator.withItems(loadAll(paginator.items()));
   }
 
+  /// Type-safe inner join ensuring `localKey` belongs to `T`, `foreignKey` belongs to `J`, and
+  /// both columns share the exact same key type `K`.
+  public <J, K> ModelQuery<T> join(
+      Class<J> target, TypedColumn<T, K> localKey, TypedColumn<J, K> foreignKey) {
+    ModelMeta<J> targetMeta = ModelMeta.of(target);
+    query.join(
+        targetMeta.table(),
+        tableRef + "." + localKey.name(),
+        "=",
+        targetMeta.table() + "." + foreignKey.name());
+    return this;
+  }
+
+  /// Type-safe left join ensuring `localKey` belongs to `T`, `foreignKey` belongs to `J`, and
+  /// both columns share the exact same key type `K`.
+  public <J, K> ModelQuery<T> leftJoin(
+      Class<J> target, TypedColumn<T, K> localKey, TypedColumn<J, K> foreignKey) {
+    ModelMeta<J> targetMeta = ModelMeta.of(target);
+    query.leftJoin(
+        targetMeta.table(),
+        tableRef + "." + localKey.name(),
+        "=",
+        targetMeta.table() + "." + foreignKey.name());
+    return this;
+  }
+
+  /// Type-safe two-column projection directly into a DTO constructor (`PostSummary::new`).
+  public <A, B, R> List<R> selectInto(
+      BiFunction<A, B, R> constructor, TypedColumn<T, A> a, TypedColumn<T, B> b) {
+    applyTrashedScope();
+    Class<A> typeA = a.type();
+    Class<B> typeB = b.type();
+    return query.select(column(a.name()), column(b.name()))
+        .get(row -> constructor.apply(readNonNull(row, 0, typeA), readNonNull(row, 1, typeB)));
+  }
+
+  /// Type-safe three-column projection directly into a DTO constructor.
+  public <A, B, C, R> List<R> selectInto(
+      TriFunction<A, B, C, R> constructor,
+      TypedColumn<T, A> a,
+      TypedColumn<T, B> b,
+      TypedColumn<T, C> c) {
+    applyTrashedScope();
+    Class<A> typeA = a.type();
+    Class<B> typeB = b.type();
+    Class<C> typeC = c.type();
+    return query.select(column(a.name()), column(b.name()), column(c.name()))
+        .get(row -> constructor.apply(
+            readNonNull(row, 0, typeA),
+            readNonNull(row, 1, typeB),
+            readNonNull(row, 2, typeC)));
+  }
+
+  private static <V> V readNonNull(Row row, int index, Class<V> type) {
+    V value = row.get(index, type);
+    if (value == null) {
+      throw new IllegalStateException("unexpected NULL value at column index " + index);
+    }
+    return value;
+  }
+
   // ---- Write -----------------------------------------------------------------------------
+
+  /// Type-safe bulk update using [TypedColumn#set(Object)] and [TypedColumn#incrementBy(Number)].
+  @SafeVarargs
+  public final long update(ColumnAssignment<T>... assignments) {
+    if (assignments.length == 0) {
+      return 0;
+    }
+    @Nullable Object[] pairs = new Object[assignments.length * 2];
+    for (int i = 0; i < assignments.length; i++) {
+      ColumnAssignment<T> a = assignments[i];
+      pairs[i * 2] = a.column();
+      if (a.increment()) {
+        String quoted = Identifiers.quote(db.dialect(), a.column());
+        pairs[i * 2 + 1] = DB.raw(quoted + " + ?", a.value());
+      } else {
+        pairs[i * 2 + 1] = a.value();
+      }
+    }
+    return update(Values.of(pairs));
+  }
 
   /// Updates every matching row, setting `updated_at` too when the model has it and it is not
   /// given; returns how many rows changed. Values may be `DB.raw(...)`.

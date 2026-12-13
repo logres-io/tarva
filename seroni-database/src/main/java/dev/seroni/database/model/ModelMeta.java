@@ -57,6 +57,11 @@ public interface ModelMeta<T> extends RowMapper<T> {
     return null;
   }
 
+  /// The optimistic-locking version column for `@Version` models, or null when unversioned.
+  default @Nullable String versionColumn() {
+    return null;
+  }
+
   /// Whether `column` accepts `NULL` (its component is `@Nullable`). Throws
   /// [IllegalArgumentException] for an unknown column.
   boolean isNullable(String column);

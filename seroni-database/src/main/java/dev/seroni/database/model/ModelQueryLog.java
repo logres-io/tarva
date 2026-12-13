@@ -43,6 +43,11 @@ public final class ModelQueryLog {
 
   /// Records a statement the model layer runs without a [Query], while a [#capture] runs.
   static void record(String sql) {
+    recordStatement(sql);
+  }
+
+  /// Records a SQL statement executed by typed SQL or model internals while a [#capture] runs.
+  public static void recordStatement(String sql) {
     if (STATEMENTS.isBound()) {
       STATEMENTS.get().add(sql);
     }

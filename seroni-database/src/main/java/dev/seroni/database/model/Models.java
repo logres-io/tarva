@@ -5,11 +5,14 @@ import dev.seroni.database.Database;
 import dev.seroni.database.Identifiers;
 import dev.seroni.database.In;
 import dev.seroni.database.NotFoundException;
+import dev.seroni.database.OptimisticLockException;
 import dev.seroni.database.Raw;
 import dev.seroni.database.Row;
 import dev.seroni.database.Values;
 import dev.seroni.database.query.Query;
 import dev.seroni.foundation.Current;
+import dev.seroni.http.Request;
+import dev.seroni.http.Response;
 import dev.seroni.support.Str;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -22,6 +25,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
 /// Reads and writes models on the bound database (`DB.connection()`), like Laravel Go's
@@ -231,13 +235,14 @@ public final class Models {
     return created;
   }
 
-  /// `values` with the timestamps not given and, for a UUID key, a new key.
+  /// `values` with the timestamps not given, initial `@Version` (`1`), and a client-assigned key.
   private static Values withGenerated(Database db, ModelMeta<?> meta, Values values) {
     String createdAt = meta.createdAtColumn();
     String updatedAt = meta.updatedAtColumn();
+    String versionCol = meta.versionColumn();
     String key = meta.keyColumn();
     Instant now = now(db);
-    @Nullable Object[] added = new Object[6];
+    @Nullable Object[] added = new Object[8];
     int n = 0;
     if (createdAt != null && !values.has(createdAt)) {
       added[n++] = createdAt;
@@ -246,6 +251,10 @@ public final class Models {
     if (updatedAt != null && !values.has(updatedAt)) {
       added[n++] = updatedAt;
       added[n++] = now;
+    }
+    if (versionCol != null && !values.has(versionCol)) {
+      added[n++] = versionCol;
+      added[n++] = 1L;
     }
     if (meta.keyType() == KeyType.UUID && values.get(key) == null) {
       added[n++] = key;
@@ -391,6 +400,7 @@ public final class Models {
     String createdAt = meta.createdAtColumn();
     String updatedAt = meta.updatedAtColumn();
     String softDelete = meta.softDeleteColumn();
+    String versionCol = meta.versionColumn();
     @Nullable Object[] pairs = new Object[all.size() * 2];
     int n = 0;
     for (int i = 0; i < all.size(); i++) {
@@ -399,6 +409,7 @@ public final class Models {
           || col.equals(createdAt)
           || col.equals(updatedAt)
           || col.equals(softDelete)
+          || col.equals(versionCol)
           || contains(exceptColumns, col)) {
         continue;
       }
@@ -468,17 +479,20 @@ public final class Models {
     boolean suppress = eventsSuppressed();
     boolean hasHooks = !suppress && db.hooks().hasObservers(meta.type());
     Values effective = hasHooks ? db.hooks().beforeUpdate(meta.type(), model, values) : values;
+    String versionCol = meta.versionColumn();
     for (int i = 0; i < effective.size(); i++) {
       String column = effective.column(i);
       requireColumn(meta, column);
-      if (column.equals(meta.keyColumn()) || column.equals(meta.createdAtColumn())) {
+      if (column.equals(meta.keyColumn())
+          || column.equals(meta.createdAtColumn())
+          || column.equals(versionCol)) {
         throw new IllegalArgumentException(
             meta.type().getSimpleName() + ": '" + column + "' cannot be updated");
       }
     }
     Object key = Keys.savedKey(meta, model, "update");
     T updated = model;
-    @Nullable Object[] changes = new Object[effective.size() * 2 + 2];
+    @Nullable Object[] changes = new Object[effective.size() * 2 + 4];
     int n = 0;
     boolean raw = false;
     boolean customWrite = meta.hasCustomWrite();
@@ -509,7 +523,16 @@ public final class Models {
       changes[n++] = updatedAt;
       changes[n++] = now;
     }
-    writeRow(db, meta, key, Values.of(Arrays.copyOf(changes, n)));
+    if (versionCol != null) {
+      long expectedVersion = currentVersion(meta, model, versionCol);
+      long nextVersion = expectedVersion + 1;
+      updated = meta.with(updated, versionCol, nextVersion);
+      changes[n++] = versionCol;
+      changes[n++] = nextVersion;
+      writeVersionedRow(db, meta, key, versionCol, expectedVersion, Values.of(Arrays.copyOf(changes, n)));
+    } else {
+      writeRow(db, meta, key, Values.of(Arrays.copyOf(changes, n)));
+    }
     T result = raw ? find(meta.type(), key) : updated;
     if (hasHooks) {
       db.hooks().afterUpdate(meta.type(), model, result);
@@ -541,10 +564,15 @@ public final class Models {
       model = modified;
     }
     String updatedAt = meta.updatedAtColumn();
+    String versionCol = meta.versionColumn();
+    long expectedVersion = versionCol == null ? 0L : currentVersion(meta, model, versionCol);
     T saved = updatedAt == null ? model : meta.with(model, updatedAt, now(db));
+    if (versionCol != null) {
+      saved = meta.with(saved, versionCol, expectedVersion + 1);
+    }
     boolean customWrite = meta.hasCustomWrite();
     ModelShape shape = ModelColumns.of(meta.type());
-    String sql = shape.save(db.dialect());
+    String sql = versionCol == null ? shape.save(db.dialect()) : null;
     if (sql != null) {
       // The statement the builder would write below, made once per model and dialect.
       String[] columns = shape.saved();
@@ -586,7 +614,12 @@ public final class Models {
         pairs[n++] = customWrite ? meta.encodeColumn(column, val) : val;
       }
     }
-    writeRow(db, meta, key, Values.of(Arrays.copyOf(pairs, n)));
+    Values toWrite = Values.of(Arrays.copyOf(pairs, n));
+    if (versionCol != null) {
+      writeVersionedRow(db, meta, key, versionCol, expectedVersion, toWrite);
+    } else {
+      writeRow(db, meta, key, toWrite);
+    }
     if (hasHooks) {
       db.hooks().afterUpdate(meta.type(), model, saved);
     }
@@ -618,7 +651,16 @@ public final class Models {
       updated = meta.with(updated, updatedAt, now);
       set = set.with(updatedAt, now);
     }
-    writeRow(db, meta, key, set);
+    String versionCol = meta.versionColumn();
+    if (versionCol != null) {
+      long expectedVersion = currentVersion(meta, model, versionCol);
+      long nextVersion = expectedVersion + 1;
+      updated = meta.with(updated, versionCol, nextVersion);
+      set = set.with(versionCol, nextVersion);
+      writeVersionedRow(db, meta, key, versionCol, expectedVersion, set);
+    } else {
+      writeRow(db, meta, key, set);
+    }
     return updated;
   }
 
@@ -637,10 +679,133 @@ public final class Models {
     return increment(model, column, -1L);
   }
 
+  /// Reloads `type` by `id`, applies `mutate`, and calls [#update(Object, Values)], retrying up
+  /// to `maxAttempts` times on [OptimisticLockException].
+  public static <T> T updateWithRetry(
+      Class<T> type, Object id, int maxAttempts, Function<T, Values> mutate) {
+    if (maxAttempts < 1) {
+      throw new IllegalArgumentException("maxAttempts must be at least 1, not " + maxAttempts);
+    }
+    for (int attempt = 1; ; attempt++) {
+      T fresh = find(type, id);
+      try {
+        return update(fresh, mutate.apply(fresh));
+      } catch (OptimisticLockException e) {
+        if (attempt >= maxAttempts) {
+          throw e;
+        }
+      }
+    }
+  }
+
+  /// Runs `body` and retries up to `maxAttempts` times when [OptimisticLockException] is thrown.
+  public static <R extends @Nullable Object> R retryOnConflict(
+      int maxAttempts, Callable<R> body) throws Exception {
+    if (maxAttempts < 1) {
+      throw new IllegalArgumentException("maxAttempts must be at least 1, not " + maxAttempts);
+    }
+    for (int attempt = 1; ; attempt++) {
+      try {
+        return body.call();
+      } catch (OptimisticLockException e) {
+        if (attempt >= maxAttempts) {
+          throw e;
+        }
+      }
+    }
+  }
+
+  /// Weak HTTP `ETag` for a `@Version` model (`W/"<id>-v<version>"`).
+  public static <T> String etag(T model) {
+    ModelMeta<T> meta = metaOf(model);
+    String versionCol = meta.versionColumn();
+    if (versionCol == null) {
+      throw new IllegalArgumentException(
+          meta.type().getSimpleName() + " does not declare a @Version column");
+    }
+    Object key = Keys.savedKey(meta, model, "etag");
+    long version = currentVersion(meta, model, versionCol);
+    return "W/\"" + key + "-v" + version + "\"";
+  }
+
+  /// Returns `response` with the weak `ETag` header for `model` (`W/"<id>-v<version>"`).
+  public static <T> Response withEtag(Response response, T model) {
+    return response.withHeader("ETag", etag(model));
+  }
+
+  /// Verifies an incoming `If-Match` header against a `@Version` model, throwing
+  /// [OptimisticLockException] (`409 Conflict`) when the header names a stale version.
+  /// No-op when `If-Match` is absent or `*`.
+  public static <T> void checkIfMatch(T model, Request request) {
+    String ifMatch = request.header("If-Match");
+    if (ifMatch == null || ifMatch.isBlank() || "*".equals(ifMatch.strip())) {
+      return;
+    }
+    ModelMeta<T> meta = metaOf(model);
+    String versionCol = meta.versionColumn();
+    if (versionCol == null) {
+      throw new IllegalArgumentException(
+          meta.type().getSimpleName() + " does not declare a @Version column");
+    }
+    Object key = Keys.savedKey(meta, model, "checkIfMatch");
+    long actual = currentVersion(meta, model, versionCol);
+    long expected = parseIfMatchVersion(ifMatch, meta, key, actual);
+    if (expected != actual) {
+      throw new OptimisticLockException(meta.type(), key, expected);
+    }
+  }
+
+  private static long parseIfMatchVersion(
+      String raw, ModelMeta<?> meta, Object key, long actual) {
+    String trimmed = raw.strip();
+    if (trimmed.startsWith("W/") || trimmed.startsWith("w/")) {
+      trimmed = trimmed.substring(2).strip();
+    }
+    if (trimmed.length() >= 2 && trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
+      trimmed = trimmed.substring(1, trimmed.length() - 1);
+    }
+    int vIdx = trimmed.lastIndexOf("-v");
+    String num = vIdx >= 0 ? trimmed.substring(vIdx + 2) : trimmed;
+    try {
+      return Long.parseLong(num);
+    } catch (NumberFormatException e) {
+      throw new OptimisticLockException(meta.type(), key, -1L);
+    }
+  }
+
+  private static <T> long currentVersion(ModelMeta<T> meta, T model, String versionCol) {
+    Object raw = meta.value(model, versionCol);
+    if (raw instanceof Number n) {
+      return n.longValue();
+    }
+    throw new IllegalStateException(
+        meta.type().getSimpleName() + ": @Version column '" + versionCol + "' is not numeric");
+  }
+
   /// `update table set … where key = ?`; [NotFoundException] when no row matched.
   private static <T> void writeRow(Database db, ModelMeta<T> meta, Object key, Values set) {
     Query query = ModelQueryLog.table(db, meta.table()).whereEq(meta.keyColumn(), key);
     if (query.update(set) == 0) {
+      throw new NotFoundException();
+    }
+  }
+
+  /// `update table set … where key = ? and version = ?`; throws [OptimisticLockException] if the
+  /// row still exists with a different version, or [NotFoundException] if it was deleted.
+  private static <T> void writeVersionedRow(
+      Database db,
+      ModelMeta<T> meta,
+      Object key,
+      String versionCol,
+      long expectedVersion,
+      Values set) {
+    Query query = ModelQueryLog.table(db, meta.table())
+        .whereEq(meta.keyColumn(), key)
+        .whereEq(versionCol, expectedVersion);
+    if (query.update(set) == 0) {
+      if (db.table(meta.table()).whereEq(meta.keyColumn(), key).exists()) {
+        throw new OptimisticLockException(meta.type(), key, expectedVersion);
+      }
       throw new NotFoundException();
     }
   }
@@ -659,6 +824,7 @@ public final class Models {
       db.hooks().beforeDelete(meta.type(), model);
     }
     String softDelete = meta.softDeleteColumn();
+    String versionCol = meta.versionColumn();
     boolean deleted;
     T deletedModel = model;
     if (softDelete != null) {
@@ -670,10 +836,31 @@ public final class Models {
         set = set.with(updatedAt, now);
         deletedModel = meta.with(deletedModel, updatedAt, now);
       }
+      Query q = ModelQueryLog.table(db, meta.table())
+          .whereEq(meta.keyColumn(), key)
+          .whereNull(softDelete);
+      if (versionCol != null) {
+        long expectedVersion = currentVersion(meta, model, versionCol);
+        set = set.with(versionCol, expectedVersion + 1);
+        deletedModel = meta.with(deletedModel, versionCol, expectedVersion + 1);
+        q.whereEq(versionCol, expectedVersion);
+        deleted = q.update(set) > 0;
+        if (!deleted
+            && db.table(meta.table()).whereEq(meta.keyColumn(), key).whereNull(softDelete).exists()) {
+          throw new OptimisticLockException(meta.type(), key, expectedVersion);
+        }
+      } else {
+        deleted = q.update(set) > 0;
+      }
+    } else if (versionCol != null) {
+      long expectedVersion = currentVersion(meta, model, versionCol);
       deleted = ModelQueryLog.table(db, meta.table())
           .whereEq(meta.keyColumn(), key)
-          .whereNull(softDelete)
-          .update(set) > 0;
+          .whereEq(versionCol, expectedVersion)
+          .delete() > 0;
+      if (!deleted && db.table(meta.table()).whereEq(meta.keyColumn(), key).exists()) {
+        throw new OptimisticLockException(meta.type(), key, expectedVersion);
+      }
     } else {
       // `table(…).whereEq(key column, key).delete()`, written once per model and dialect.
       String sql = ModelColumns.of(meta.type()).delete(db.dialect());

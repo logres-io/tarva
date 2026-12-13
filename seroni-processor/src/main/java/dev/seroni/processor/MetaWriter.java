@@ -109,6 +109,7 @@ final class MetaWriter {
     ColumnSpec key = model.column("id");
     ColumnSpec createdAt = model.column("createdAt");
     ColumnSpec updatedAt = model.column("updatedAt");
+    ColumnSpec version = model.versionColumn == null ? null : model.columnBySqlName(model.versionColumn);
     List<String> constants = new ArrayList<>();
     List<String> dbDefaults = new ArrayList<>();
     List<String> nullables = new ArrayList<>();
@@ -120,7 +121,7 @@ final class MetaWriter {
         dbDefaults.add(c.constant);
       }
       (c.nullable ? nullables : nonNullables).add(c.constant);
-      if (!c.nullable && !c.dbDefault && c != key && c != createdAt && c != updatedAt) {
+      if (!c.nullable && !c.dbDefault && c != key && c != createdAt && c != updatedAt && c != version) {
         required.add(c.constant);
       }
     }
@@ -184,6 +185,11 @@ final class MetaWriter {
       ColumnSpec softDelete = model.columnBySqlName(model.softDeleteColumn);
       method("@" + nullable + " String softDeleteColumn()",
           "return " + (softDelete != null ? softDelete.constant : "\"" + model.softDeleteColumn + "\"")
+              + ";");
+    }
+    if (model.versionColumn != null) {
+      method("@" + nullable + " String versionColumn()",
+          "return " + (version != null ? version.constant : "\"" + model.versionColumn + "\"")
               + ";");
     }
 

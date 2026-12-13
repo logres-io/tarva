@@ -16,6 +16,8 @@ final class ModelSpec {
   final String keyType;
   /// The soft-delete column name if `@SoftDeletes` is present, else null.
   final String softDeleteColumn;
+  /// The optimistic-locking version column name if `@Version` is present, else null.
+  final String versionColumn;
   /// Every component, in declaration order.
   final List<ComponentSpec> components;
 
@@ -26,6 +28,7 @@ final class ModelSpec {
       String keyColumn,
       String keyType,
       String softDeleteColumn,
+      String versionColumn,
       List<ComponentSpec> components) {
     this.type = type;
     this.packageName = packageName;
@@ -34,6 +37,7 @@ final class ModelSpec {
     this.keyColumn = keyColumn;
     this.keyType = keyType;
     this.softDeleteColumn = softDeleteColumn;
+    this.versionColumn = versionColumn;
     this.components = List.copyOf(components);
   }
 

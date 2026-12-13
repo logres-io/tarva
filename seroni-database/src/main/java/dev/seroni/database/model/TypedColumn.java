@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /// A compile-time typed column descriptor generated on `<Model>_` (for example `Post_.userId`,
 /// `Post_.votes`), enabling type-checked predicates and ordering like Laravel Rust.
@@ -117,5 +118,15 @@ public class TypedColumn<M, T> {
 
   public ColumnOrder<M> desc() {
     return new ColumnOrder<>(name, false);
+  }
+
+  /// Creates a type-checked column assignment for `ModelQuery.update(...)`.
+  public ColumnAssignment<M> set(@Nullable T value) {
+    return new ColumnAssignment<>(name, value, false);
+  }
+
+  /// Creates an atomic relative increment assignment (`col = col + delta`) for `ModelQuery.update(...)`.
+  public ColumnAssignment<M> incrementBy(Number delta) {
+    return new ColumnAssignment<>(name, delta, true);
   }
 }

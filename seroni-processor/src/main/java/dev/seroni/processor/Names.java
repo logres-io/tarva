@@ -8,6 +8,7 @@ final class Names {
   static final String MODEL = MODEL_PACKAGE + ".Model";
   static final String ULID_KEY = MODEL_PACKAGE + ".UlidKey";
   static final String SOFT_DELETES = MODEL_PACKAGE + ".SoftDeletes";
+  static final String VERSION = MODEL_PACKAGE + ".Version";
   static final String DB_DEFAULT = MODEL_PACKAGE + ".DbDefault";
   static final String BELONGS_TO = MODEL_PACKAGE + ".BelongsTo";
   static final String HAS_ONE = MODEL_PACKAGE + ".HasOne";
@@ -41,7 +42,17 @@ final class Names {
   static final String ROW = "dev.seroni.database.Row";
   static final String ROW_MAPPER = "dev.seroni.database.RowMapper";
   static final String VALUES = "dev.seroni.database.Values";
+  static final String DB = "dev.seroni.database.DB";
+  static final String DATABASE = "dev.seroni.database.Database";
+  static final String SQL_PACKAGE = "dev.seroni.database.sql";
+  static final String SQL_QUERIES = SQL_PACKAGE + ".SqlQueries";
+  static final String SQL = SQL_PACKAGE + ".Sql";
+  static final String SQL_FILE = SQL_PACKAGE + ".SqlFile";
+  static final String SQL_SUPPORT = SQL_PACKAGE + ".SqlSupport";
   static final String LIST = "java.util.List";
+  static final String OPTIONAL = "java.util.Optional";
+  static final String STREAM = "java.util.stream.Stream";
+  static final String COLLECTION = "java.util.Collection";
   static final String MAP = "java.util.Map";
   static final String LINKED_HASH_MAP = "java.util.LinkedHashMap";
   static final String COLLECTIONS = "java.util.Collections";

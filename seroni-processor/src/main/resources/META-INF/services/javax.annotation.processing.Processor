@@ -1,2 +1,3 @@
 dev.seroni.processor.ModelProcessor
 dev.seroni.processor.InputProcessor
+dev.seroni.processor.SqlQueriesProcessor

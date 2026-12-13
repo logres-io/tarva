@@ -132,13 +132,44 @@ final class ModelReader {
     checkAggregates(type, elementsOf, specs, relationNames);
     checkNames(elementsOf, specs);
     String softDeleteColumn = checkSoftDeletes(type, elementsOf, specs);
+    String versionColumn = checkVersion(elementsOf, specs);
     if (failed) {
       return null;
     }
     List<ComponentSpec> components = new ArrayList<>();
     Collections.addAll(components, specs);
     return new ModelSpec(
-        type, packageOf(type), table, keyColumn, keyType, softDeleteColumn, components);
+        type, packageOf(type), table, keyColumn, keyType, softDeleteColumn, versionColumn,
+        components);
+  }
+
+  private String checkVersion(
+      List<? extends RecordComponentElement> elementsOf, ComponentSpec[] specs) {
+    String found = null;
+    for (int i = 0; i < elementsOf.size(); i++) {
+      RecordComponentElement c = elementsOf.get(i);
+      if (!Mirrors.has(c, Names.VERSION)) {
+        continue;
+      }
+      if (!(specs[i] instanceof ColumnSpec col)) {
+        error(c, "@Version applies only to a column component");
+        continue;
+      }
+      if (col.name.equals("id") || col.name.equals("createdAt") || col.name.equals("updatedAt")) {
+        error(c, "@Version cannot be placed on '" + col.name + "'");
+        continue;
+      }
+      if (col.nullable || (col.type != ColumnType.LONG && col.type != ColumnType.INT)) {
+        error(c, "@Version column '" + col.column + "' must be a non-nullable long or int");
+        continue;
+      }
+      if (found != null) {
+        error(c, "a @Model record may have at most one @Version column");
+        continue;
+      }
+      found = col.column;
+    }
+    return found;
   }
 
   private String checkSoftDeletes(
