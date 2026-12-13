@@ -463,4 +463,37 @@ final class StubTemplates {
         + "  }\n"
         + "}\n";
   }
+
+  static String queries(String packageName, String className) {
+    return "package " + packageName + ";\n\n"
+        + "import dev.seroni.database.sql.Sql;\n"
+        + "import dev.seroni.database.sql.SqlQueries;\n"
+        + "import java.util.List;\n\n"
+        + "/// Compile-time verified SQL queries: " + className + ".\n"
+        + "@SqlQueries\n"
+        + "public interface " + className + " {\n\n"
+        + "  @Sql(\"select count(*) from users\")\n"
+        + "  long countUsers();\n\n"
+        + "  @Sql(\"select id from users where id in (:ids)\")\n"
+        + "  List<Long> findExistingIds(List<Long> ids);\n"
+        + "}\n";
+  }
+
+  static String provider(String packageName, String className) {
+    return "package " + packageName + ";\n\n"
+        + "import dev.seroni.foundation.Application;\n"
+        + "import dev.seroni.foundation.ApplicationBuilder;\n"
+        + "import dev.seroni.provider.ServiceProvider;\n\n"
+        + "/// Service provider: " + className + ".\n"
+        + "public final class " + className + " implements ServiceProvider {\n\n"
+        + "  @Override\n"
+        + "  public void register(ApplicationBuilder app) {\n"
+        + "    // Register services, middleware aliases, and routes.\n"
+        + "  }\n\n"
+        + "  @Override\n"
+        + "  public void boot(Application app) {\n"
+        + "    // Run post-boot initialization.\n"
+        + "  }\n"
+        + "}\n";
+  }
 }

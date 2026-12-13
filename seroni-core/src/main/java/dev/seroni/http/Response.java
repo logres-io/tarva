@@ -103,6 +103,16 @@ public record Response(int status, List<Header> headers, ResponseBody body) {
         new StreamBody(writer));
   }
 
+  /// Serves a local file with automatic `Range: bytes=...` (`206 Partial Content` / `416`) support.
+  public static Response file(Request request, Path path) {
+    return ByteRanges.serveFile(request, path, probeContentType(path));
+  }
+
+  /// Serves a local file with an explicit content type and `Range: bytes=...` support.
+  public static Response file(Request request, Path path, String contentType) {
+    return ByteRanges.serveFile(request, path, contentType);
+  }
+
   /// Streams a chunked attachment download produced by `writer`.
   public static Response streamDownload(
       String downloadName, String contentType, StreamWriter writer) {

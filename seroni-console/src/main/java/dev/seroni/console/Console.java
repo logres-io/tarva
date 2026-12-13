@@ -55,6 +55,8 @@ public final class Console {
     commands.put("make:test", new MakeTestCommand(generator));
     commands.put("make:factory", new MakeFactoryCommand(generator));
     commands.put("make:seeder", new MakeSeederCommand(generator));
+    commands.put("make:queries", new MakeQueriesCommand(generator));
+    commands.put("make:provider", new MakeProviderCommand(generator));
     commands.put("docs", new DocsCommand());
     commands.put("skills:install", new SkillsInstallCommand(generatorContext));
     commands.put("wayfinder:generate", new WayfinderGenerateCommand(app, generatorContext));

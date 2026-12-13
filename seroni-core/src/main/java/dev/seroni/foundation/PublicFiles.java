@@ -1,5 +1,6 @@
 package dev.seroni.foundation;
 
+import dev.seroni.http.ByteRanges;
 import dev.seroni.http.Request;
 import dev.seroni.http.Response;
 import dev.seroni.http.UrlCodec;
@@ -62,7 +63,7 @@ final class PublicFiles {
       if (matches(request.header("If-None-Match"), found.etag())) {
         response = Response.status(304);
       } else {
-        response = Response.bytes(200, found.content(), found.contentType());
+        response = ByteRanges.serveBytes(request, found.content(), found.contentType());
       }
       response = response.withHeader("ETag", found.etag());
       if (path.startsWith("/build/assets/")) {
