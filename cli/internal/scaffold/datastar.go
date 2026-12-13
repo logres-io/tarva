@@ -49,7 +49,7 @@ public final class Home {
 
   public static Response index(Request request, UiViews views) {
     var content = Kit.card(
-        new Props.Card(null, null),
+        new Props.Card(null, null, null, null),
         out -> {
           Kit.badge(new Props.Badge("success", null, null, null), Markup.text("Datastar 1.0.5")).writeTo(out);
           out.writeContent("<h1 class=\"text-2xl font-semibold mt-3\">Welcome to %s</h1>");
@@ -61,7 +61,8 @@ public final class Home {
                       Map.of("data-on:click", "@post('/ping')")),
                   Markup.text("Live Datastar Patch"))
               .writeTo(out);
-        });
+        },
+        null);
     return views.page(request, "Welcome", content);
   }
 
