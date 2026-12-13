@@ -11,5 +11,6 @@ dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)
     testRuntimeOnly(libs.slf4j.simple)
     testRuntimeOnly(libs.sqlite.jdbc)
+    testRuntimeOnly(libs.mysql.connector)
     testAnnotationProcessor(project(":seroni-processor"))
 }

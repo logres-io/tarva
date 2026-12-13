@@ -21,7 +21,7 @@ public final class Web {
 
   private Web() {}
 
-  public static void register(Router router) {
+  public static void routes(Router router) {
     VIEWS.routes(router);
     router.middleware("web").group(web -> {
       web.get("/", req -> Home.index(req, VIEWS)).name("home");
