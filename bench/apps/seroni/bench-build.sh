@@ -57,6 +57,19 @@ case $mode in
     fi
     ;;
 
+  bundle-aot)
+    (cd "$root/cli" && go build -o "$PWD/../../bench/apps/seroni/out/.seroni-cli" ./cmd/seroni)
+    out/.seroni-cli build --bundle --aot --out="$out" --exercise="$PWD/exercise.sh" --port="$port"
+    rm -f out/.seroni-cli
+    ;;
+
+  native-pgo)
+    : "${GRAALVM_HOME:?set GRAALVM_HOME to a GraalVM 25 with native-image}"
+    (cd "$root/cli" && go build -o "$PWD/../../bench/apps/seroni/out/.seroni-cli" ./cmd/seroni)
+    out/.seroni-cli build --native --pgo --out="$out" --exercise="$PWD/exercise.sh" --port="$port" --graalvm-home="$GRAALVM_HOME"
+    rm -f out/.seroni-cli
+    ;;
+
   native)
     : "${GRAALVM_HOME:?set GRAALVM_HOME to a GraalVM 25 with native-image}"
     # The newest GraalVM reads Java 25 class files, so this one variant is compiled to that level

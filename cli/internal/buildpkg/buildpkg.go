@@ -25,8 +25,9 @@ type Options struct {
 	Mode           string // "bundle" or "native"
 	OutDir         string // defaults to dist/<app>
 	Jlink          bool   // build a stripped jlink runtime inside the bundle
-	AOT            bool   // record a JDK 27 AOT cache via training run
-	PGO            bool   // for --native: run instrumented profile-guided optimisation + -march=native
+	AOT             bool   // record a JDK 27 AOT cache via training run
+	FixedAOTAddress bool   // opt-in -XX:ArchiveRelocationMode=0 (~20 MB less Linux idle RAM, disables AOT ASLR)
+	PGO             bool   // for --native: run instrumented profile-guided optimisation + -march=native
 	ExerciseScript string // optional script path; defaults to ./exercise.sh or built-in HTTP probe
 	Port           int    // port used for the AOT/PGO training server (default 18101)
 	GraalVMHome    string // optional GRAALVM_HOME override for --native
@@ -45,10 +46,11 @@ type Result struct {
 
 // LauncherConfig configures the POSIX production launcher script.
 type LauncherConfig struct {
-	AppName    string
-	MainClass  string
-	HasRuntime bool
-	HasAOT     bool
+	AppName         string
+	MainClass       string
+	HasRuntime      bool
+	HasAOT          bool
+	FixedAOTAddress bool
 }
 
 // NativeConfig configures GraalVM native-image arguments.
@@ -183,10 +185,11 @@ func buildBundle(ctx context.Context, proj *project.Project, j *jdk.JDK, appName
 	}
 	launcherPath := filepath.Join(binDir, appName)
 	script := RenderLauncherScript(LauncherConfig{
-		AppName:    appName,
-		MainClass:  rt.MainClass,
-		HasRuntime: opts.Jlink,
-		HasAOT:     opts.AOT,
+		AppName:         appName,
+		MainClass:       rt.MainClass,
+		HasRuntime:      opts.Jlink,
+		HasAOT:          opts.AOT,
+		FixedAOTAddress: opts.FixedAOTAddress,
 	})
 	if err := os.WriteFile(launcherPath, []byte(script), 0o755); err != nil {
 		return nil, err
@@ -402,7 +405,11 @@ func RenderLauncherScript(cfg LauncherConfig) string {
 	b.WriteString("AOT_OPT=\"\"\n")
 	b.WriteString("HEAP_OPT=\"-XX:MaxRAMPercentage=75\"\n")
 	b.WriteString("if [ -f \"$APP_HOME/app.aot\" ]; then\n")
-	b.WriteString("  AOT_OPT=\"-XX:AOTCache=$APP_HOME/app.aot\"\n")
+	if cfg.FixedAOTAddress {
+		b.WriteString("  AOT_OPT=\"-XX:AOTCache=$APP_HOME/app.aot -XX:+UnlockDiagnosticVMOptions -XX:ArchiveRelocationMode=0\"\n")
+	} else {
+		b.WriteString("  AOT_OPT=\"-XX:AOTCache=$APP_HOME/app.aot\"\n")
+	}
 	b.WriteString("  HEAP_OPT=\"-Xmx${JAVA_MAX_HEAP:-256m}\"\n")
 	b.WriteString("fi\n\n")
 

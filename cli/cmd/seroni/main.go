@@ -212,7 +212,7 @@ func cmdBuild(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 	hasPackFlag := false
 	for _, a := range args {
 		if a == "--bundle" || a == "--jlink" || a == "--no-jlink" || a == "--aot" ||
-			a == "--native" || a == "--pgo" || strings.HasPrefix(a, "--out=") ||
+			a == "--fixed-aot-address" || a == "--native" || a == "--pgo" || strings.HasPrefix(a, "--out=") ||
 			strings.HasPrefix(a, "--exercise=") || strings.HasPrefix(a, "--graalvm-home=") {
 			hasPackFlag = true
 			break
@@ -250,6 +250,7 @@ func cmdBuild(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 	jlinkFlag := fs.Bool("jlink", true, "Include a stripped jlink runtime in --bundle")
 	noJlink := fs.Bool("no-jlink", false, "Skip jlink runtime in --bundle")
 	aot := fs.Bool("aot", false, "Record a JDK 27 AOT cache (app.aot) via training run")
+	fixedAOT := fs.Bool("fixed-aot-address", false, "Opt-in -XX:ArchiveRelocationMode=0 (~20 MB lower Linux idle RAM, disables AOT ASLR)")
 	nativeFlag := fs.Bool("native", false, "Compile a GraalVM native binary (requires GRAALVM_HOME)")
 	pgo := fs.Bool("pgo", false, "Enable 2-pass profile-guided optimisation (-march=native) with --native")
 	outDir := fs.String("out", "", "Output directory (default: dist/<app>)")
@@ -272,8 +273,9 @@ func cmdBuild(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 		Mode:           mode,
 		OutDir:         *outDir,
 		Jlink:          useJlink,
-		AOT:            *aot,
-		PGO:            *pgo,
+		AOT:             *aot,
+		FixedAOTAddress: *fixedAOT,
+		PGO:             *pgo,
 		ExerciseScript: *exercise,
 		Port:           *port,
 		GraalVMHome:    *graalHome,

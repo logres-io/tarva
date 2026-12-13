@@ -2,7 +2,7 @@
 
 As of 13 December 2026. Written for Andrew and any new agent session that picks this up.
 
-Seroni is a faithful port of Laravel to Java 27, at **1,388 passing Java tests + 20 passing Go CLI
+Seroni is a faithful port of Laravel to Java 27, at **1,391 passing Java tests + 20 passing Go CLI
 tests** (0 failed, 0 skipped, 0 compiler warnings) on Java 27 (`temurin-27.0.1.1+4`, Gradle 9.2.0,
 Go 1.27), living directly in `~/Developer/seroni` on Andrew's Mac. It has been measured
 against Laravel Go, Rust and PHP on the same app (`bench/`, results in `docs/performance.md`):
@@ -23,7 +23,7 @@ A new session then does this, in order:
 1. Read `HANDOVER.md`, `README.md`, and `docs/parity.md`, plus the House rules section of
    `docs/design/database.md`.
 2. Run the verification suite directly on the Mac (`mise exec -- ./gradlew build --no-build-cache`
-   and `cd cli && go test -count=1 ./...`) and confirm **1,388 Java tests + 20 Go CLI tests** pass
+   and `cd cli && go test -count=1 ./...`) and confirm **1,391 Java tests + 20 Go CLI tests** pass
    with 0 failures and 0 warnings before changing anything.
 3. Pick up the first item under **Next steps** (or ask Andrew which area he wants next if multiple
    options remain).
@@ -36,6 +36,7 @@ A new session then does this, in order:
 | Design contracts | `docs/design/` | 25 contracts: `benchmarks.md`, `inertia-and-vite.md`, `database.md`, `database-depth.md`, `http-and-routing.md`, `broadcasting.md`, `observability-and-extras.md`, `models.md`, `pagination.md`, `validation.md`, `sessions.md`, `auth.md`, `rust-ergonomics.md`, `rate-limiting.md`, `views.md`, `http-client.md`, `processes.md`, `cache.md`, `events.md`, `queues.md`, `schedule.md`, `mail-and-notifications.md`, `storage.md`, `cli-and-console.md`, `vertx-sql.md`. |
 | Parity matrix | `docs/parity.md` | Every Laravel area marked `Done`, `Partial`, or `Missing`. |
 | Divergences & improvements | `docs/divergences-and-improvements.md` | Catalog of deliberate differences and improvements over Laravel PHP / Go / Rust. |
+| Seroni TypeScript plan | `docs/design/seroni-typescript-plan.md` | Architectural blueprint for Seroni TypeScript targeting Node.js, Bun, and Bun AOT (`bun build --compile`) with zero-overhead build-time adapter switching. |
 | Memory & thread notes | `docs/performance.md`, `docs/threads-and-memory.md` | Allocation figures and records marked `@ValueBased` for future JEP 401 value classes. |
 | Local toolchains | `mise.toml`, `/opt/homebrew/bin/` | `temurin-27.0.1.1+4` via `mise`, Gradle 9.2.0 wrapper, Go 1.27.4, and `/opt/homebrew/bin/redis-server` (used automatically by `seroni-redis` tests). |
 | Cross-framework benchmark | `bench/` | The same posts API on Seroni, Laravel Go, Laravel Rust and Laravel PHP; `bench/README.md` says how to run it both ways (on the Mac, and pinned to four CPUs in Linux containers under `bench/docker/`), `bench/results/` and `bench/results/linux-4cpu/` hold the numbers. Needs the `laravel` CLI (`~/.laravel/bin/laravel` 0.5.0), Rust 1.100.1 (installed beside the default 1.98.1; selected with `RUSTUP_TOOLCHAIN`), PHP 8.4 with Swoole, `wrk`, Oracle GraalVM 25 for the native image (`~/.local/share/mise/installs/java/oracle-graalvm-25.0.4.1`, passed as `GRAALVM_HOME`), and the Docker container `seroni-bench-pg` (PostgreSQL 18 on `127.0.0.1:55432`, stopped; `docker start seroni-bench-pg`). The pinned run also uses the images `seroni-bench-tools`, `seroni-bench-rustc`, `seroni-bench-php` (`bench/docker/build.sh base`) and Oracle's `native-image:25` image. |
@@ -71,7 +72,10 @@ Earlier design notes (Claude Docs):
 - `4d623c3` — Full `seroni-ui` module (118 precompiled JTE components, `kit.css`, Lucide sprite, CodeMirror & Mermaid islands, theme & i18n engines, `UiAssets`, `UiViews`, `Patches`, `ViewCsp`, `ClientTheme`, 481 tests including 765 golden fixtures & XSS sweep) + `seroni new --datastar` CLI starter
 - `f51dfa3` — Database-backed stores in `seroni-database` for `ApplicationIdentityStore` (`DatabaseApplicationIdentityStore`) and `PassportStore` (`DatabasePassportStore`)
 - `ba400f5` — Signed Webhooks (`dev.seroni.webhook`: HMAC-SHA256 dual-secret + Ed25519 + ML-DSA-65/Hybrid + `VerifyWebhookSignature`), TOTP 2FA session challenge & `RequireTwoFactor` middleware, RFC 9110 HTTP `ByteRanges` (`206`/`416`) on `Response.file` & `PublicFiles`, and `make:queries` / `make:provider` generators
-- *(13 December 2026)* — Operational UI Dashboard (`dev.seroni.ui.dashboard.SeroniDashboard` on `seroni-ui` + Datastar 1.0.5 SSE for health probes, routes, failed-job live retry/flush, and OpenTelemetry traces) and updated documentation
+- `81ff9b5` — Operational UI Dashboard (`dev.seroni.ui.dashboard.SeroniDashboard` on `seroni-ui` + Datastar 1.0.5 SSE for health probes, routes, failed-job live retry/flush, and OpenTelemetry traces) and updated documentation
+- `b8e3962` — End-to-end `seroni new --datastar` verification (including `seroni build --bundle --aot` 12-module `jlink` + AOT bundle), GraalVM native-image `resource-config.json` & auto-generated `reflect-config.json` for `seroni-core` and `seroni-ui`, and live MySQL 8.4 parity test (`MysqlLiveParityTest`)
+- `2976c1c` — `seroni-bom` Gradle `java-platform` BOM, updated `README.md`, `EmbeddedDocs`, `skills:install`, and scaffolded projects migrated onto `seroni-bom`
+- *(13 December 2026)* — Opt-in `--fixed-aot-address` (`-XX:ArchiveRelocationMode=0`) on `seroni build`, `bundle-aot` / `native-pgo` `seroni build` targets in `bench-build.sh`, and `docs/design/seroni-typescript-plan.md` (Node + Bun + Bun AOT architectural plan)
 
 ## Standing instructions
 

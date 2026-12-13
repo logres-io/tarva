@@ -91,6 +91,20 @@ func TestRenderLauncherScriptIncludesJlinkLeanFlagsAndAOT(t *testing.T) {
 	if strings.Contains(noJlink, `runtime/bin/java`) {
 		t.Errorf("expected launcher without jlink not to reference runtime/bin/java")
 	}
+	if strings.Contains(script, `ArchiveRelocationMode=0`) {
+		t.Errorf("expected default AOT launcher not to disable ASLR")
+	}
+
+	fixed := RenderLauncherScript(LauncherConfig{
+		AppName:         "myapp",
+		MainClass:       "app.Main",
+		HasRuntime:      true,
+		HasAOT:          true,
+		FixedAOTAddress: true,
+	})
+	if !strings.Contains(fixed, `-XX:ArchiveRelocationMode=0`) {
+		t.Errorf("expected fixed-aot-address launcher to include -XX:ArchiveRelocationMode=0")
+	}
 }
 
 func TestNativeImageArgsPlainAndPGO(t *testing.T) {
