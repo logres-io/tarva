@@ -14,7 +14,7 @@ Seroni Passport (`dev.seroni.passport` / `@seroni/security`) ships batteries-inc
 
 :::tabs
 ```java Java 27
-PassportServer passport = new PassportServer(
+var passport = new PassportServer(
     "https://auth.seroni.dev", keyRing, new DatabasePassportStore(), appIdentityService);
 
 router.get("/api/orders", Orders::index)

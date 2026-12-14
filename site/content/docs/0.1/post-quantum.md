@@ -20,8 +20,8 @@ Sign CSV, JSON, PDF, or audit-log exports with a detached JSON manifest (`Export
 
 :::tabs
 ```java Java 27
-SigningKeyPair kp = SigningKeyPair.generate(SigningAlgorithm.HYBRID_ED25519_ML_DSA_65, "exp-2026");
-SigningKeyRing ring = SigningKeyRing.of(kp);
+var kp = SigningKeyPair.generate(SigningAlgorithm.HYBRID_ED25519_ML_DSA_65, "exp-2026");
+var ring = SigningKeyRing.of(kp);
 
 ExportSignatureManifest manifest = ExportSigner.signBytes(
     kp, "ledger.csv", "text/csv", csvBytes, Map.of("tenant", "acme"), clock);

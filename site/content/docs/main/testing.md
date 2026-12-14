@@ -11,7 +11,7 @@ Run `seroni test` in any Java or TypeScript project. Every test runs against a f
 ```java Java 27
 @Test
 void createsPostAndVerifiesDatabase() {
-    TestClient client = TestClient.of(app);
+    var client = TestClient.of(app);
     client.actingAs(admin)
         .postJson("/api/posts", Map.of("title", "Hello", "body", "World"))
         .assertCreated()

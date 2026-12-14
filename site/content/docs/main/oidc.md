@@ -13,7 +13,7 @@ In multi-tenant mode, Seroni **requires** an explicit `allowedTenantIds` allowli
 
 :::tabs
 ```java Java 27
-OidcProvider entra = OidcProvider.entraMultiTenant(
+var entra = OidcProvider.entraMultiTenant(
     clientId, redirectUri, Set.of("tenant-acme-001", "tenant-globex-002"));
 
 WorkforcePrincipal user = entra.verifyIdToken(idToken, expectedNonce);

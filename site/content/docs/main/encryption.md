@@ -9,7 +9,7 @@ lead: Authenticated AES-256-GCM encryption with APP_KEY rotation, redacted Encry
 
 :::tabs
 ```java Java 27
-Encrypter enc = new Encrypter(primaryKey, previousKeys);
+var enc = new Encrypter(primaryKey, previousKeys);
 String token = enc.encrypt("payroll-secret");
 Encrypted<String> secret = enc.decryptSecret(token);
 // secret.toString() -> "[REDACTED]"; secret.reveal() -> "payroll-secret"

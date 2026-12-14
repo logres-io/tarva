@@ -9,7 +9,7 @@ Compose immutable factory states with `.state(...)` and `.count(n)`:
 
 :::tabs
 ```java Java 27
-Factory<Author> authorFactory = Factory.of(Author.class, seq -> Values.of(
+var authorFactory = Factory.of(Author.class, seq -> Values.of(
     Author_.NAME, "Author " + seq,
     Author_.EMAIL, "author" + seq + "@seroni.dev"
 ));

@@ -11,7 +11,7 @@ Reflection-based DI containers slow startup, break GraalVM native images, and hi
 ```java Java 27
 public static final ServiceKey<BillingService> BILLING = ServiceKey.of("app.billing");
 
-Application app = Application.configure(env)
+var app = Application.configure(env)
     .withServices(Database.KEY, Database::boot)
     .withServices(BILLING, ctx -> new BillingService(ctx.config().require("STRIPE_KEY")))
     .build();
