@@ -219,12 +219,14 @@ class NodePostgresDriver implements SqlDriver {
 }
 
 /** Opens a PostgreSQL connection pool using `postgres` (`postgres.js`). */
-export async function openPostgresDriver(url: string): Promise<SqlDriver> {
+export async function openPostgresDriver(url: string, maxConnections?: number): Promise<SqlDriver> {
   const modName = "postgres";
   const mod = (await import(modName)) as {
     default: (url: string, opts?: Record<string, unknown>) => PostgresClient;
   };
-  const client = mod.default(url, { onnotice: () => {} });
+  const envMax = Number(process.env["DB_MAX_CONNECTIONS"] ?? 16);
+  const max = maxConnections ?? (Number.isFinite(envMax) && envMax > 0 ? envMax : 16);
+  const client = mod.default(url, { max, onnotice: () => {} });
   return new NodePostgresDriver(client);
 }
 

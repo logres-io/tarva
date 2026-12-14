@@ -1,0 +1,29 @@
+{
+  "name": "seroni-ts-bun-aot",
+  "versions": "Seroni TS 0.1.0, Bun AOT (--compile --bytecode), Bun.serve, Bun.SQL",
+  "port": 8113,
+  "database": "bench_seroni_ts_bun_aot",
+  "clean": [
+    ["../apps/seroni-ts/bench-build.sh", "clean", "docker-bun-aot"]
+  ],
+  "build": [
+    ["../apps/seroni-ts/bench-build.sh", "docker-bun-aot", "docker-bun-aot"]
+  ],
+  "start": [
+    "/app/seroni-ts-bench"
+  ],
+  "env": {
+    "APP_ENV": "production",
+    "APP_DEBUG": "false",
+    "LOG_REQUESTS": "false",
+    "HTTP_HOST": "0.0.0.0",
+    "HTTP_PORT": "8113",
+    "DATABASE_URL": "postgres://postgres@${PG_HOST}:${PG_PORT}/bench_seroni_ts_bun_aot",
+    "DB_MAX_CONNECTIONS": "16"
+  },
+  "artifacts": [
+    "../apps/seroni-ts/out/docker-bun-aot"
+  ],
+  "notes": "Seroni TypeScript cross-compiled with Bun AOT (`bun build --compile --bytecode --target=bun-linux-arm64|x64`) into a standalone Linux binary on debian:bookworm-slim.",
+  "image": "seroni-ts-bench:bun-aot"
+}

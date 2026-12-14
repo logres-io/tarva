@@ -25,7 +25,7 @@ A new session then does this, in order:
 1. Read `HANDOVER.md`, `README.md`, and `docs/parity.md`, plus the House rules section of
    `docs/design/database.md`.
 2. Run the verification suites directly on the Mac:
-   - Java: `mise exec -- ./gradlew build --no-build-cache` (1,391 tests)
+   - Java: `cd java && mise exec -- ./gradlew build --no-build-cache` (1,391 tests)
    - Go CLI: `cd cli && go test -count=1 ./...` (22 tests)
    - TypeScript: `cd typescript && pnpm run typecheck && pnpm run test:node && pnpm run test:bun` (22 tests on Node 26 + 22 tests on Bun 1.4.5)
 3. Pick up the first item under **Next steps** (or ask Andrew which area he wants next if multiple
@@ -84,7 +84,9 @@ Earlier design notes (Claude Docs):
 - `68bb2df` — **Seroni TypeScript Phase T3**: `@seroni/security` (`Encrypter` key rotation, dual-target `Hasher` `Bun.password`/scrypt, `SignedUrl`, `DatabaseSessionStore` + CSRF, `defineFormRequest` mandatory `authorize()`, Post-Quantum `@noble/post-quantum` `ML-DSA-44/65/87` + `Ed25519+ML-DSA-65` hybrid + `ML-KEM-768/1024` envelopes + wire-compatible `ExportSigner`, sealed B2C/B2B/M2M `Principal`s + dual-secret `ApplicationIdentityService`, Post-Quantum `PassportServer` on SQLite, Enterprise Entra single/multi-tenant `OidcProvider` + `OidcFake`, wire-compatible `WebhookSigner`, RFC 6238 `Totp` + `TwoFactor`)
 - `4f8bf97` — **Seroni TypeScript Phase T4**: `@seroni/async` (`MemoryCacheStore`/`DatabaseCacheStore` + atomic locks + `throttle` 429, `QueueManager`/`DatabaseQueueDriver` with `Context` propagation/`AfterCommit`/chains/backoff/`QueueFake`, 5-field `CronExpression` + `Scheduler` overlap locks, durable step-memoized `WorkflowEngine`, `EventBus`, `FeatureManager`, Pusher/Reverb v7 `BroadcastManager`, `MemoryDisk`/`LocalDisk`, `MailFake`, `ProcessFake`, W3C `traceparent` `Tracer`, `WayfinderGenerator`, and `OpenApiGenerator` 3.1.0)
 - `88a63ad` — **Seroni TypeScript Phase T5**: `@seroni/ui` (exact `kit.css`, `datastar.js` 1.0.5, `lucide-sprite.svg`, `tokens.json`, `en.json`/`af.json` assets, `UiAssets` ETag/304, `ViewCsp`, `ThemeValues` CSS injection guard, `MessageBundle`/`LocaleResolver`, XSS-safe `html` tagged template + `Kit`, live Datastar SSE `SeroniDashboard`, and full Inertia v3 protocol)
-- *(14 December 2026)* — **Seroni TypeScript Phase T6**: Unified Go `seroni` CLI extended for TypeScript (`seroni new <app> --ts [--runtime=bun|node]`, auto-detecting TS vs Java in `dev`/`test`/`build`/`doctor`, `seroni build --target=node|bun|bun-aot` verified end-to-end with real Bun AOT binary compilation)
+- `c038d81` — **Seroni TypeScript Phase T6**: Unified Go `seroni` CLI extended for TypeScript (`seroni new <app> --ts [--runtime=bun|node]`, auto-detecting TS vs Java in `dev`/`test`/`build`/`doctor`, `seroni build --target=node|bun|bun-aot` verified end-to-end with real Bun AOT binary compilation)
+- `9acf916` — Monorepo layout & split automation: renamed repo to `~/Developer/seroni`, moved all Java modules & Gradle wrapper into self-contained `java/` (alongside `typescript/` and `cli/`), wired `bench/apps/seroni` via `includeBuild("../../../java")`, and added `scripts/split.sh` + `.github/workflows/split.yml` (`splitsh-lite` for `seroni-java`, `seroni-ts`, `seroni-cli`)
+- *(14 December 2026)* — Added `bench/apps/seroni-ts/` (Node `uWebSockets.js` + `postgres.js`, Bun `Bun.serve` + `Bun.SQL`, and Bun AOT `--compile --bytecode`) + Linux 4-CPU Docker manifests, fixed cross-copy `ServiceKey`/`SCOPE`/`HttpException` singletons and Postgres `bigint` relation key matching, and ran live PostgreSQL 18 preview benchmarks (`bench/results/ts-preview/results.md`)
 
 ## Standing instructions
 

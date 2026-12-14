@@ -10,7 +10,7 @@ export class ServiceKey<T> {
   readonly id: symbol;
 
   private constructor(readonly name: string) {
-    this.id = Symbol(`seroni.service.${name}`);
+    this.id = Symbol.for(`seroni.service.${name}`);
   }
 
   static create<T>(name: string): ServiceKey<T> {
@@ -45,7 +45,11 @@ export interface ScopeFrame {
   readonly contextBag: ContextBag;
 }
 
-export const SCOPE = new AsyncLocalStorage<ScopeFrame>();
+const GLOBAL_SCOPE_KEY = Symbol.for("seroni.core.scope");
+const g = globalThis as Record<symbol, unknown>;
+export const SCOPE: AsyncLocalStorage<ScopeFrame> =
+  (g[GLOBAL_SCOPE_KEY] as AsyncLocalStorage<ScopeFrame> | undefined) ??
+  ((g[GLOBAL_SCOPE_KEY] = new AsyncLocalStorage<ScopeFrame>()) as AsyncLocalStorage<ScopeFrame>);
 
 export function createContextBag(): ContextBag {
   return {

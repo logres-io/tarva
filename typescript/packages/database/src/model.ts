@@ -301,12 +301,14 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
             fkValues.length === 0
               ? []
               : await targetRepo.query(database).whereIn(ownerKey, fkValues).get();
-          const byKey = new Map<unknown, SqlRow>();
+          const byKey = new Map<string, SqlRow>();
           for (const row of related) {
-            byKey.set(row[ownerKey], row);
+            byKey.set(String(row[ownerKey]), row);
           }
           for (const rec of out) {
-            (rec as Record<string, unknown>)[name] = byKey.get(rec[spec.foreignKey]) ?? null;
+            const fk = rec[spec.foreignKey];
+            (rec as Record<string, unknown>)[name] =
+              fk === null || fk === undefined ? null : (byKey.get(String(fk)) ?? null);
           }
         } else {
           const localKey = spec.localKey ?? pk;
@@ -321,9 +323,9 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
             localValues.length === 0
               ? []
               : await targetRepo.query(database).whereIn(spec.foreignKey, localValues).get();
-          const grouped = new Map<unknown, SqlRow[]>();
+          const grouped = new Map<string, SqlRow[]>();
           for (const row of related) {
-            const key = row[spec.foreignKey];
+            const key = String(row[spec.foreignKey]);
             let list = grouped.get(key);
             if (!list) {
               list = [];
@@ -332,7 +334,8 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
             list.push(row);
           }
           for (const rec of out) {
-            const list = grouped.get(rec[localKey]) ?? [];
+            const lk = rec[localKey];
+            const list = lk === null || lk === undefined ? [] : (grouped.get(String(lk)) ?? []);
             (rec as Record<string, unknown>)[name] = spec.kind === "hasOne" ? (list[0] ?? null) : list;
           }
         }

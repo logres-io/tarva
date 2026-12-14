@@ -20,8 +20,15 @@ interface TxScope {
   readonly afterCommitCallbacks: AfterCommitCallback[];
 }
 
-const TX_STORAGE = new AsyncLocalStorage<TxScope>();
-const CONN_NAME_STORAGE = new AsyncLocalStorage<string>();
+const GLOBAL_TX_KEY = Symbol.for("seroni.db.tx");
+const GLOBAL_CONN_KEY = Symbol.for("seroni.db.conn");
+const gDb = globalThis as Record<symbol, unknown>;
+const TX_STORAGE: AsyncLocalStorage<TxScope> =
+  (gDb[GLOBAL_TX_KEY] as AsyncLocalStorage<TxScope> | undefined) ??
+  ((gDb[GLOBAL_TX_KEY] = new AsyncLocalStorage<TxScope>()) as AsyncLocalStorage<TxScope>);
+const CONN_NAME_STORAGE: AsyncLocalStorage<string> =
+  (gDb[GLOBAL_CONN_KEY] as AsyncLocalStorage<string> | undefined) ??
+  ((gDb[GLOBAL_CONN_KEY] = new AsyncLocalStorage<string>()) as AsyncLocalStorage<string>);
 
 export interface DatabaseOptions {
   readonly primary: SqlDriver;

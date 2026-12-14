@@ -1,0 +1,29 @@
+{
+  "name": "seroni-ts-bun",
+  "versions": "Seroni TS 0.1.0, Bun 1.4.5, Bun.serve, Bun.SQL",
+  "port": 8112,
+  "database": "bench_seroni_ts_bun",
+  "clean": [
+    ["./bench-build.sh", "clean", "bun"]
+  ],
+  "build": [
+    ["./bench-build.sh", "bun", "bun"]
+  ],
+  "start": [
+    "bun",
+    "out/bun/main.js"
+  ],
+  "env": {
+    "APP_ENV": "production",
+    "APP_DEBUG": "false",
+    "LOG_REQUESTS": "false",
+    "HTTP_HOST": "127.0.0.1",
+    "HTTP_PORT": "8112",
+    "DATABASE_URL": "postgres://postgres@127.0.0.1:55432/bench_seroni_ts_bun",
+    "DB_MAX_CONNECTIONS": "16"
+  },
+  "artifacts": [
+    "out/bun"
+  ],
+  "notes": "Seroni TypeScript on Bun 1.4.5 using @seroni/runtime-bun (native Zig Bun.serve + Bun.SQL, 16-connection pool)."
+}

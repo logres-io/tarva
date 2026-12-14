@@ -8,6 +8,7 @@ export interface HeaderPair {
 }
 
 export class HttpException extends Error {
+  readonly isSeroniHttpException = true;
   readonly status: number;
   readonly headers: readonly HeaderPair[];
 
@@ -73,6 +74,7 @@ export class HttpException extends Error {
 }
 
 export class ValidationException extends HttpException {
+  readonly isSeroniValidationException = true;
   readonly errors: Readonly<Record<string, readonly string[]>>;
 
   constructor(errors: Record<string, string | readonly string[]>, message?: string) {

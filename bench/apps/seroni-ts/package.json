@@ -1,0 +1,33 @@
+{
+  "name": "seroni-ts-bench",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "seroni": {
+    "runtime": "bun"
+  },
+  "scripts": {
+    "build:node": "tsc",
+    "build:bun": "bun build src/main.ts --target=bun --outdir out/bun",
+    "build:bun-aot": "bun build src/main.ts --compile --bytecode --outfile out/bun-aot/seroni-ts-bench"
+  },
+  "dependencies": {
+    "@seroni/core": "file:../../../typescript/packages/core",
+    "@seroni/database": "file:../../../typescript/packages/database",
+    "@seroni/runtime": "file:../../../typescript/packages/runtime",
+    "@seroni/security": "file:../../../typescript/packages/security"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.8.3"
+  },
+  "overrides": {
+    "@seroni/core": "file:../../../typescript/packages/core",
+    "@seroni/database": "file:../../../typescript/packages/database",
+    "@seroni/runtime": "file:../../../typescript/packages/runtime",
+    "@seroni/runtime-bun": "file:../../../typescript/packages/runtime-bun",
+    "@seroni/runtime-node": "file:../../../typescript/packages/runtime-node",
+    "@seroni/security": "file:../../../typescript/packages/security",
+    "@seroni/testing": "file:../../../typescript/packages/testing"
+  }
+}

@@ -235,20 +235,32 @@ export class Application {
   }
 
   private renderError(request: SeroniRequest, err: unknown): SeroniResponse {
-    if (err instanceof ValidationException) {
+    const valErr =
+      err instanceof ValidationException
+        ? err
+        : err && typeof err === "object" && (err as { isSeroniValidationException?: boolean }).isSeroniValidationException
+          ? (err as ValidationException)
+          : undefined;
+    if (valErr) {
       if (request.wantsJson()) {
-        return SeroniResponse.json({ message: err.message, errors: err.errors }, 422);
+        return SeroniResponse.json({ message: valErr.message, errors: valErr.errors }, 422);
       }
-      return SeroniResponse.text(err.message, 422);
+      return SeroniResponse.text(valErr.message, 422);
     }
-    if (err instanceof HttpException) {
+    const httpErr =
+      err instanceof HttpException
+        ? err
+        : err && typeof err === "object" && (err as { isSeroniHttpException?: boolean }).isSeroniHttpException
+          ? (err as HttpException)
+          : undefined;
+    if (httpErr) {
       let res = request.wantsJson()
-        ? SeroniResponse.json({ message: err.message }, err.status)
+        ? SeroniResponse.json({ message: httpErr.message }, httpErr.status)
         : SeroniResponse.html(
-            `<!doctype html><html><head><meta charset="utf-8"><title>${err.status}</title></head><body><h1>${err.status}</h1><p>${escapeHtml(err.message)}</p></body></html>`,
-            err.status,
+            `<!doctype html><html><head><meta charset="utf-8"><title>${httpErr.status}</title></head><body><h1>${httpErr.status}</h1><p>${escapeHtml(httpErr.message)}</p></body></html>`,
+            httpErr.status,
           );
-      for (const h of err.headers) {
+      for (const h of httpErr.headers) {
         res = res.withHeader(h.name, h.value);
       }
       return res;

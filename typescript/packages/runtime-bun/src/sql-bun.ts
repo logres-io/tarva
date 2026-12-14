@@ -237,22 +237,24 @@ class BunNativeSqlDriver implements SqlDriver {
   }
 }
 
-function createBunSql(dialect: SqlDialect, url: string): SqlDriver {
+function createBunSql(dialect: SqlDialect, url: string, maxConnections?: number): SqlDriver {
   const bunGlobal = (globalThis as unknown as {
-    Bun?: { SQL?: new (url: string) => BunSqlClient };
+    Bun?: { SQL?: new (opts: string | { url: string; max?: number }) => BunSqlClient };
   }).Bun;
   if (!bunGlobal?.SQL) {
     throw new Error("Bun.SQL is not available in this runtime.");
   }
-  return new BunNativeSqlDriver(dialect, new bunGlobal.SQL(url));
+  const envMax = Number(process.env["DB_MAX_CONNECTIONS"] ?? 16);
+  const max = maxConnections ?? (Number.isFinite(envMax) && envMax > 0 ? envMax : 16);
+  return new BunNativeSqlDriver(dialect, new bunGlobal.SQL({ url, max }));
 }
 
-export async function openPostgresDriver(url: string): Promise<SqlDriver> {
-  return createBunSql("postgres", url);
+export async function openPostgresDriver(url: string, maxConnections?: number): Promise<SqlDriver> {
+  return createBunSql("postgres", url, maxConnections);
 }
 
-export async function openMysqlDriver(url: string): Promise<SqlDriver> {
-  return createBunSql("mysql", url);
+export async function openMysqlDriver(url: string, maxConnections?: number): Promise<SqlDriver> {
+  return createBunSql("mysql", url, maxConnections);
 }
 
 export async function openSqlDriver(url: string): Promise<SqlDriver> {
