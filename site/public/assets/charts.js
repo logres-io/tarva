@@ -13,9 +13,12 @@
     "laravel-rust": "fam-rust",
     "laravel-go": "fam-go",
     "laravel-php": "fam-php",
+    "tarva-java": "fam-tarva-java",
+    "tarva-go": "fam-tarva-go",
+    "tarva-rust": "fam-tarva-rust",
   };
 
-  const FULL_LEGEND = [
+  const BASE_LEGEND = [
     { cls: "fam-seroni-jvm", label: "Seroni Java JVM" },
     { cls: "fam-seroni-native", label: "Seroni Java Native PGO" },
     { cls: "fam-seroni-ts", label: "Seroni TS (Bun / AOT)" },
@@ -25,12 +28,35 @@
     { cls: "fam-php", label: "Laravel PHP" },
   ];
 
-  // Shared reactive CPU tier state across all charts on the page ("4" | "2" | "1")
+  const TARVA_LEGEND = [
+    { cls: "fam-tarva-java", label: "Tarva Java" },
+    { cls: "fam-tarva-go", label: "Tarva Go" },
+    { cls: "fam-tarva-rust", label: "Tarva Rust" },
+  ];
+
+  // Shared reactive state across all charts on the page
   let activeTier = "4";
+  let showTarva = false;
   const listeners = [];
+  function notify() {
+    listeners.forEach((fn) => fn());
+  }
   function setTier(nextTier) {
     activeTier = nextTier;
-    listeners.forEach((fn) => fn());
+    notify();
+  }
+  function toggleTarva() {
+    showTarva = !showTarva;
+    notify();
+  }
+
+  function visibleRows(data, tierId = activeTier) {
+    const all = data.byTier[tierId] || [];
+    return showTarva ? all.slice() : all.filter((r) => r.group !== "tarva");
+  }
+
+  function activeLegend() {
+    return showTarva ? BASE_LEGEND.concat(TARVA_LEGEND) : BASE_LEGEND;
   }
 
   function tierButtonsHtml(data) {
@@ -44,9 +70,26 @@
     </div>`;
   }
 
-  function bindTierButtons(el) {
+  function tarvaToggleHtml() {
+    return `<button class="tarva-toggle${showTarva ? " active" : ""}" data-tarva-toggle type="button" aria-pressed="${showTarva}">${showTarva ? "✓ Tarva Shown" : "+ Compare Tarva"}</button>`;
+  }
+
+  function tarvaCaveatHtml() {
+    if (!showTarva) return "";
+    return `<div class="tarva-caveat">
+      <strong>Comparison caveats (Tarva vs Seroni / Laravel):</strong>
+      Seroni and Laravel run with zero-overhead default middleware (no per-request correlation IDs, tracing hooks, or Prometheus histograms).
+      <strong>Tarva runs with its production middleware stack enabled by default</strong> — correlation IDs, Prometheus HTTP/DB/pool metrics, health/drain guards, and JDBC/pgx statement instrumentation (only access log output set to <code>WARN</code>).
+      On <code>POST /api/posts/{id}/comments</code>, all stacks share the same <code>synchronous_commit=on</code> PostgreSQL container (0.3–0.8 app cores used), so write throughput reflects host WAL <code>fsync</code> latency rather than framework CPU.
+    </div>`;
+  }
+
+  function bindSharedControls(el) {
     el.querySelectorAll("[data-tier]").forEach((b) =>
       b.addEventListener("click", () => setTier(b.dataset.tier)),
+    );
+    el.querySelectorAll("[data-tarva-toggle]").forEach((b) =>
+      b.addEventListener("click", () => toggleTarva()),
     );
   }
 
@@ -71,7 +114,8 @@
     function draw() {
       const route = data.routes.find((r) => r.id === routeId) || data.routes[0];
       const tier = tierMeta(data);
-      let rows = data.byTier[activeTier].slice();
+      const baseVisible = visibleRows(data);
+      let rows = baseVisible;
       if (filter === "seroni") {
         rows = rows.filter((r) => r.family.startsWith("seroni-"));
       }
@@ -109,13 +153,14 @@
             <div class="chart-controls">
               ${tierButtonsHtml(data)}
               <div class="seg-group" role="group" aria-label="Filter apps">
-                <button class="seg-btn${filter === "all" ? " active" : ""}" data-filter="all" type="button">All (8)</button>
+                <button class="seg-btn${filter === "all" ? " active" : ""}" data-filter="all" type="button">All (${baseVisible.length})</button>
                 <button class="seg-btn${filter === "seroni" ? " active" : ""}" data-filter="seroni" type="button">Seroni Only</button>
               </div>
               <div class="seg-group" role="group" aria-label="Warm vs Cold">
                 <button class="seg-btn${mode === "warm" ? " active" : ""}" data-mode="warm" type="button">Warm</button>
                 <button class="seg-btn${mode === "cold" ? " active" : ""}" data-mode="cold" type="button">Cold</button>
               </div>
+              ${tarvaToggleHtml()}
             </div>
           </div>
 
@@ -129,14 +174,15 @@
           </div>
 
           <div class="bchart-list">${bars}</div>
+          ${tarvaCaveatHtml()}
 
           <div class="chart-footer">
-            ${legendHtml(FULL_LEGEND)}
-            <span class="chart-footnote">Higher is better · 0 errors · all 8 in pinned Linux containers</span>
+            ${legendHtml(activeLegend())}
+            <span class="chart-footnote">Higher is better · 0 errors · ${baseVisible.length} variants in pinned Linux containers</span>
           </div>
         </div>`;
 
-      bindTierButtons(el);
+      bindSharedControls(el);
       el.querySelectorAll("[data-route]").forEach((b) =>
         b.addEventListener("click", () => {
           routeId = b.dataset.route;
@@ -167,9 +213,9 @@
     function draw() {
       const route = data.routes.find((r) => r.id === routeId) || data.routes[0];
       const tier = tierMeta(data);
-      const entries = data.byTier[activeTier];
+      const entries = visibleRows(data);
       const W = 680;
-      const H = 340;
+      const H = 350;
       const pad = { top: 24, right: 32, bottom: 48, left: 68 };
       const plotW = W - pad.left - pad.right;
       const plotH = H - pad.top - pad.bottom;
@@ -180,20 +226,20 @@
         yVal: app.metrics[route.id].rps,
       }));
 
-      const minLog = Math.log10(8);
-      const maxLog = Math.log10(800);
-      const xPos = (mb) => pad.left + ((Math.log10(Math.max(8, mb)) - minLog) / (maxLog - minLog)) * plotW;
+      const minMb = showTarva ? 3 : 8;
+      const maxMb = 900;
+      const minLog = Math.log10(minMb);
+      const maxLog = Math.log10(maxMb);
+      const xPos = (mb) =>
+        pad.left + ((Math.log10(Math.max(minMb, mb)) - minLog) / (maxLog - minLog)) * plotW;
 
       const maxY = Math.max(...pts.map((p) => p.yVal)) * 1.15;
       const yPos = (rps) => pad.top + plotH - (rps / maxY) * plotH;
 
-      const xTicks = [10, 20, 40, 80, 160, 320, 640];
+      const xTicks = showTarva ? [4, 10, 25, 60, 160, 400, 800] : [10, 20, 40, 80, 160, 320, 640];
       const yTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round((maxY * f) / 1000) * 1000);
 
-      // Automatic collision-free label placement with optional subtle leader lines so ZERO labels
-      // overlap each other or any data point across all 3 CPU tiers (1/2/4 CPUs) and all 3 routes.
       const placed = [
-        // Reserve the "IDEAL ZONE" caption box at top-left so labels never cross it
         { x1: pad.left + 6, y1: pad.top + 2, x2: pad.left + 236, y2: pad.top + 22 },
       ];
       const positioned = pts
@@ -220,7 +266,6 @@
           { dx: 0, dy: 22, anchor: "middle" },
           { dx: 12, dy: 4, anchor: "start" },
         ];
-        // Extended callout rings (drawn with a subtle leader line to the dot)
         const extended = [
           { dx: 24, dy: -26, anchor: "start" },
           { dx: 24, dy: 30, anchor: "start" },
@@ -371,16 +416,18 @@
                 <button class="seg-btn${routeId === "posts" ? " active" : ""}" data-sroute="posts" type="button">15-Row PG</button>
                 <button class="seg-btn${routeId === "json" ? " active" : ""}" data-sroute="json" type="button">Plain JSON</button>
               </div>
+              ${tarvaToggleHtml()}
             </div>
           </div>
           ${svg}
+          ${tarvaCaveatHtml()}
           <div class="chart-footer">
-            ${legendHtml(FULL_LEGEND)}
+            ${legendHtml(activeLegend())}
             <span class="chart-footnote">Hover any point for exact figures</span>
           </div>
         </div>`;
 
-      bindTierButtons(el);
+      bindSharedControls(el);
       el.querySelectorAll("[data-sroute]").forEach((b) =>
         b.addEventListener("click", () => {
           routeId = b.dataset.sroute;
@@ -396,7 +443,7 @@
   function renderMemoryChart(el, data) {
     function draw() {
       const tier = tierMeta(data);
-      const rows = data.byTier[activeTier].slice().sort((a, b) => a.peakMb - b.peakMb);
+      const rows = visibleRows(data).sort((a, b) => a.peakMb - b.peakMb);
       const maxMb = Math.max(...rows.map((r) => r.peakMb), 1);
 
       const bars = rows
@@ -448,7 +495,7 @@
   function renderStartupChart(el, data) {
     function draw() {
       const tier = tierMeta(data);
-      const rows = data.byTier[activeTier].slice().sort((a, b) => a.startupMs - b.startupMs);
+      const rows = visibleRows(data).sort((a, b) => a.startupMs - b.startupMs);
       const maxMs = Math.max(...rows.map((r) => r.startupMs), 1);
 
       const bars = rows
@@ -492,9 +539,9 @@
 
     function draw() {
       const route = data.routes.find((r) => r.id === routeId) || data.routes[0];
-      const by4 = data.byTier["4"];
-      const by2 = data.byTier["2"];
-      const by1 = data.byTier["1"];
+      const by4 = visibleRows(data, "4");
+      const by2 = visibleRows(data, "2");
+      const by1 = visibleRows(data, "1");
 
       const rows = by4.map((a4) => {
         const a2 = by2.find((x) => x.id === a4.id);
@@ -536,25 +583,30 @@
             <div>
               <div class="card-kicker">Multi-Core Scaling · 1 CPU → 2 CPUs → 4 CPUs (Linux)</div>
               <h3 class="chart-title">Core Scaling Comparison (${route.short})</h3>
-              <p class="chart-desc">Single-process TypeScript (Bun / Node) peaks right at 1–2 cores (matching or beating Rust &amp; Go on 1 CPU), while Seroni Java JVM and Native PGO scale up to 2.6× across 4 cores.</p>
+              <p class="chart-desc">Single-process TypeScript (Bun / Node) peaks right at 1–2 cores (matching or beating Rust &amp; Go on 1 CPU), while JVM and native multi-threaded runtimes scale cleanly across 4 cores.</p>
             </div>
-            <div class="seg-group">
-              <button class="seg-btn${routeId === "post" ? " active" : ""}" data-scroute="post" type="button">1-Row PG</button>
-              <button class="seg-btn${routeId === "posts" ? " active" : ""}" data-scroute="posts" type="button">15-Row PG</button>
-              <button class="seg-btn${routeId === "json" ? " active" : ""}" data-scroute="json" type="button">Plain JSON</button>
+            <div class="chart-controls">
+              <div class="seg-group">
+                <button class="seg-btn${routeId === "post" ? " active" : ""}" data-scroute="post" type="button">1-Row PG</button>
+                <button class="seg-btn${routeId === "posts" ? " active" : ""}" data-scroute="posts" type="button">15-Row PG</button>
+                <button class="seg-btn${routeId === "json" ? " active" : ""}" data-scroute="json" type="button">Plain JSON</button>
+              </div>
+              ${tarvaToggleHtml()}
             </div>
           </div>
           <div class="bchart-list">${list}</div>
+          ${tarvaCaveatHtml()}
           <div class="chart-footer">
             <div class="chart-legend">
               <span class="legend-item"><span class="legend-dot fam-seroni-native bar-tier-1"></span>Top: 1 CPU</span>
               <span class="legend-item"><span class="legend-dot fam-seroni-native bar-tier-2"></span>Middle: 2 CPUs</span>
               <span class="legend-item"><span class="legend-dot fam-seroni-native"></span>Bottom: 4 CPUs</span>
             </div>
-            <span class="chart-footnote">All 8 variants pinned in identical Linux containers</span>
+            <span class="chart-footnote">All ${by4.length} variants pinned in identical Linux containers</span>
           </div>
         </div>`;
 
+      bindSharedControls(el);
       el.querySelectorAll("[data-scroute]").forEach((b) =>
         b.addEventListener("click", () => {
           routeId = b.dataset.scroute;
@@ -563,21 +615,25 @@
       );
     }
 
+    listeners.push(draw);
     draw();
   }
 
   function renderSummaryTable(el, data) {
     function draw() {
       const tier = tierMeta(data);
-      const rows = data.byTier[activeTier];
+      const rows = visibleRows(data);
       el.innerHTML = `
         <div class="chart-card" style="padding:18px 20px;">
           <div class="chart-header" style="margin-bottom:12px;">
             <div>
               <div class="card-kicker">Complete Verified Numbers · ${tier.label} Linux Container</div>
-              <h3 class="chart-title">All 8 Variants — ${tier.label} (CPUs ${tier.cpus})</h3>
+              <h3 class="chart-title">All ${rows.length} Variants — ${tier.label} (CPUs ${tier.cpus})</h3>
             </div>
-            ${tierButtonsHtml(data)}
+            <div class="chart-controls">
+              ${tierButtonsHtml(data)}
+              ${tarvaToggleHtml()}
+            </div>
           </div>
           <div class="table-wrap" style="margin:0;">
             <table>
@@ -609,8 +665,9 @@
               </tbody>
             </table>
           </div>
+          ${tarvaCaveatHtml()}
         </div>`;
-      bindTierButtons(el);
+      bindSharedControls(el);
     }
 
     listeners.push(draw);

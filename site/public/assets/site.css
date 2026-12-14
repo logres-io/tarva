@@ -783,6 +783,9 @@ h2:hover .heading-anchor, h3:hover .heading-anchor { opacity: 1; }
 .fam-php { background: #64748B; fill: #64748B; }
 .fam-seroni-ts { background: #7C3AED; fill: #7C3AED; }
 .fam-seroni-ts-node { background: #0284C7; fill: #0284C7; }
+.fam-tarva-java { background: #4F46E5; fill: #4F46E5; }
+.fam-tarva-go { background: #059669; fill: #059669; }
+.fam-tarva-rust { background: #EA580C; fill: #EA580C; }
 [data-theme="dark"] .fam-seroni-native { background: #FB7185; fill: #FB7185; }
 [data-theme="dark"] .fam-seroni-jvm { background: #F43F5E; fill: #F43F5E; }
 [data-theme="dark"] .fam-rust { background: #2DD4BF; fill: #2DD4BF; }
@@ -790,6 +793,46 @@ h2:hover .heading-anchor, h3:hover .heading-anchor { opacity: 1; }
 [data-theme="dark"] .fam-php { background: #94A3B8; fill: #94A3B8; }
 [data-theme="dark"] .fam-seroni-ts { background: #A78BFA; fill: #A78BFA; }
 [data-theme="dark"] .fam-seroni-ts-node { background: #38BDF8; fill: #38BDF8; }
+[data-theme="dark"] .fam-tarva-java { background: #818CF8; fill: #818CF8; }
+[data-theme="dark"] .fam-tarva-go { background: #34D399; fill: #34D399; }
+[data-theme="dark"] .fam-tarva-rust { background: #FB923C; fill: #FB923C; }
+
+.tarva-toggle {
+  border: 1px dashed var(--border-strong);
+  border-radius: 7px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: transparent;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.tarva-toggle:hover { color: var(--text-primary); border-color: var(--brand-primary); }
+.tarva-toggle.active {
+  border-style: solid;
+  border-color: #4F46E5;
+  background: rgba(79, 70, 229, 0.10);
+  color: #4338CA;
+}
+[data-theme="dark"] .tarva-toggle.active {
+  border-color: #818CF8;
+  background: rgba(129, 140, 248, 0.16);
+  color: #C7D2FE;
+}
+.tarva-caveat {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border-hairline);
+  border-left: 3px solid #4F46E5;
+  background: var(--bg-subtle);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+[data-theme="dark"] .tarva-caveat { border-left-color: #818CF8; }
+.tarva-caveat strong { color: var(--text-primary); }
 
 .chart-footer {
   display: flex;

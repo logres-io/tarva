@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "../..");
@@ -38,10 +38,20 @@ function fmtUs(us: number): string {
 }
 
 function mb(bytes: number): number {
-  return Math.round(bytes / (1024 * 1024));
+  return Math.max(1, Math.round(bytes / (1024 * 1024)));
 }
 
-const CATALOG = [
+interface CatalogEntry {
+  id: string;
+  aliases: readonly string[];
+  name: string;
+  short: string;
+  family: string;
+  badge: string;
+  group: "seroni" | "laravel" | "tarva";
+}
+
+const CATALOG: readonly CatalogEntry[] = [
   {
     id: "seroni-default-jvm",
     aliases: ["seroni-default-jvm", "larajava-default-jvm"],
@@ -49,6 +59,7 @@ const CATALOG = [
     short: "Seroni Java JVM",
     family: "seroni-jvm",
     badge: "Java 27 G1GC",
+    group: "seroni",
   },
   {
     id: "seroni-native-pgo",
@@ -57,6 +68,7 @@ const CATALOG = [
     short: "Seroni Native PGO",
     family: "seroni-native",
     badge: "GraalVM Native PGO",
+    group: "seroni",
   },
   {
     id: "seroni-ts-bun",
@@ -65,6 +77,7 @@ const CATALOG = [
     short: "Seroni TS Bun",
     family: "seroni-ts",
     badge: "Bun 1.4",
+    group: "seroni",
   },
   {
     id: "seroni-ts-bun-aot",
@@ -73,6 +86,7 @@ const CATALOG = [
     short: "Seroni TS Bun AOT",
     family: "seroni-ts",
     badge: "Bun AOT",
+    group: "seroni",
   },
   {
     id: "seroni-ts-node",
@@ -81,6 +95,7 @@ const CATALOG = [
     short: "Seroni TS Node",
     family: "seroni-ts-node",
     badge: "Node 24 uWS",
+    group: "seroni",
   },
   {
     id: "laravel-rust",
@@ -89,6 +104,7 @@ const CATALOG = [
     short: "Laravel Rust",
     family: "laravel-rust",
     badge: "Rust 1.100",
+    group: "laravel",
   },
   {
     id: "laravel-go",
@@ -97,6 +113,7 @@ const CATALOG = [
     short: "Laravel Go",
     family: "laravel-go",
     badge: "Go 1.27",
+    group: "laravel",
   },
   {
     id: "laravel-php",
@@ -105,20 +122,58 @@ const CATALOG = [
     short: "Laravel PHP",
     family: "laravel-php",
     badge: "PHP 8.4 Swoole",
+    group: "laravel",
   },
-] as const;
+  {
+    id: "tarva-java",
+    aliases: ["tarva-java-iouring", "tarva-java"],
+    name: "Tarva Java (Vert.x io_uring + VirtualConnectionPool)",
+    short: "Tarva Java",
+    family: "tarva-java",
+    badge: "Java 25 io_uring",
+    group: "tarva",
+  },
+  {
+    id: "tarva-go",
+    aliases: ["tarva-go-heap", "tarva-go"],
+    name: "Tarva Go (net/http + pgxpool)",
+    short: "Tarva Go",
+    family: "tarva-go",
+    badge: "Go 1.26",
+    group: "tarva",
+  },
+  {
+    id: "tarva-rust",
+    aliases: ["tarva-rust"],
+    name: "Tarva Rust (hyper + sqlx)",
+    short: "Tarva Rust",
+    family: "tarva-rust",
+    badge: "Rust 1.100",
+    group: "tarva",
+  },
+];
 
 const ROUTE_IDS = ["text", "json", "echo", "post", "posts", "comment"] as const;
 
 function extractTier(files: string[]) {
-  const allApps: RawApp[] = [];
+  // Later files override earlier files for the same app name (e.g. optimized tarva-rust over earlier run)
+  const byName = new Map<string, RawApp>();
   for (const rel of files) {
-    const parsed = JSON.parse(readFileSync(path.join(REPO_ROOT, rel), "utf8")) as { apps: RawApp[] };
-    allApps.push(...parsed.apps);
+    const abs = path.join(REPO_ROOT, rel);
+    if (!existsSync(abs)) {
+      throw new Error(`Missing benchmark result file: ${abs}`);
+    }
+    const parsed = JSON.parse(readFileSync(abs, "utf8")) as { apps: RawApp[] };
+    for (const app of parsed.apps) {
+      if (app.rounds && app.rounds.length > 0) {
+        byName.set(app.name, app);
+      }
+    }
   }
+  const allApps = [...byName.values()];
 
   return CATALOG.map((spec) => {
-    const found = allApps.find((a) => (spec.aliases as readonly string[]).includes(a.name));
+    const found = allApps.find((a) => spec.aliases.includes(a.name));
     if (!found || found.rounds.length === 0) {
       throw new Error(`Missing benchmark data for ${spec.id} in ${files.join(", ")}`);
     }
@@ -141,6 +196,7 @@ function extractTier(files: string[]) {
       short: spec.short,
       family: spec.family,
       badge: spec.badge,
+      group: spec.group,
       startupMs: Math.round(median(rounds.map((r) => r.startup_ms))),
       idleMb: mb(median(rounds.map((r) => r.idle_footprint_bytes))),
       peakMb: mb(median(rounds.map((r) => r.peak_footprint_bytes))),
@@ -161,22 +217,30 @@ const dataset = {
     { id: "1", label: "1 CPU", cpus: "0" },
   ],
   routes: [
-    { id: "post",    label: "GET /api/posts/{id}", "short": "1-Row PG Read",    desc: "Single-row PostgreSQL 18 lookup by primary key, serialized to JSON" },
-    { id: "posts",   label: "GET /api/posts?page=N", "short": "15-Row Paginated", desc: "Paginated 15-row PostgreSQL query with eager User + comments count" },
-    { id: "comment", label: "POST /api/posts/{id}/comments", "short": "PG Write Tx", desc: "Validated JSON body, DB exists check, insert comment + update post in one transaction" },
-    { id: "json",    label: "GET /api/json",       "short": "Plain JSON",       desc: "Small JSON payload, zero database calls" },
-    { id: "text",    label: "GET /api/text",       "short": "Plain Text",       desc: "Plain text response, zero database calls" },
-    { id: "echo",    label: "GET /api/echo/{name}/{n}", "short": "Route Params", desc: "Regex-constrained path parameters, zero database calls" },
+    { id: "post", label: "GET /api/posts/{id}", short: "1-Row PG Read", desc: "Single-row PostgreSQL 18 lookup by primary key, serialized to JSON" },
+    { id: "posts", label: "GET /api/posts?page=N", short: "15-Row Paginated", desc: "Paginated 15-row PostgreSQL query with eager User + comments count" },
+    { id: "comment", label: "POST /api/posts/{id}/comments", short: "PG Write Tx", desc: "Validated JSON body, DB exists check, insert comment + update post in one transaction" },
+    { id: "json", label: "GET /api/json", short: "Plain JSON", desc: "Small JSON payload, zero database calls" },
+    { id: "text", label: "GET /api/text", short: "Plain Text", desc: "Plain text response, zero database calls" },
+    { id: "echo", label: "GET /api/echo/{name}/{n}", short: "Route Params", desc: "Regex-constrained path parameters, zero database calls" },
   ],
   byTier: {
     "4": extractTier([
       "bench/results/linux-4cpu/results.json",
       "bench/results/linux-4cpu-ts/results.json",
+      "bench/results/linux-4cpu-tarva-final/results.json",
+      "bench/results/linux-4cpu-tarva-rust/results.json",
     ]),
-    "2": extractTier(["bench/results/linux-2cpu/results.json"]),
-    "1": extractTier(["bench/results/linux-1cpu/results.json"]),
+    "2": extractTier([
+      "bench/results/linux-2cpu/results.json",
+      "bench/results/linux-2cpu-tarva-final/results.json",
+    ]),
+    "1": extractTier([
+      "bench/results/linux-1cpu/results.json",
+      "bench/results/linux-1cpu-tarva-final/results.json",
+    ]),
   },
 };
 
 writeFileSync(OUT_PATH, JSON.stringify(dataset, null, 2) + "\n");
-console.log("Wrote verified 1/2/4-CPU Linux dataset ->", OUT_PATH);
+console.log("Wrote verified 1/2/4-CPU Linux dataset (Seroni + Laravel + optional Tarva) ->", OUT_PATH);

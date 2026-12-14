@@ -5,9 +5,16 @@ lead: Apples-to-apples Linux container benchmarks across 1 CPU, 2 CPUs, and 4 CP
 
 ## Methodology & Hardware
 
-Every single one of the 8 variants ran inside an isolated **Linux container** against the identical 6-endpoint PostgreSQL 18.6 posts API (`bench/db/schema.sql`, 16-connection pool, contract-verified by `bench/harness/check.go` before timing):
+Every variant ran inside an isolated **Linux container** against the identical 6-endpoint PostgreSQL 18.6 posts API (`bench/db/schema.sql`, 16-connection pool, contract-verified by `bench/harness/check.go` before timing):
 - **CPU Pinning:** App container pinned strictly to **4 CPUs (`0–3`)**, **2 CPUs (`0–1`)**, or **1 CPU (`0`)**; `wrk -t4 -c64 --latency` pinned to **CPUs `4–7`**; **PostgreSQL 18.6** pinned to **CPUs `8–12`**; `/proc` probe on **CPU `13`**.
 - **Zero Errors:** Every reported measurement had **0 non-2xx responses and 0 socket errors**.
+
+:::note Comparing Against Tarva (Optional Toggle) & Caveats
+Click **"+ Compare Tarva"** on any chart below to overlay Logres's **Tarva** application framework (**Tarva Java**, **Tarva Go**, and **Tarva Rust**) measured on the same harness and hardware. Keep three caveats in mind when comparing numbers directly:
+- **Observability defaults differ:** Seroni and Laravel run with zero-overhead default middleware (no per-request correlation IDs, tracing spans, or Prometheus histograms). Tarva runs with its production middleware stack active by default — correlation IDs, Prometheus HTTP/DB/pool metrics, health/drain guards, and JDBC/pgx statement instrumentation (only access log output lowered to `WARN`).
+- **Write-route WAL ceiling:** On `POST /api/posts/{id}/comments`, all stacks share the same `synchronous_commit=on` PostgreSQL container (`0.3–0.8` app cores used), so write throughput reflects PostgreSQL disk `fsync` latency rather than framework CPU.
+- **Runtime configuration:** Tarva Java uses Netty Linux `io_uring` + `VirtualConnectionPool`; Tarva Go runs with `GOGC=400, GOMEMLIMIT=256MiB`; Tarva Rust runs on `hyper` + `sqlx` (`before_acquire` validation after 500 ms idle).
+:::
 
 :::tip AOT Cache on Default JVM
 Adding a JDK 27 AOT cache (`seroni build --bundle --aot`) to Default JVM preserves G1GC peak throughput while cutting cold start-up from `426 ms` down to `~160 ms`.
