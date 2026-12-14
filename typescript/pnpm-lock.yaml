@@ -114,6 +114,22 @@ importers:
         specifier: workspace:*
         version: link:../core
 
+  packages/ui:
+    dependencies:
+      '@seroni/async':
+        specifier: workspace:*
+        version: link:../async
+      '@seroni/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      '@seroni/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@seroni/testing':
+        specifier: workspace:*
+        version: link:../testing
+
 packages:
 
   '@noble/hashes@1.8.0':

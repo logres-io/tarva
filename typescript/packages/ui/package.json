@@ -1,0 +1,21 @@
+{
+  "name": "@seroni/ui",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@seroni/async": "workspace:*",
+    "@seroni/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@seroni/runtime": "workspace:*",
+    "@seroni/testing": "workspace:*"
+  }
+}
