@@ -1,7 +1,7 @@
 /* Seroni Website & Versioned Documentation Stylesheet
  * Built strictly on Logres/Seroni design-tokens.css (data-brand="seroni").
  * Light-first architectural canvas (#FAF9F6), neutral charcoal dark mode (#111312),
- * Royal Ultramarine accent (#2563EB / #4F46E5), Plus Jakarta Sans + JetBrains Mono.
+ * Venetian Garnet accent (#9F1239 / #E11D48), Plus Jakarta Sans + JetBrains Mono.
  */
 
 * { box-sizing: border-box; }
@@ -773,15 +773,15 @@ h2:hover .heading-anchor, h3:hover .heading-anchor { opacity: 1; }
 .bchart-val span { font-size: 10.5px; color: var(--text-muted); }
 
 /* Brand-aligned series colors */
-.fam-seroni-native { background: #2563EB; fill: #2563EB; }
-.fam-seroni-jvm { background: #4F46E5; fill: #4F46E5; }
+.fam-seroni-native { background: #9F1239; fill: #9F1239; }
+.fam-seroni-jvm { background: #E11D48; fill: #E11D48; }
 .fam-rust { background: #0D9488; fill: #0D9488; }
 .fam-go { background: #D97706; fill: #D97706; }
 .fam-php { background: #64748B; fill: #64748B; }
 .fam-seroni-ts { background: #7C3AED; fill: #7C3AED; }
 .fam-seroni-ts-node { background: #0284C7; fill: #0284C7; }
-[data-theme="dark"] .fam-seroni-native { background: #3B82F6; fill: #3B82F6; }
-[data-theme="dark"] .fam-seroni-jvm { background: #818CF8; fill: #818CF8; }
+[data-theme="dark"] .fam-seroni-native { background: #FB7185; fill: #FB7185; }
+[data-theme="dark"] .fam-seroni-jvm { background: #F43F5E; fill: #F43F5E; }
 [data-theme="dark"] .fam-rust { background: #2DD4BF; fill: #2DD4BF; }
 [data-theme="dark"] .fam-go { background: #FBBF24; fill: #FBBF24; }
 [data-theme="dark"] .fam-php { background: #94A3B8; fill: #94A3B8; }

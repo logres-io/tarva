@@ -391,7 +391,7 @@ function renderHeader(opts: {
       <a href="${base}docs/${version}/installation/"${isDocs ? ' aria-current="true"' : ""}>Documentation</a>
       <a href="${base}docs/${version}/benchmarks/">Benchmarks</a>
       <a href="${base}docs/${version}/post-quantum/">Post-Quantum</a>
-      <a href="https://eldil.logres.io" target="_blank" rel="noopener">Eldil</a>
+      <a href="https://tarva.logres.io" target="_blank" rel="noopener">Tarva</a>
       <a href="https://github.com/logres-io" target="_blank" rel="noopener">GitHub</a>
     </nav>
     <div class="nav-actions">
@@ -444,7 +444,7 @@ function renderFooter(base: string, version: string): string {
     <div class="footer-links">
       <a href="${base}docs/${version}/installation/">Documentation</a>
       <a href="https://logres.io" target="_blank" rel="noopener">Logres</a>
-      <a href="https://eldil.logres.io" target="_blank" rel="noopener">Eldil</a>
+      <a href="https://tarva.logres.io" target="_blank" rel="noopener">Tarva</a>
       <a href="https://github.com/logres-io" target="_blank" rel="noopener">GitHub</a>
     </div>
   </div>
@@ -513,7 +513,7 @@ ${renderHeader({ base: "./", isDocs: false, version: v, config })}
         <div class="cta-row">
           <a class="btn btn-primary" href="./docs/${v}/installation/">Read the Documentation</a>
           <a class="btn btn-secondary" href="./docs/${v}/benchmarks/">View Benchmarks</a>
-          <a class="btn btn-secondary" href="https://eldil.logres.io" target="_blank" rel="noopener">Need thin &amp; explicit? See Eldil →</a>
+          <a class="btn btn-secondary" href="https://tarva.logres.io" target="_blank" rel="noopener">Need thin &amp; explicit? See Tarva →</a>
         </div>
         <div class="cli-pill">
           <span><span class="prompt">$ </span>seroni new shop --datastar</span>
@@ -543,7 +543,7 @@ ${renderHeader({ base: "./", isDocs: false, version: v, config })}
         <div class="stat-card">
           <div class="stat-val">486k/s</div>
           <div class="stat-label">Plain JSON peak (4 CPUs, Linux)</div>
-          <div class="stat-sub">Seroni Default JVM · 395k Lean AOT</div>
+          <div class="stat-sub">Seroni Java Default JVM · +26% vs Rust</div>
         </div>
         <div class="stat-card">
           <div class="stat-val">135k/s</div>
@@ -611,8 +611,8 @@ ${renderHeader({ base: "./", isDocs: false, version: v, config })}
 
   <section class="section" id="benchmarks">
     <div class="container">
-      <h2 class="section-title">Measured Performance: Seroni JVM &amp; Native vs Laravel Rust, Go &amp; PHP</h2>
-      <p class="section-sub">The exact same 6-endpoint PostgreSQL 18 posts API measured by one Go harness on 4 pinned Linux CPUs (median of 3 rounds, 0 errors). Switch endpoints, toggle warm vs cold first-5s throughput, or filter JVM vs Native.</p>
+      <h2 class="section-title">Measured Performance: Seroni Java &amp; TypeScript vs Laravel Rust, Go &amp; PHP</h2>
+      <p class="section-sub">The exact same 6-endpoint PostgreSQL 18 posts API measured by one Go harness (0 errors across every run). Compare <strong>Seroni Java (Default JVM &amp; Native PGO)</strong> and <strong>Seroni TypeScript (Bun, Bun AOT &amp; Node uWebSockets.js)</strong> directly against Laravel Rust, Go, and PHP.</p>
       <div class="chart-mount" data-bench-chart="throughput" data-default-route="post"></div>
       <div class="charts-grid-2">
         <div class="chart-mount" data-bench-chart="memory" style="margin:0;"></div>
@@ -620,7 +620,7 @@ ${renderHeader({ base: "./", isDocs: false, version: v, config })}
       </div>
       <div class="chart-mount" data-bench-chart="scatter"></div>
       <div style="margin-top:20px;display:flex;gap:12px;flex-wrap:wrap;">
-        <a class="btn btn-primary" href="./docs/${v}/benchmarks/">Full Benchmark Report &amp; TypeScript Charts →</a>
+        <a class="btn btn-primary" href="./docs/${v}/benchmarks/">Full Benchmark Report &amp; Methodology →</a>
       </div>
     </div>
   </section>

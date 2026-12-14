@@ -34,21 +34,21 @@
   --brand-on-primary: #FFFFFF;
 }
 
-[data-brand="eldil"] {
-  --brand-primary: #D97706;
-  --brand-primary-hover: #B45309;
+[data-brand="tarva"] {
+  --brand-primary: #B45309;
+  --brand-primary-hover: #92400E;
   --brand-accent: #F59E0B;
   --brand-soft: #FFFBEB;
-  --brand-soft-text: #B45309;
+  --brand-soft-text: #92400E;
   --brand-on-primary: #FFFFFF;
 }
 
 [data-brand="seroni"] {
-  --brand-primary: #2563EB;
-  --brand-primary-hover: #1D4ED8;
-  --brand-accent: #4F46E5;
-  --brand-soft: #EFF6FF;
-  --brand-soft-text: #1D4ED8;
+  --brand-primary: #9F1239;
+  --brand-primary-hover: #881337;
+  --brand-accent: #E11D48;
+  --brand-soft: #FFF1F2;
+  --brand-soft-text: #9F1239;
   --brand-on-primary: #FFFFFF;
 }
 
@@ -74,7 +74,7 @@
   --brand-on-primary: #062818;
 }
 
-[data-theme="dark"][data-brand="eldil"], [data-theme="dark"] [data-brand="eldil"] {
+[data-theme="dark"][data-brand="tarva"], [data-theme="dark"] [data-brand="tarva"] {
   --brand-primary: #F59E0B;
   --brand-primary-hover: #FBBF24;
   --brand-accent: #FBBF24;
@@ -84,10 +84,10 @@
 }
 
 [data-theme="dark"][data-brand="seroni"], [data-theme="dark"] [data-brand="seroni"] {
-  --brand-primary: #3B82F6;
-  --brand-primary-hover: #60A5FA;
-  --brand-accent: #6366F1;
-  --brand-soft: rgba(59, 130, 246, 0.15);
-  --brand-soft-text: #93C5FD;
-  --brand-on-primary: #FFFFFF;
+  --brand-primary: #FB7185;
+  --brand-primary-hover: #FDA4AF;
+  --brand-accent: #F43F5E;
+  --brand-soft: rgba(251, 113, 133, 0.15);
+  --brand-soft-text: #FDA4AF;
+  --brand-on-primary: #2D0611;
 }

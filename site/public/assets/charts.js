@@ -8,12 +8,22 @@
   const FAMILY_CLASS = {
     "seroni-native": "fam-seroni-native",
     "seroni-jvm": "fam-seroni-jvm",
+    "seroni-ts": "fam-seroni-ts",
+    "seroni-ts-node": "fam-seroni-ts-node",
     "laravel-rust": "fam-rust",
     "laravel-go": "fam-go",
     "laravel-php": "fam-php",
-    "seroni-ts": "fam-seroni-ts",
-    "seroni-ts-node": "fam-seroni-ts-node",
   };
+
+  const FULL_LEGEND = [
+    { cls: "fam-seroni-jvm", label: "Seroni Java JVM" },
+    { cls: "fam-seroni-native", label: "Seroni Java Native PGO" },
+    { cls: "fam-seroni-ts", label: "Seroni TS (Bun / AOT)*" },
+    { cls: "fam-seroni-ts-node", label: "Seroni TS (Node uWS)*" },
+    { cls: "fam-rust", label: "Laravel Rust" },
+    { cls: "fam-go", label: "Laravel Go" },
+    { cls: "fam-php", label: "Laravel PHP" },
+  ];
 
   function legendHtml(items) {
     return `<div class="chart-legend">${items
@@ -27,24 +37,15 @@
   function renderThroughputChart(el, data, opts = {}) {
     let routeId = el.dataset.defaultRoute || "post";
     let mode = "warm"; // "warm" | "cold"
-    let filter = "all"; // "all" | "seroni" | "headline"
-
-    const headlineIds = new Set([
-      "seroni-native-pgo",
-      "seroni-lean-jvm",
-      "seroni-default-jvm",
-      "laravel-rust",
-      "laravel-go",
-      "laravel-php",
-    ]);
+    let filter = "all"; // "all" | "seroni" | "linux4cpu"
 
     function draw() {
       const route = data.routes.find((r) => r.id === routeId) || data.routes[0];
-      let rows = data.linux4cpu.slice();
+      let rows = data.entries.slice();
       if (filter === "seroni") {
         rows = rows.filter((r) => r.family.startsWith("seroni-"));
-      } else if (filter === "headline") {
-        rows = rows.filter((r) => headlineIds.has(r.id));
+      } else if (filter === "linux4cpu") {
+        rows = rows.filter((r) => r.scope === "linux4cpu");
       }
       const val = (r) => (mode === "cold" ? r.metrics[route.id].cold : r.metrics[route.id].rps);
       rows.sort((a, b) => val(b) - val(a));
@@ -56,10 +57,10 @@
           const v = val(r);
           const pct = Math.max(2, (v / maxVal) * 100);
           const isSeroni = r.family.startsWith("seroni-");
-          return `<div class="bchart-row${isSeroni ? " is-seroni" : ""}" title="${r.name}: ${fmt(v)} req/s · p50 ${m.p50} · p99 ${m.p99} · ${m.memMb} MB peak">
+          return `<div class="bchart-row${isSeroni ? " is-seroni" : ""}" title="${r.name} (${r.badge}): ${fmt(v)} req/s · p50 ${m.p50} · p99 ${m.p99} · ${m.memMb} MB peak">
             <div class="bchart-label">
               <span class="bchart-name">${opts.compact ? r.short : r.name}</span>
-              <span class="bchart-sub">${m.p50} p50 · ${m.p99} p99 · ${m.memMb} MB</span>
+              <span class="bchart-sub">${r.badge} · ${m.p50} p50 · ${m.p99} p99 · ${m.memMb} MB</span>
             </div>
             <div class="bchart-track">
               <div class="bchart-bar ${FAMILY_CLASS[r.family]}" style="width:${pct.toFixed(1)}%"></div>
@@ -73,19 +74,19 @@
         <div class="chart-card">
           <div class="chart-header">
             <div>
-              <div class="card-kicker">4 Fixed CPUs · Linux Containers · PostgreSQL 18.6</div>
+              <div class="card-kicker">Seroni Java &amp; TypeScript vs Laravel Rust, Go &amp; PHP · PostgreSQL 18.6</div>
               <h3 class="chart-title">${route.label}</h3>
               <p class="chart-desc">${route.desc}</p>
             </div>
             <div class="chart-controls">
               <div class="seg-group" role="group" aria-label="Filter apps">
                 <button class="seg-btn${filter === "all" ? " active" : ""}" data-filter="all" type="button">All (8)</button>
-                <button class="seg-btn${filter === "headline" ? " active" : ""}" data-filter="headline" type="button">Headline</button>
-                <button class="seg-btn${filter === "seroni" ? " active" : ""}" data-filter="seroni" type="button">Seroni JVM vs Native</button>
+                <button class="seg-btn${filter === "seroni" ? " active" : ""}" data-filter="seroni" type="button">Seroni Only (5)</button>
+                <button class="seg-btn${filter === "linux4cpu" ? " active" : ""}" data-filter="linux4cpu" type="button">4-CPU Linux Only</button>
               </div>
               <div class="seg-group" role="group" aria-label="Warm vs Cold">
-                <button class="seg-btn${mode === "warm" ? " active" : ""}" data-mode="warm" type="button">Warm 15s</button>
-                <button class="seg-btn${mode === "cold" ? " active" : ""}" data-mode="cold" type="button">First 5s Cold</button>
+                <button class="seg-btn${mode === "warm" ? " active" : ""}" data-mode="warm" type="button">Warm</button>
+                <button class="seg-btn${mode === "cold" ? " active" : ""}" data-mode="cold" type="button">Cold Start</button>
               </div>
             </div>
           </div>
@@ -102,14 +103,8 @@
           <div class="bchart-list">${bars}</div>
 
           <div class="chart-footer">
-            ${legendHtml([
-              { cls: "fam-seroni-native", label: "Seroni Java Native" },
-              { cls: "fam-seroni-jvm", label: "Seroni Java JVM" },
-              { cls: "fam-rust", label: "Laravel Rust" },
-              { cls: "fam-go", label: "Laravel Go" },
-              { cls: "fam-php", label: "Laravel PHP" },
-            ])}
-            <span class="chart-footnote">Higher is better · median of 3 rounds · 0 errors</span>
+            ${legendHtml(FULL_LEGEND)}
+            <span class="chart-footnote">Higher is better · 0 errors · *TypeScript measured single-core (1 event loop)</span>
           </div>
         </div>`;
 
@@ -142,59 +137,58 @@
     function draw() {
       const route = data.routes.find((r) => r.id === routeId) || data.routes[0];
       const W = 680;
-      const H = 320;
+      const H = 330;
       const pad = { top: 24, right: 28, bottom: 48, left: 68 };
       const plotW = W - pad.left - pad.right;
       const plotH = H - pad.top - pad.bottom;
 
-      const pts = data.linux4cpu.map((app) => ({
+      const pts = data.entries.map((app) => ({
         app,
         xVal: app.metrics[route.id].memMb,
         yVal: app.metrics[route.id].rps,
       }));
 
-      // Log X axis (10 MB -> 800 MB) so 20-30 MB and 100-600 MB are both crisp & readable
       const minLog = Math.log10(10);
       const maxLog = Math.log10(800);
       const xPos = (mb) => pad.left + ((Math.log10(Math.max(10, mb)) - minLog) / (maxLog - minLog)) * plotW;
 
-      const maxY = Math.max(...pts.map((p) => p.yVal)) * 1.12;
+      const maxY = Math.max(...pts.map((p) => p.yVal)) * 1.14;
       const yPos = (rps) => pad.top + plotH - (rps / maxY) * plotH;
 
       const xTicks = [15, 30, 60, 120, 250, 500];
       const yTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round((maxY * f) / 1000) * 1000);
 
-      // Per-route label placement so zero labels ever collide across 1-Row PG, 15-Row PG, and Plain JSON
+      // Per-route non-overlapping label placements across all 8 entries
       const nudgesByRoute = {
         post: {
-          "seroni-native-pgo": { dx: 11, dy: -4 },
-          "seroni-native": { dx: 11, dy: 12 },
-          "laravel-rust": { dx: 11, dy: 4 },
-          "laravel-go": { dx: 11, dy: 4 },
-          "seroni-lean-jvm": { dx: 11, dy: -4 },
-          "seroni-vertx-sql": { dx: 11, dy: 12 },
           "seroni-default-jvm": { dx: -11, dy: 4, anchor: "end" },
-          "laravel-php": { dx: -11, dy: -8, anchor: "end" },
+          "seroni-native-pgo":  { dx: 11, dy: 4 },
+          "laravel-rust":       { dx: 11, dy: 4 },
+          "laravel-go":         { dx: 11, dy: 4 },
+          "seroni-ts-bun":      { dx: 11, dy: -6 },
+          "seroni-ts-bun-aot":  { dx: 11, dy: 12 },
+          "seroni-ts-node":     { dx: 0, dy: -13, anchor: "middle" },
+          "laravel-php":        { dx: -11, dy: -8, anchor: "end" },
         },
         posts: {
-          "seroni-native-pgo": { dx: 11, dy: 14 },
-          "seroni-native": { dx: 11, dy: 24 },
-          "laravel-rust": { dx: 11, dy: -8 },
-          "laravel-go": { dx: 11, dy: 4 },
-          "seroni-lean-jvm": { dx: -11, dy: -6, anchor: "end" },
-          "seroni-vertx-sql": { dx: 11, dy: 12 },
           "seroni-default-jvm": { dx: -11, dy: 4, anchor: "end" },
-          "laravel-php": { dx: -11, dy: -8, anchor: "end" },
+          "laravel-rust":       { dx: 11, dy: -6 },
+          "seroni-native-pgo":  { dx: 11, dy: 12 },
+          "laravel-go":         { dx: 11, dy: -12 },
+          "seroni-ts-bun-aot":  { dx: 11, dy: 4 },
+          "seroni-ts-bun":      { dx: 11, dy: 18 },
+          "seroni-ts-node":     { dx: 0, dy: -13, anchor: "middle" },
+          "laravel-php":        { dx: -11, dy: -8, anchor: "end" },
         },
         json: {
-          "seroni-native-pgo": { dx: 11, dy: 12 },
-          "seroni-native": { dx: 11, dy: 4 },
-          "laravel-rust": { dx: 11, dy: -8 },
-          "laravel-go": { dx: 11, dy: 4 },
-          "seroni-lean-jvm": { dx: 11, dy: 14 },
-          "seroni-vertx-sql": { dx: 11, dy: -8 },
           "seroni-default-jvm": { dx: -11, dy: 4, anchor: "end" },
-          "laravel-php": { dx: -11, dy: -8, anchor: "end" },
+          "laravel-rust":       { dx: 11, dy: -4 },
+          "seroni-native-pgo":  { dx: 11, dy: 8 },
+          "laravel-go":         { dx: -10, dy: -12, anchor: "start" },
+          "seroni-ts-bun":      { dx: 11, dy: -12 },
+          "seroni-ts-bun-aot":  { dx: -11, dy: 18, anchor: "start" },
+          "seroni-ts-node":     { dx: 11, dy: 4 },
+          "laravel-php":        { dx: -11, dy: -8, anchor: "end" },
         },
       };
       const nudges = nudgesByRoute[route.id] || nudgesByRoute.post;
@@ -235,7 +229,7 @@
             const n = nudges[app.id] || { dx: 10, dy: 4 };
             const isSeroni = app.family.startsWith("seroni-");
             return `<g class="scatter-pt ${FAMILY_CLASS[app.family]}" tabindex="0">
-              <title>${app.name}: ${fmt(yVal)} req/s at ${xVal} MB peak memory</title>
+              <title>${app.name} (${app.badge}): ${fmt(yVal)} req/s at ${xVal} MB peak memory</title>
               <circle cx="${cx}" cy="${cy}" r="${isSeroni ? 7.5 : 6}" class="scatter-dot" />
               <text x="${cx + n.dx}" y="${cy + n.dy}" text-anchor="${n.anchor || "start"}" class="scatter-lbl${isSeroni ? " bold" : ""}">${app.short}</text>
             </g>`;
@@ -249,7 +243,7 @@
             <div>
               <div class="card-kicker">Efficiency Frontier · Speed vs Memory</div>
               <h3 class="chart-title">Throughput vs Peak Memory (${route.short})</h3>
-              <p class="chart-desc">Top-left is best: Seroni Native PGO leads in both speed and low memory, while Seroni Lean JVM sits well above Go and Rust on database reads.</p>
+              <p class="chart-desc">Top-left is best: Seroni Native PGO leads in both speed and low memory (26 MB), Seroni Java Default JVM leads peak throughput, and Seroni TS Bun/AOT sit tightly in the 22–31 MB band on 1 core.</p>
             </div>
             <div class="seg-group">
               <button class="seg-btn${routeId === "post" ? " active" : ""}" data-sroute="post" type="button">1-Row PG</button>
@@ -259,14 +253,8 @@
           </div>
           ${svg}
           <div class="chart-footer">
-            ${legendHtml([
-              { cls: "fam-seroni-native", label: "Seroni Java Native" },
-              { cls: "fam-seroni-jvm", label: "Seroni Java JVM" },
-              { cls: "fam-rust", label: "Laravel Rust" },
-              { cls: "fam-go", label: "Laravel Go" },
-              { cls: "fam-php", label: "Laravel PHP" },
-            ])}
-            <span class="chart-footnote">Hover any point for exact figures</span>
+            ${legendHtml(FULL_LEGEND)}
+            <span class="chart-footnote">Hover any point for exact figures · *TS single-core</span>
           </div>
         </div>`;
 
@@ -282,7 +270,7 @@
   }
 
   function renderMemoryChart(el, data) {
-    const rows = data.linux4cpu.slice().sort((a, b) => a.peakMb - b.peakMb);
+    const rows = data.entries.slice().sort((a, b) => a.peakMb - b.peakMb);
     const maxMb = Math.max(...rows.map((r) => r.peakMb), 1);
 
     const bars = rows
@@ -313,30 +301,27 @@
           <div>
             <div class="card-kicker">Physical Memory Footprint · Lower Is Better</div>
             <h3 class="chart-title">Idle vs Peak Memory Under Load</h3>
-            <p class="chart-desc">Seroni Native &amp; Native PGO match Go and Rust at 7 MB idle / 30 MB peak; Lean JVM + AOT runs in 64 MB idle / 116–131 MB peak.</p>
+            <p class="chart-desc">Seroni Native PGO (7 / 30 MB) and Seroni TS Bun AOT (8 / 30 MB) match Rust &amp; Go, while untuned Default JVM trades heap headroom for maximum throughput.</p>
           </div>
         </div>
         <div class="bchart-list">${bars}</div>
         <div class="chart-footer">
           <div class="chart-legend">
             <span class="legend-item"><span class="legend-dot fam-seroni-native bar-idle"></span>Top thin bar: Idle MB</span>
-            <span class="legend-item"><span class="legend-dot fam-seroni-native"></span>Bottom bar: Peak MB under load</span>
+            <span class="legend-item"><span class="legend-dot fam-seroni-native"></span>Bottom bar: Peak MB</span>
           </div>
-          <span class="chart-footnote">Lower is better · Linux cgroup PSS</span>
+          <span class="chart-footnote">Lower is better</span>
         </div>
       </div>`;
   }
 
   function renderStartupChart(el, data) {
-    const rows = [
-      ...data.linux4cpu.map((r) => ({ short: r.short, badge: r.badge, family: r.family, ms: r.startupMs })),
-      { short: "Seroni TS Bun AOT*", badge: "Bun AOT · macOS", family: "seroni-ts", ms: 18 },
-    ].sort((a, b) => a.ms - b.ms);
-    const maxMs = Math.max(...rows.map((r) => r.ms), 1);
+    const rows = data.entries.slice().sort((a, b) => a.startupMs - b.startupMs);
+    const maxMs = Math.max(...rows.map((r) => r.startupMs), 1);
 
     const bars = rows
       .map((r) => {
-        const pct = Math.max(3, (r.ms / maxMs) * 100);
+        const pct = Math.max(3, (r.startupMs / maxMs) * 100);
         return `<div class="bchart-row${r.family.startsWith("seroni-") ? " is-seroni" : ""}">
           <div class="bchart-label">
             <span class="bchart-name">${r.short}</span>
@@ -345,7 +330,7 @@
           <div class="bchart-track">
             <div class="bchart-bar ${FAMILY_CLASS[r.family]}" style="width:${pct.toFixed(1)}%"></div>
           </div>
-          <div class="bchart-val"><strong>${r.ms}</strong><span>ms to 200</span></div>
+          <div class="bchart-val"><strong>${r.startupMs}</strong><span>ms to 200</span></div>
         </div>`;
       })
       .join("");
@@ -356,77 +341,14 @@
           <div>
             <div class="card-kicker">Time to First HTTP 200 · Lower Is Better</div>
             <h3 class="chart-title">Cold Start-Up Latency</h3>
-            <p class="chart-desc">Seroni Native starts in 40 ms (tied with Rust, ahead of Go), JDK 27 AOT cuts JVM start-up from 426 ms to 155–171 ms, and Bun AOT starts in 18 ms.</p>
+            <p class="chart-desc">Seroni TS Bun AOT boots in 18 ms; Seroni Java Native PGO boots in 41 ms (matching Rust &amp; Go). Adding a JDK 27 AOT cache cuts Default JVM startup from 426 ms to ~160 ms.</p>
           </div>
         </div>
         <div class="bchart-list">${bars}</div>
         <div class="chart-footer">
-          <span class="chart-footnote">Lower is better · median of 4 warm-disk launches (*Bun AOT measured on macOS host)</span>
+          <span class="chart-footnote">Lower is better · median warm-disk launch</span>
         </div>
       </div>`;
-  }
-
-  function renderTsChart(el, data) {
-    let routeId = "post";
-
-    function draw() {
-      const route = data.routes.find((r) => r.id === routeId) || data.routes[0];
-      const rows = data.tsSingleCore.slice().sort((a, b) => b.metrics[route.id].rps - a.metrics[route.id].rps);
-      const maxVal = Math.max(...rows.map((r) => r.metrics[route.id].rps), 1);
-
-      const bars = rows
-        .map((r) => {
-          const m = r.metrics[route.id];
-          const pct = Math.max(4, (m.rps / maxVal) * 100);
-          return `<div class="bchart-row is-seroni">
-            <div class="bchart-label">
-              <span class="bchart-name">${r.name}</span>
-              <span class="bchart-sub">${r.startupMs} ms start · ${r.idleMb}/${r.peakMb} MB · p99 ${m.p99}</span>
-            </div>
-            <div class="bchart-track">
-              <div class="bchart-bar ${FAMILY_CLASS[r.family]}" style="width:${pct.toFixed(1)}%"></div>
-            </div>
-            <div class="bchart-val"><strong>${fmt(m.rps)}</strong><span>req/s</span></div>
-          </div>`;
-        })
-        .join("");
-
-      el.innerHTML = `
-        <div class="chart-card">
-          <div class="chart-header">
-            <div>
-              <div class="card-kicker">Seroni TypeScript · Single-Core Preview (1 Event Loop · PostgreSQL 18)</div>
-              <h3 class="chart-title">Bun.serve vs Bun AOT vs Node uWebSockets.js (${route.short})</h3>
-              <p class="chart-desc">Native Zig <code>Bun.SQL</code> doubles single-row PostgreSQL throughput over <code>postgres.js</code> while cutting peak memory by 5× (30 MB vs 150 MB).</p>
-            </div>
-          </div>
-          <div class="route-pills" role="tablist">
-            ${data.routes
-              .map(
-                (rt) =>
-                  `<button class="route-pill${rt.id === routeId ? " active" : ""}" data-tsroute="${rt.id}" type="button">${rt.short}</button>`,
-              )
-              .join("")}
-          </div>
-          <div class="bchart-list">${bars}</div>
-          <div class="chart-footer">
-            ${legendHtml([
-              { cls: "fam-seroni-ts", label: "Bun / Bun AOT (Bun.serve + Bun.SQL)" },
-              { cls: "fam-seroni-ts-node", label: "Node.js 26 (uWebSockets.js + postgres.js)" },
-            ])}
-            <span class="chart-footnote">Single worker (~1.0 core) · 0 errors</span>
-          </div>
-        </div>`;
-
-      el.querySelectorAll("[data-tsroute]").forEach((b) =>
-        b.addEventListener("click", () => {
-          routeId = b.dataset.tsroute;
-          draw();
-        }),
-      );
-    }
-
-    draw();
   }
 
   fetch(`${base}assets/bench-data.json`)
@@ -438,7 +360,6 @@
         else if (kind === "scatter") renderScatterChart(el, data);
         else if (kind === "memory") renderMemoryChart(el, data);
         else if (kind === "startup") renderStartupChart(el, data);
-        else if (kind === "ts") renderTsChart(el, data);
       });
     })
     .catch((err) => console.error("Failed to load benchmark data", err));
