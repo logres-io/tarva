@@ -1,0 +1,125 @@
+{
+  "defaultVersion": "0.1",
+  "versions": [
+    {
+      "id": "0.1",
+      "label": "0.1 (Latest)",
+      "badge": "Current",
+      "banner": null
+    },
+    {
+      "id": "main",
+      "label": "main (Next)",
+      "badge": "Development",
+      "banner": "You are viewing the development snapshot (main). Features documented here may change before the next tagged release."
+    }
+  ],
+  "sidebar": [
+    {
+      "group": "Prologue",
+      "items": [
+        { "slug": "releases", "title": "Release Notes" },
+        { "slug": "parity", "title": "Laravel Parity & Divergences" }
+      ]
+    },
+    {
+      "group": "Getting Started",
+      "items": [
+        { "slug": "installation", "title": "Installation" },
+        { "slug": "configuration", "title": "Configuration" },
+        { "slug": "structure", "title": "Directory Structure" },
+        { "slug": "starter-kits", "title": "Starter Kits" },
+        { "slug": "deployment", "title": "Deployment" }
+      ]
+    },
+    {
+      "group": "Architecture Concepts",
+      "items": [
+        { "slug": "lifecycle", "title": "Request Lifecycle" },
+        { "slug": "scope", "title": "Service Scope & Context" },
+        { "slug": "runtimes", "title": "Runtime Engines" }
+      ]
+    },
+    {
+      "group": "The Basics",
+      "items": [
+        { "slug": "routing", "title": "Routing" },
+        { "slug": "middleware", "title": "Middleware" },
+        { "slug": "csrf", "title": "CSRF Protection" },
+        { "slug": "requests", "title": "Requests" },
+        { "slug": "responses", "title": "Responses" },
+        { "slug": "views", "title": "Views & Datastar UI Kit" },
+        { "slug": "inertia", "title": "Inertia v3" },
+        { "slug": "validation", "title": "Validation & Form Requests" },
+        { "slug": "errors", "title": "Error Handling" },
+        { "slug": "logging", "title": "Logging" }
+      ]
+    },
+    {
+      "group": "Digging Deeper",
+      "items": [
+        { "slug": "artisan", "title": "Artisan Console & CLI" },
+        { "slug": "broadcasting", "title": "Broadcasting" },
+        { "slug": "cache", "title": "Cache & Atomic Locks" },
+        { "slug": "events", "title": "Events" },
+        { "slug": "filesystem", "title": "File Storage" },
+        { "slug": "http-client", "title": "HTTP Client" },
+        { "slug": "localization", "title": "Localization" },
+        { "slug": "mail", "title": "Mail & Notifications" },
+        { "slug": "processes", "title": "Processes" },
+        { "slug": "queues", "title": "Queues & Jobs" },
+        { "slug": "rate-limiting", "title": "Rate Limiting" },
+        { "slug": "scheduling", "title": "Task Scheduling" },
+        { "slug": "workflows", "title": "Durable Workflows" },
+        { "slug": "features", "title": "Feature Flags" },
+        { "slug": "dashboard", "title": "Tracing & Dashboard" }
+      ]
+    },
+    {
+      "group": "Security",
+      "items": [
+        { "slug": "authentication", "title": "Authentication & Principals" },
+        { "slug": "authorization", "title": "Authorization & Gates" },
+        { "slug": "encryption", "title": "Encryption & Hashing" },
+        { "slug": "post-quantum", "title": "Post-Quantum & Signed Exports" },
+        { "slug": "passport", "title": "Seroni Passport" },
+        { "slug": "oidc", "title": "Enterprise OIDC (Entra ID)" },
+        { "slug": "webhooks", "title": "Signed Webhooks" },
+        { "slug": "two-factor", "title": "Two-Factor Auth (TOTP)" }
+      ]
+    },
+    {
+      "group": "Database",
+      "items": [
+        { "slug": "database", "title": "Getting Started" },
+        { "slug": "queries", "title": "Query Builder" },
+        { "slug": "pagination", "title": "Pagination" },
+        { "slug": "migrations", "title": "Migrations" },
+        { "slug": "seeding", "title": "Seeding & Factories" },
+        { "slug": "typed-sql", "title": "Typed SQL" },
+        { "slug": "redis", "title": "Redis" }
+      ]
+    },
+    {
+      "group": "Eloquent / Models",
+      "items": [
+        { "slug": "eloquent", "title": "Getting Started" },
+        { "slug": "optimistic-locking", "title": "Optimistic Locking" },
+        { "slug": "eloquent-relationships", "title": "Relationships & Eager Loading" }
+      ]
+    },
+    {
+      "group": "Testing",
+      "items": [
+        { "slug": "testing", "title": "Getting Started" },
+        { "slug": "http-tests", "title": "HTTP, Inertia & Fakes" }
+      ]
+    },
+    {
+      "group": "Performance",
+      "items": [
+        { "slug": "benchmarks", "title": "Cross-Framework Benchmarks" }
+      ]
+    }
+  ]
+}

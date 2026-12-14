@@ -1,0 +1,93 @@
+:root {
+  --bg-page: #FAF9F6;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F3F2EE;
+  --border-hairline: #E4E4E7;
+  --border-strong: #D4D4D8;
+  --text-primary: #141A17;
+  --text-secondary: #4B5550;
+  --text-muted: #717B76;
+  --code-bg: #141716;
+  --code-border: #272B29;
+  --code-text: #F4F4F5;
+  --code-muted: #9CA3AF;
+  --font-sans: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --brand-primary: #0F5132;
+  --brand-primary-hover: #0B3D26;
+  --brand-accent: #10B981;
+  --brand-soft: #ECFDF5;
+  --brand-soft-text: #047857;
+  --brand-on-primary: #FFFFFF;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --max-width: 1140px;
+}
+
+[data-brand="logres"] {
+  --brand-primary: #0F5132;
+  --brand-primary-hover: #0B3D26;
+  --brand-accent: #10B981;
+  --brand-soft: #ECFDF5;
+  --brand-soft-text: #047857;
+  --brand-on-primary: #FFFFFF;
+}
+
+[data-brand="eldil"] {
+  --brand-primary: #D97706;
+  --brand-primary-hover: #B45309;
+  --brand-accent: #F59E0B;
+  --brand-soft: #FFFBEB;
+  --brand-soft-text: #B45309;
+  --brand-on-primary: #FFFFFF;
+}
+
+[data-brand="seroni"] {
+  --brand-primary: #2563EB;
+  --brand-primary-hover: #1D4ED8;
+  --brand-accent: #4F46E5;
+  --brand-soft: #EFF6FF;
+  --brand-soft-text: #1D4ED8;
+  --brand-on-primary: #FFFFFF;
+}
+
+[data-theme="dark"] {
+  --bg-page: #111312;
+  --bg-surface: #181B19;
+  --bg-subtle: #202422;
+  --border-hairline: #2A2F2C;
+  --border-strong: #3A403C;
+  --text-primary: #F4F4F5;
+  --text-secondary: #A1A8A4;
+  --text-muted: #717874;
+  --code-bg: #0C0E0D;
+  --code-border: #232725;
+}
+
+[data-theme="dark"][data-brand="logres"], [data-theme="dark"] [data-brand="logres"] {
+  --brand-primary: #10B981;
+  --brand-primary-hover: #34D399;
+  --brand-accent: #34D399;
+  --brand-soft: rgba(16, 185, 129, 0.14);
+  --brand-soft-text: #6EE7B7;
+  --brand-on-primary: #062818;
+}
+
+[data-theme="dark"][data-brand="eldil"], [data-theme="dark"] [data-brand="eldil"] {
+  --brand-primary: #F59E0B;
+  --brand-primary-hover: #FBBF24;
+  --brand-accent: #FBBF24;
+  --brand-soft: rgba(245, 158, 11, 0.14);
+  --brand-soft-text: #FCD34D;
+  --brand-on-primary: #1C1202;
+}
+
+[data-theme="dark"][data-brand="seroni"], [data-theme="dark"] [data-brand="seroni"] {
+  --brand-primary: #3B82F6;
+  --brand-primary-hover: #60A5FA;
+  --brand-accent: #6366F1;
+  --brand-soft: rgba(59, 130, 246, 0.15);
+  --brand-soft-text: #93C5FD;
+  --brand-on-primary: #FFFFFF;
+}
