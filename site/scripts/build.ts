@@ -392,7 +392,7 @@ function renderHeader(opts: {
       <a href="${base}docs/${version}/benchmarks/">Benchmarks</a>
       <a href="${base}docs/${version}/post-quantum/">Post-Quantum</a>
       <a href="https://tarva.logres.io" target="_blank" rel="noopener">Tarva</a>
-      <a href="https://github.com/logres-io" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/logres-io/seroni" target="_blank" rel="noopener">GitHub</a>
     </nav>
     <div class="nav-actions">
       <button class="search-trigger" type="button" aria-label="Search documentation">
@@ -443,9 +443,10 @@ function renderFooter(base: string, version: string): string {
     <div>© 2026 Seroni · Part of the <a href="https://logres.io" target="_blank" rel="noopener" style="text-decoration:underline;">Logres</a> family · Apache 2.0</div>
     <div class="footer-links">
       <a href="${base}docs/${version}/installation/">Documentation</a>
+      <a href="https://github.com/logres-io/seroni/releases/latest" target="_blank" rel="noopener">Download CLI</a>
       <a href="https://logres.io" target="_blank" rel="noopener">Logres</a>
       <a href="https://tarva.logres.io" target="_blank" rel="noopener">Tarva</a>
-      <a href="https://github.com/logres-io" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/logres-io/seroni" target="_blank" rel="noopener">GitHub</a>
     </div>
   </div>
   <div class="container">
@@ -519,8 +520,8 @@ ${renderHeader({ base: "./", isDocs: false, version: v, config })}
           <a class="btn btn-secondary" href="https://tarva.logres.io" target="_blank" rel="noopener">Need thin &amp; explicit? See Tarva →</a>
         </div>
         <div class="cli-pill">
-          <span><span class="prompt">$ </span>seroni new shop --datastar</span>
-          <button class="copy-mini" type="button" data-copy="seroni new shop --datastar">Copy</button>
+          <span><span class="prompt">$ </span>curl -fsSL https://seroni.logres.io/install.sh | sh</span>
+          <button class="copy-mini" type="button" data-copy="curl -fsSL https://seroni.logres.io/install.sh | sh">Copy</button>
         </div>
       </div>
 
@@ -544,19 +545,19 @@ ${renderHeader({ base: "./", isDocs: false, version: v, config })}
     <div class="container">
       <div class="grid-4">
         <div class="stat-card">
-          <div class="stat-val">486k/s</div>
+          <div class="stat-val">354k/s</div>
           <div class="stat-label">Plain JSON peak (4 CPUs, Linux)</div>
-          <div class="stat-sub">Seroni Java Default JVM · +26% vs Rust</div>
+          <div class="stat-sub">Seroni Java Default JVM · +38% vs Rust</div>
         </div>
         <div class="stat-card">
-          <div class="stat-val">135k/s</div>
+          <div class="stat-val">116k/s</div>
           <div class="stat-label">Single-row PostgreSQL 18 read</div>
-          <div class="stat-sub">Seroni Native PGO · +40% vs Rust</div>
+          <div class="stat-sub">Seroni Native PGO · +74% vs Rust</div>
         </div>
         <div class="stat-card">
-          <div class="stat-val">7 MB / 30 MB</div>
+          <div class="stat-val">7 MB / 24 MB</div>
           <div class="stat-label">Idle / peak RAM (Native PGO)</div>
-          <div class="stat-sub">41 ms start · 8 MB idle on Bun AOT</div>
+          <div class="stat-sub">51 ms start · 8 MB idle on Bun AOT</div>
         </div>
         <div class="stat-card">
           <div class="stat-val">ML-DSA · ML-KEM</div>
@@ -833,6 +834,8 @@ if (process.argv.includes("--serve")) {
     ".json": "application/json; charset=utf-8",
     ".svg": "image/svg+xml",
     ".png": "image/png",
+    ".sh": "text/plain; charset=utf-8",
+    ".ps1": "text/plain; charset=utf-8",
   };
   const bunGlobal = (globalThis as unknown as {
     Bun?: { serve: (opts: unknown) => { url: URL } };

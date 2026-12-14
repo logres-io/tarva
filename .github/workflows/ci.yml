@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  cli:
+    name: Go CLI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: cli/go.mod
+      - name: Test & build CLI
+        working-directory: cli
+        run: |
+          go test -count=1 -race ./...
+          go build -o /tmp/seroni ./cmd/seroni
+          /tmp/seroni version
+
+  site:
+    name: Website & Docs Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Build static site
+        working-directory: site
+        run: |
+          bun run build
+          test -f dist/index.html
+          test -f dist/CNAME
+          test -f dist/install.sh
+          test -f dist/install.ps1
+
+  typescript:
+    name: Seroni TypeScript (Bun & Node)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: typescript/pnpm-lock.yaml
+      - name: Install, typecheck & test on Bun and Node
+        working-directory: typescript
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run typecheck
+          pnpm run test:bun
+          pnpm run test:node

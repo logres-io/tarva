@@ -1,0 +1,136 @@
+name: Release Seroni CLI
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and publish (e.g. v0.1.0)"
+        required: true
+        default: "v0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build & Publish CLI Binaries
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: cli/go.mod
+
+      - name: Run CLI test suite
+        working-directory: cli
+        run: go test -count=1 -race ./...
+
+      - name: Resolve release version
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+
+      - name: Cross-compile CLI binaries
+        working-directory: cli
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          CGO_ENABLED: "0"
+        run: |
+          set -euo pipefail
+          OUT="${GITHUB_WORKSPACE}/dist-cli"
+          mkdir -p "${OUT}"
+
+          TARGETS=(
+            "darwin arm64 tar.gz"
+            "darwin amd64 tar.gz"
+            "linux amd64 tar.gz"
+            "linux arm64 tar.gz"
+            "windows amd64 zip"
+          )
+
+          for target in "${TARGETS[@]}"; do
+            read -r GOOS GOARCH EXT <<< "${target}"
+            BIN="seroni"
+            if [ "${GOOS}" = "windows" ]; then
+              BIN="seroni.exe"
+            fi
+
+            STAGE=$(mktemp -d)
+            echo "Building seroni ${VERSION} for ${GOOS}/${GOARCH}..."
+            GOOS="${GOOS}" GOARCH="${GOARCH}" go build \
+              -trimpath \
+              -ldflags "-s -w -X main.version=${VERSION}" \
+              -o "${STAGE}/${BIN}" \
+              ./cmd/seroni
+
+            cp "${GITHUB_WORKSPACE}/README.md" "${STAGE}/README.md"
+
+            ARCHIVE="seroni_${GOOS}_${GOARCH}.${EXT}"
+            if [ "${EXT}" = "zip" ]; then
+              (cd "${STAGE}" && zip -q "${OUT}/${ARCHIVE}" "${BIN}" README.md)
+            else
+              tar -C "${STAGE}" -czf "${OUT}/${ARCHIVE}" "${BIN}" README.md
+            fi
+            rm -rf "${STAGE}"
+          done
+
+          (cd "${OUT}" && sha256sum seroni_* > checksums.txt)
+          ls -lh "${OUT}"
+          cat "${OUT}/checksums.txt"
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          OUT="${GITHUB_WORKSPACE}/dist-cli"
+          NOTES=$(cat <<EOF
+          ## Seroni CLI ${TAG}
+
+          Unified native CLI for **Seroni Java 27** and **Seroni TypeScript** (Node \`uWebSockets.js\`, Bun, and Bun AOT).
+
+          ### Quick Install
+
+          **macOS & Linux:**
+          \`\`\`sh
+          curl -fsSL https://seroni.logres.io/install.sh | sh
+          \`\`\`
+
+          **Windows (PowerShell):**
+          \`\`\`powershell
+          irm https://seroni.logres.io/install.ps1 | iex
+          \`\`\`
+
+          - Website & Documentation: https://seroni.logres.io
+          - Benchmarks: https://seroni.logres.io/docs/0.1/benchmarks/
+          EOF
+          )
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${OUT}"/* --clobber
+            gh release edit "${TAG}" --title "Seroni ${TAG}" --notes "${NOTES}"
+          else
+            gh release create "${TAG}" "${OUT}"/* \
+              --title "Seroni ${TAG}" \
+              --notes "${NOTES}" \
+              --latest
+          fi

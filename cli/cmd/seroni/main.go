@@ -21,7 +21,7 @@ import (
 	"seroni.dev/cli/internal/scaffold"
 )
 
-const version = "0.1.0"
+var version = "0.1.0"
 
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

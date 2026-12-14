@@ -9,20 +9,57 @@ lead: Install the unified Seroni CLI and create your first Java 27 or TypeScript
 |---|---|
 | **Seroni Java** | JDK 27 (auto-downloaded via `seroni jdk --install` or `mise install`), Gradle 9.2 wrapper included |
 | **Seroni TypeScript (Bun)** | Bun 1.3+ (native `Bun.serve`, `bun:sqlite`, `Bun.SQL`, and Bun AOT `--compile`) |
-| **Seroni TypeScript (Node)** | Node.js 22.5+ / 26+ (native `uWebSockets.js` + `node:sqlite`) and `pnpm` |
+| **Seroni TypeScript (Node)** | Node.js 22.5+ / 24+ (native `uWebSockets.js` + `node:sqlite`) and `pnpm` |
 | **Unified CLI** | Single native Go binary (`seroni`) — handles both Java and TypeScript projects automatically |
 
 ## Installing the Seroni CLI
 
-Build the native `seroni` binary from the monorepo and place it on your `PATH`:
+Install the prebuilt native `seroni` binary with one command (verifies SHA-256 checksums automatically):
+
+**macOS & Linux:**
 
 ```sh
-cd cli
-go build -o /usr/local/bin/seroni ./cmd/seroni
+curl -fsSL https://seroni.logres.io/install.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://seroni.logres.io/install.ps1 | iex
+```
+
+Verify your toolchain:
+
+```sh
+seroni version
 seroni doctor
 ```
 
 `seroni doctor` verifies your JDK 27, Bun, Node.js, Gradle wrapper, and detected project type.
+
+### Direct Binary Downloads
+
+All prebuilt binaries are published on [GitHub Releases](https://github.com/logres-io/seroni/releases/latest):
+
+| Platform | Architecture | Download |
+|---|---|---|
+| **macOS** | Apple Silicon (`arm64`) | [seroni_darwin_arm64.tar.gz](https://github.com/logres-io/seroni/releases/latest/download/seroni_darwin_arm64.tar.gz) |
+| **macOS** | Intel (`amd64`) | [seroni_darwin_amd64.tar.gz](https://github.com/logres-io/seroni/releases/latest/download/seroni_darwin_amd64.tar.gz) |
+| **Linux** | x86_64 (`amd64`) | [seroni_linux_amd64.tar.gz](https://github.com/logres-io/seroni/releases/latest/download/seroni_linux_amd64.tar.gz) |
+| **Linux** | ARM64 (`arm64`) | [seroni_linux_arm64.tar.gz](https://github.com/logres-io/seroni/releases/latest/download/seroni_linux_arm64.tar.gz) |
+| **Windows** | x86_64 (`amd64`) | [seroni_windows_amd64.zip](https://github.com/logres-io/seroni/releases/latest/download/seroni_windows_amd64.zip) |
+| **Checksums** | SHA-256 | [checksums.txt](https://github.com/logres-io/seroni/releases/latest/download/checksums.txt) |
+
+### Building from Source
+
+If you prefer to build directly from the repository with Go 1.24+:
+
+```sh
+git clone https://github.com/logres-io/seroni.git
+cd seroni/cli
+go build -o /usr/local/bin/seroni ./cmd/seroni
+seroni doctor
+```
 
 ## Creating Your First Project
 
