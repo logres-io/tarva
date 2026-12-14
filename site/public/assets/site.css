@@ -786,6 +786,8 @@ h2:hover .heading-anchor, h3:hover .heading-anchor { opacity: 1; }
 .fam-tarva-java { background: #4F46E5; fill: #4F46E5; }
 .fam-tarva-go { background: #059669; fill: #059669; }
 .fam-tarva-rust { background: #EA580C; fill: #EA580C; }
+.fam-tarva-ts-bun { background: #D97706; fill: #D97706; }
+.fam-tarva-ts-node { background: #0284C7; fill: #0284C7; }
 [data-theme="dark"] .fam-seroni-native { background: #FB7185; fill: #FB7185; }
 [data-theme="dark"] .fam-seroni-jvm { background: #F43F5E; fill: #F43F5E; }
 [data-theme="dark"] .fam-rust { background: #2DD4BF; fill: #2DD4BF; }
@@ -796,6 +798,8 @@ h2:hover .heading-anchor, h3:hover .heading-anchor { opacity: 1; }
 [data-theme="dark"] .fam-tarva-java { background: #818CF8; fill: #818CF8; }
 [data-theme="dark"] .fam-tarva-go { background: #34D399; fill: #34D399; }
 [data-theme="dark"] .fam-tarva-rust { background: #FB923C; fill: #FB923C; }
+[data-theme="dark"] .fam-tarva-ts-bun { background: #FBBF24; fill: #FBBF24; }
+[data-theme="dark"] .fam-tarva-ts-node { background: #38BDF8; fill: #38BDF8; }
 
 .tarva-toggle {
   border: 1px dashed var(--border-strong);

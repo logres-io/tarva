@@ -1,8 +1,10 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "../..");
-const OUT_PATH = path.resolve(import.meta.dir, "../public/assets/bench-data.json");
+const SERONI_OUT_PATH = path.resolve(import.meta.dir, "../public/assets/bench-data.json");
+const TARVA_DOCS_OUT_PATH = "/Users/andrewgraaff/Developer/flowcatalyst-docs/src/data/tarva-benchmarks.json";
+const TARVA_WEB_OUT_PATH = "/Users/andrewgraaff/Developer/tarva-web/assets/tarva-benchmarks.json";
 
 interface RawEndpoint {
   requests_per_sec: number;
@@ -54,7 +56,7 @@ interface CatalogEntry {
 const CATALOG: readonly CatalogEntry[] = [
   {
     id: "seroni-default-jvm",
-    aliases: ["seroni-default-jvm", "larajava-default-jvm"],
+    aliases: ["seroni-default-jvm"],
     name: "Seroni Java (Default JVM)",
     short: "Seroni Java JVM",
     family: "seroni-jvm",
@@ -63,7 +65,7 @@ const CATALOG: readonly CatalogEntry[] = [
   },
   {
     id: "seroni-native-pgo",
-    aliases: ["seroni-native-pgo", "larajava-native-pgo"],
+    aliases: ["seroni-native-pgo"],
     name: "Seroni Java (Native PGO)",
     short: "Seroni Native PGO",
     family: "seroni-native",
@@ -77,15 +79,6 @@ const CATALOG: readonly CatalogEntry[] = [
     short: "Seroni TS Bun",
     family: "seroni-ts",
     badge: "Bun 1.4",
-    group: "seroni",
-  },
-  {
-    id: "seroni-ts-bun-aot",
-    aliases: ["seroni-ts-bun-aot"],
-    name: "Seroni TS (Bun AOT Binary)",
-    short: "Seroni TS Bun AOT",
-    family: "seroni-ts",
-    badge: "Bun AOT",
     group: "seroni",
   },
   {
@@ -116,15 +109,6 @@ const CATALOG: readonly CatalogEntry[] = [
     group: "laravel",
   },
   {
-    id: "laravel-php",
-    aliases: ["laravel-php"],
-    name: "Laravel PHP (Octane)",
-    short: "Laravel PHP",
-    family: "laravel-php",
-    badge: "PHP 8.4 Swoole",
-    group: "laravel",
-  },
-  {
     id: "tarva-java",
     aliases: ["tarva-java-iouring", "tarva-java"],
     name: "Tarva Java (Vert.x io_uring + VirtualConnectionPool)",
@@ -139,7 +123,7 @@ const CATALOG: readonly CatalogEntry[] = [
     name: "Tarva Go (net/http + pgxpool)",
     short: "Tarva Go",
     family: "tarva-go",
-    badge: "Go 1.26",
+    badge: "Go 1.27",
     group: "tarva",
   },
   {
@@ -151,12 +135,29 @@ const CATALOG: readonly CatalogEntry[] = [
     badge: "Rust 1.100",
     group: "tarva",
   },
+  {
+    id: "tarva-ts-bun",
+    aliases: ["tarva-ts-bun"],
+    name: "Tarva TS (Bun.serve + Bun.SQL)",
+    short: "Tarva TS Bun",
+    family: "tarva-ts-bun",
+    badge: "Bun 1.4",
+    group: "tarva",
+  },
+  {
+    id: "tarva-ts-node",
+    aliases: ["tarva-ts-node"],
+    name: "Tarva TS (Node uWebSockets.js + postgres.js)",
+    short: "Tarva TS Node",
+    family: "tarva-ts-node",
+    badge: "Node 24 uWS",
+    group: "tarva",
+  },
 ];
 
 const ROUTE_IDS = ["text", "json", "echo", "post", "posts", "comment"] as const;
 
 function extractTier(files: string[]) {
-  // Later files override earlier files for the same app name (e.g. optimized tarva-rust over earlier run)
   const byName = new Map<string, RawApp>();
   for (const rel of files) {
     const abs = path.join(REPO_ROOT, rel);
@@ -205,44 +206,50 @@ function extractTier(files: string[]) {
   });
 }
 
-const dataset = {
-  meta: {
-    runDate: "2026-12-14",
-    host: "Apple M4 Pro (14 cores, 48 GB) · Linux containers pinned to 1, 2, or 4 CPUs · wrk on CPUs 4–7 · PostgreSQL 18.6 on CPUs 8–12",
-    load: "wrk -t4 -c64 --latency · 0 errors across every reported run",
-  },
-  tiers: [
-    { id: "4", label: "4 CPUs", cpus: "0–3" },
-    { id: "2", label: "2 CPUs", cpus: "0–1" },
-    { id: "1", label: "1 CPU", cpus: "0" },
-  ],
-  routes: [
-    { id: "post", label: "GET /api/posts/{id}", short: "1-Row PG Read", desc: "Single-row PostgreSQL 18 lookup by primary key, serialized to JSON" },
-    { id: "posts", label: "GET /api/posts?page=N", short: "15-Row Paginated", desc: "Paginated 15-row PostgreSQL query with eager User + comments count" },
-    { id: "comment", label: "POST /api/posts/{id}/comments", short: "PG Write Tx", desc: "Validated JSON body, DB exists check, insert comment + update post in one transaction" },
-    { id: "json", label: "GET /api/json", short: "Plain JSON", desc: "Small JSON payload, zero database calls" },
-    { id: "text", label: "GET /api/text", short: "Plain Text", desc: "Plain text response, zero database calls" },
-    { id: "echo", label: "GET /api/echo/{name}/{n}", short: "Route Params", desc: "Regex-constrained path parameters, zero database calls" },
-  ],
+const meta = {
+  runDate: "2026-12-14",
+  host: "GCP c3-standard-22-lssd (Intel Xeon Platinum 8481C Sapphire Rapids, 22 vCPUs, Local NVMe SSD, Ubuntu 24.04 / Linux 7.0) · App pinned to 1, 2, or 4 CPUs · wrk on CPUs 4–7 · PostgreSQL 18.7 (synchronous_commit=on, Local NVMe) on CPUs 8–12",
+  load: "wrk -t4 -c64 -d8s --latency after 5s warmup · 0 errors across every reported run",
+};
+
+const tiers = [
+  { id: "4", label: "4 CPUs", cpus: "0–3" },
+  { id: "2", label: "2 CPUs", cpus: "0–1" },
+  { id: "1", label: "1 CPU", cpus: "0" },
+];
+
+const routes = [
+  { id: "post", label: "GET /api/posts/{id}", short: "1-Row PG Read", desc: "Single-row PostgreSQL 18 lookup by primary key, serialized to JSON" },
+  { id: "posts", label: "GET /api/posts?page=N", short: "15-Row Paginated", desc: "Paginated 15-row PostgreSQL query with eager User + comments count" },
+  { id: "comment", label: "POST /api/posts/{id}/comments", short: "PG Write Tx", desc: "Validated JSON body, DB exists check, insert comment + update post in one ACID transaction" },
+  { id: "json", label: "GET /api/json", short: "Plain JSON", desc: "Small JSON payload, zero database calls" },
+  { id: "text", label: "GET /api/text", short: "Plain Text", desc: "Plain text response, zero database calls" },
+  { id: "echo", label: "GET /api/echo/{name}/{n}", short: "Route Params", desc: "Regex-constrained path parameters, zero database calls" },
+];
+
+const byTier = {
+  "4": extractTier(["bench/results/gcp-linux-nvme/linux-4cpu/results.json"]),
+  "2": extractTier(["bench/results/gcp-linux-nvme/linux-2cpu/results.json"]),
+  "1": extractTier(["bench/results/gcp-linux-nvme/linux-1cpu/results.json"]),
+};
+
+const fullDataset = { meta, tiers, routes, byTier };
+writeFileSync(SERONI_OUT_PATH, JSON.stringify(fullDataset, null, 2) + "\n");
+console.log("Wrote Seroni + Laravel + Tarva Linux NVMe dataset ->", SERONI_OUT_PATH);
+
+const tarvaOnlyDataset = {
+  meta,
+  tiers,
+  routes,
   byTier: {
-    "4": extractTier([
-      "bench/results/linux-4cpu/results.json",
-      "bench/results/linux-4cpu-ts/results.json",
-      "bench/results/linux-4cpu-tarva-final/results.json",
-      "bench/results/linux-4cpu-tarva-rust/results.json",
-      "bench/results/linux-4cpu-tarva-java-3r/results.json",
-    ]),
-    "2": extractTier([
-      "bench/results/linux-2cpu/results.json",
-      "bench/results/linux-2cpu-tarva-final/results.json",
-      "bench/results/linux-2cpu-tarva-java-2el/results.json",
-    ]),
-    "1": extractTier([
-      "bench/results/linux-1cpu/results.json",
-      "bench/results/linux-1cpu-tarva-final/results.json",
-    ]),
+    "4": byTier["4"].filter((a) => a.group === "tarva"),
+    "2": byTier["2"].filter((a) => a.group === "tarva"),
+    "1": byTier["1"].filter((a) => a.group === "tarva"),
   },
 };
 
-writeFileSync(OUT_PATH, JSON.stringify(dataset, null, 2) + "\n");
-console.log("Wrote verified 1/2/4-CPU Linux dataset (Seroni + Laravel + optional Tarva) ->", OUT_PATH);
+for (const outPath of [TARVA_DOCS_OUT_PATH, TARVA_WEB_OUT_PATH]) {
+  mkdirSync(path.dirname(outPath), { recursive: true });
+  writeFileSync(outPath, JSON.stringify(tarvaOnlyDataset, null, 2) + "\n");
+  console.log("Wrote Tarva-only Linux NVMe dataset ->", outPath);
+}

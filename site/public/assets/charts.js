@@ -17,22 +17,25 @@
     "tarva-java": "fam-tarva-java",
     "tarva-go": "fam-tarva-go",
     "tarva-rust": "fam-tarva-rust",
+    "tarva-ts-bun": "fam-tarva-ts-bun",
+    "tarva-ts-node": "fam-tarva-ts-node",
   };
 
   const BASE_LEGEND = [
     { cls: "fam-seroni-jvm", label: "Seroni Java JVM" },
     { cls: "fam-seroni-native", label: "Seroni Java Native PGO" },
-    { cls: "fam-seroni-ts", label: "Seroni TS (Bun / AOT)" },
+    { cls: "fam-seroni-ts", label: "Seroni TS (Bun)" },
     { cls: "fam-seroni-ts-node", label: "Seroni TS (Node uWS)" },
     { cls: "fam-rust", label: "Laravel Rust" },
     { cls: "fam-go", label: "Laravel Go" },
-    { cls: "fam-php", label: "Laravel PHP" },
   ];
 
   const TARVA_LEGEND = [
     { cls: "fam-tarva-java", label: "Tarva Java" },
     { cls: "fam-tarva-go", label: "Tarva Go" },
     { cls: "fam-tarva-rust", label: "Tarva Rust" },
+    { cls: "fam-tarva-ts-bun", label: "Tarva TS (Bun)" },
+    { cls: "fam-tarva-ts-node", label: "Tarva TS (Node uWS)" },
   ];
 
   // Shared reactive state across all charts on the page
@@ -80,8 +83,8 @@
     return `<div class="tarva-caveat">
       <strong>Comparison caveats (Tarva vs Seroni / Laravel):</strong>
       Seroni and Laravel run with zero-overhead default middleware (no per-request correlation IDs, tracing hooks, or Prometheus histograms).
-      <strong>Tarva runs with its production middleware stack enabled by default</strong> — correlation IDs, Prometheus HTTP/DB/pool metrics, health/drain guards, and JDBC/pgx statement instrumentation (only access log output set to <code>WARN</code>).
-      On <code>POST /api/posts/{id}/comments</code>, all stacks share the same <code>synchronous_commit=on</code> PostgreSQL container (0.3–0.8 app cores used), so write throughput reflects host WAL <code>fsync</code> latency rather than framework CPU.
+      <strong>Tarva runs with its production middleware stack enabled by default</strong> — correlation IDs, W3C <code>traceparent</code>, Prometheus HTTP/DB/pool metrics, health/drain guards, and JDBC/pgx statement instrumentation (only access log output set to <code>WARN</code>).
+      All 11 frameworks ran on the same bare-metal GCP <code>c3-standard-22-lssd</code> (Intel Xeon Sapphire Rapids + Local NVMe SSD, PostgreSQL 18.7 with <code>synchronous_commit=on</code>).
     </div>`;
   }
 
@@ -146,7 +149,7 @@
         <div class="chart-card">
           <div class="chart-header">
             <div>
-              <div class="card-kicker">Linux Container · Pinned to ${tier.label} (CPUs ${tier.cpus}) · PostgreSQL 18.6</div>
+              <div class="card-kicker">Linux Container · Pinned to ${tier.label} (CPUs ${tier.cpus}) · PostgreSQL 18.7 (Local NVMe)</div>
               <h3 class="chart-title">${route.label}</h3>
               <p class="chart-desc">${route.desc}</p>
             </div>
