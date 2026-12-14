@@ -34,11 +34,14 @@ jobs:
           chmod +x /usr/local/bin/splitsh-lite
 
       - name: Split and push ${{ matrix.prefix }} -> ${{ matrix.repo }}
-        if: ${{ secrets.SPLIT_TOKEN != '' }}
         env:
           GH_ORG: ${{ github.repository_owner }}
           SPLIT_TOKEN: ${{ secrets.SPLIT_TOKEN }}
         run: |
+          if [ -z "${SPLIT_TOKEN}" ]; then
+            echo "SPLIT_TOKEN secret not configured; skipping push to ${GH_ORG}/${{ matrix.repo }}."
+            exit 0
+          fi
           SHA=$(splitsh-lite --prefix="${{ matrix.prefix }}")
           REMOTE="https://x-access-token:${SPLIT_TOKEN}@github.com/${GH_ORG}/${{ matrix.repo }}.git"
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then

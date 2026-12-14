@@ -35,7 +35,7 @@ A new session then does this, in order:
 
 | What | Where | Notes |
 |---|---|---|
-| Project source | `~/Developer/seroni` | Git repo on `main`, no remote, nothing pushed. `git log --oneline` has the history; the working tree is clean after each batch Andrew asks to be committed. |
+| Project source | `~/Developer/seroni` | Git repo on `main`, remote `origin` at `https://github.com/logres-io/seroni` (`git@github.com:logres-io/seroni.git`). Website & docs deployed to `https://seroni.logres.io` via GitHub Pages; CLI releases built & published via `.github/workflows/release-cli.yml`. |
 | Design contracts | `docs/design/` | 25 contracts: `benchmarks.md`, `inertia-and-vite.md`, `database.md`, `database-depth.md`, `http-and-routing.md`, `broadcasting.md`, `observability-and-extras.md`, `models.md`, `pagination.md`, `validation.md`, `sessions.md`, `auth.md`, `rust-ergonomics.md`, `rate-limiting.md`, `views.md`, `http-client.md`, `processes.md`, `cache.md`, `events.md`, `queues.md`, `schedule.md`, `mail-and-notifications.md`, `storage.md`, `cli-and-console.md`, `vertx-sql.md`. |
 | Parity matrix | `docs/parity.md` | Every Laravel area marked `Done`, `Partial`, or `Missing`. |
 | Divergences & improvements | `docs/divergences-and-improvements.md` | Catalog of deliberate differences and improvements over Laravel PHP / Go / Rust. |
