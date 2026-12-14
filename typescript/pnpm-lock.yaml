@@ -18,6 +18,22 @@ importers:
         specifier: ^5.8.3
         version: 5.9.3
 
+  packages/async:
+    dependencies:
+      '@seroni/core':
+        specifier: workspace:*
+        version: link:../core
+      '@seroni/database':
+        specifier: workspace:*
+        version: link:../database
+    devDependencies:
+      '@seroni/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@seroni/testing':
+        specifier: workspace:*
+        version: link:../testing
+
   packages/core: {}
 
   packages/database:

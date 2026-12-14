@@ -157,6 +157,14 @@ export const Context = {
     return out;
   },
 
+  allHidden(): Record<string, unknown> {
+    const bag = SCOPE.getStore()?.contextBag;
+    if (!bag) return {};
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of bag.hidden) out[k] = v;
+    return out;
+  },
+
   forget(key: string): void {
     const bag = SCOPE.getStore()?.contextBag;
     if (!bag) return;
