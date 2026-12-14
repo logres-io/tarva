@@ -1,0 +1,18 @@
+{
+  "name": "seroni-ts",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "typecheck": "tsc -b",
+    "test:bun": "bun test",
+    "test:node": "node --test packages/*/test/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/bun": "^1.3.0",
+    "typescript": "^5.8.3"
+  }
+}

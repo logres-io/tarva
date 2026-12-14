@@ -139,8 +139,8 @@ To ensure `seroni build --target=bun-aot` works **reliably without runtime file-
 
 ---
 
-## 7. Open Decisions Before Kickoff
+## 7. Finalized Architecture Decisions (13 December 2026)
 
-1. **Repo location:** Separate sibling repository (`~/Developer/seroni-ts`) or a `typescript/` directory inside the same repo? *(Recommended: separate repo `~/Developer/seroni-ts` so Java Gradle and TS pnpm/Bun toolchains, release tags, and CI stay clean — while sharing the `ui-kit` fixtures & benchmark harness.)*
-2. **Unified CLI or language-specific CLI:** Extend the existing zero-dependency Go `seroni` binary to support `seroni new --ts` / `seroni build --target=bun-aot` too, or keep a dedicated TS CLI (`@seroni/cli`)?
-3. **Node HTTP engine default:** Default Node HTTP server to **`node:http` / Fastify** (zero native C++ addon install issues on every OS/arch) with **uWebSockets.js** as an opt-in high-throughput adapter, or uWS by default? *(Recommended: zero-addon `node:http` + optional `uWebSockets.js` adapter — Bun already gives uWS-class speed natively!)*
+1. **Monorepo + automated split:** Both languages live in one monorepo (`java/` + `typescript/` + `shared/` + `cli/` + `bench/`), sharing `ui-kit/` (assets + 765 golden fixtures) and `conformance/` (cross-language PQ/theme/i18n vectors), with `splitsh-lite` splitting `java/` → `seroni-java`, `typescript/` → `seroni-ts`, and `cli/` → `seroni-cli` on GitHub push/tag. (`typescript/` is built alongside the existing Java root first; the `git mv` into `java/` happens in one clean commit when the outer repo folder moves to `~/Developer/seroni`.)
+2. **One unified Go `seroni` CLI:** Single zero-dependency binary supporting both Java (`seroni new myapp`) and TypeScript (`seroni new myapp --ts [--runtime=bun|node]`), auto-detecting Java vs TypeScript projects for `dev`/`test`/`build`/`migrate`/`make:*`.
+3. **Runtime HTTP engines:** **`uWebSockets.js` is the standard default for Node.js** (`@seroni/runtime-node`), with automatic fallback to `node:http` (logged with a structured warning, or opt-in via `HTTP_ENGINE=node`) if a host lacks a prebuilt uWS binary; **`Bun.serve()` is the standard default for Bun and Bun AOT** (`@seroni/runtime-bun`). `@seroni/runtime` switches between them via zero-overhead `package.json` conditional `"exports"`.
