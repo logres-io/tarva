@@ -73,6 +73,25 @@ importers:
         specifier: github:uNetworking/uWebSockets.js#v20.72.0
         version: https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712
 
+  packages/security:
+    dependencies:
+      '@noble/post-quantum':
+        specifier: ^0.4.1
+        version: 0.4.1
+      '@seroni/core':
+        specifier: workspace:*
+        version: link:../core
+      '@seroni/database':
+        specifier: workspace:*
+        version: link:../database
+    devDependencies:
+      '@seroni/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@seroni/testing':
+        specifier: workspace:*
+        version: link:../testing
+
   packages/testing:
     dependencies:
       '@seroni/core':
@@ -80,6 +99,13 @@ importers:
         version: link:../core
 
 packages:
+
+  '@noble/hashes@1.8.0':
+    resolution: {integrity: sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==}
+    engines: {node: ^14.21.3 || >=16}
+
+  '@noble/post-quantum@0.4.1':
+    resolution: {integrity: sha512-TRXjvnY9jAFNWbxOx+pKt21BNsCEWKFjMbIKwdx9CQXBudDanpY20EfOcooV7DIsRS/+Mf8D8utpUPjfGrQ8fA==}
 
   '@types/bun@1.4.5':
     resolution: {integrity: sha512-DpgwNI9z0L1S0gtb45QLCWgwCUcMLnsHYMJHQvpNj7erGiCGBvpggltAIeARrtobNMKMuy0UP7i56tKKgwFs/Q==}
@@ -144,6 +170,12 @@ packages:
     resolution: {integrity: sha512-yzyRonQ9qjBl2nyeY0t5/7K6j54Liqfi7zPRCn+GH1a+sIAUG+PMatjpIeKyZKgphmKmvtl5nX7xa3J6RJMqgQ==}
 
 snapshots:
+
+  '@noble/hashes@1.8.0': {}
+
+  '@noble/post-quantum@0.4.1':
+    dependencies:
+      '@noble/hashes': 1.8.0
 
   '@types/bun@1.4.5':
     dependencies:

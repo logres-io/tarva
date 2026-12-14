@@ -1,0 +1,22 @@
+{
+  "name": "@seroni/security",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@noble/post-quantum": "^0.4.1",
+    "@seroni/core": "workspace:*",
+    "@seroni/database": "workspace:*"
+  },
+  "devDependencies": {
+    "@seroni/runtime": "workspace:*",
+    "@seroni/testing": "workspace:*"
+  }
+}
