@@ -176,6 +176,7 @@ final class ConnectionPool {
       while ((pooled = idle.pollFirst()) != null) {
         if (usable(pooled, now)) {
           pooled.lastUsedNanos = now;
+          pooled.lastValidatedNanos = now;
           return markBorrowed(pooled);
         }
         retire(pooled);
@@ -299,7 +300,7 @@ final class ConnectionPool {
     if (pooled.lifetimeNanos > 0 && now - pooled.createdNanos > pooled.lifetimeNanos) {
       return false;
     }
-    if (now - pooled.lastUsedNanos <= TRUSTED_NANOS) {
+    if (now - pooled.lastValidatedNanos <= TRUSTED_NANOS) {
       return true;
     }
     try {
@@ -368,7 +369,7 @@ final class ConnectionPool {
             continue;
           }
           // 3. Validate idle connections past keepaliveTime so stale sockets are recycled proactively
-          if (keepaliveNanos > 0 && now - oldest.lastUsedNanos >= keepaliveNanos) {
+          if (keepaliveNanos > 0 && now - oldest.lastValidatedNanos >= keepaliveNanos) {
             boolean alive;
             try {
               alive = oldest.connection.isValid(VALIDATION_SECONDS);
@@ -379,7 +380,7 @@ final class ConnectionPool {
               retire(oldest);
               continue;
             }
-            oldest.lastUsedNanos = now;
+            oldest.lastValidatedNanos = now;
           }
           if (keep == null) {
             keep = new ArrayList<>();

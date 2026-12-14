@@ -184,7 +184,9 @@ class ConnectionPoolTest {
       PooledConnection first = pool.acquire();
       pool.release(first);
       first.connection.close();
-      first.lastUsedNanos = System.nanoTime() - TimeUnit.SECONDS.toNanos(2);
+      long twoSecondsAgo = System.nanoTime() - TimeUnit.SECONDS.toNanos(2);
+      first.lastUsedNanos = twoSecondsAgo;
+      first.lastValidatedNanos = twoSecondsAgo;
 
       PooledConnection second = pool.acquire();
 
@@ -335,7 +337,9 @@ class ConnectionPoolTest {
       PooledConnection second = pool.acquire();
       pool.release(second);
       second.connection.close();
-      second.lastUsedNanos = System.nanoTime() - TimeUnit.SECONDS.toNanos(1);
+      long oneSecondAgo = System.nanoTime() - TimeUnit.SECONDS.toNanos(1);
+      second.lastUsedNanos = oneSecondAgo;
+      second.lastValidatedNanos = oneSecondAgo;
 
       pool.tend();
       assertThat(pool.open()).isEqualTo(1); // dead one retired and replaced up to minIdle=1

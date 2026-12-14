@@ -12,8 +12,11 @@ final class PooledConnection {
   final long createdNanos;
   final long lifetimeNanos;
 
-  /// When it was last borrowed or validated. Only its current holder, or the pool while idle, writes it.
+  /// When a borrower last used it. Only its current holder writes it.
   volatile long lastUsedNanos;
+
+  /// When a borrower last used it or keepalive last validated it.
+  volatile long lastValidatedNanos;
 
   /// Scheduled leak-detection task while borrowed (null unless `DB_LEAK_DETECTION` is positive).
   volatile @Nullable ScheduledFuture<?> leakTask;
@@ -23,5 +26,6 @@ final class PooledConnection {
     this.createdNanos = createdNanos;
     this.lifetimeNanos = lifetimeNanos;
     this.lastUsedNanos = createdNanos;
+    this.lastValidatedNanos = createdNanos;
   }
 }
