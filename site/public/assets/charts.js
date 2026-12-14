@@ -18,12 +18,37 @@
   const FULL_LEGEND = [
     { cls: "fam-seroni-jvm", label: "Seroni Java JVM" },
     { cls: "fam-seroni-native", label: "Seroni Java Native PGO" },
-    { cls: "fam-seroni-ts", label: "Seroni TS (Bun / AOT)*" },
-    { cls: "fam-seroni-ts-node", label: "Seroni TS (Node uWS)*" },
+    { cls: "fam-seroni-ts", label: "Seroni TS (Bun / AOT)" },
+    { cls: "fam-seroni-ts-node", label: "Seroni TS (Node uWS)" },
     { cls: "fam-rust", label: "Laravel Rust" },
     { cls: "fam-go", label: "Laravel Go" },
     { cls: "fam-php", label: "Laravel PHP" },
   ];
+
+  // Shared reactive CPU tier state across all charts on the page ("4" | "2" | "1")
+  let activeTier = "4";
+  const listeners = [];
+  function setTier(nextTier) {
+    activeTier = nextTier;
+    listeners.forEach((fn) => fn());
+  }
+
+  function tierButtonsHtml(data) {
+    return `<div class="seg-group" role="group" aria-label="Pinned Linux CPUs">
+      ${data.tiers
+        .map(
+          (t) =>
+            `<button class="seg-btn${t.id === activeTier ? " active" : ""}" data-tier="${t.id}" type="button">${t.label}</button>`,
+        )
+        .join("")}
+    </div>`;
+  }
+
+  function bindTierButtons(el) {
+    el.querySelectorAll("[data-tier]").forEach((b) =>
+      b.addEventListener("click", () => setTier(b.dataset.tier)),
+    );
+  }
 
   function legendHtml(items) {
     return `<div class="chart-legend">${items
@@ -34,18 +59,21 @@
       .join("")}</div>`;
   }
 
+  function tierMeta(data) {
+    return data.tiers.find((t) => t.id === activeTier) || data.tiers[0];
+  }
+
   function renderThroughputChart(el, data, opts = {}) {
     let routeId = el.dataset.defaultRoute || "post";
     let mode = "warm"; // "warm" | "cold"
-    let filter = "all"; // "all" | "seroni" | "linux4cpu"
+    let filter = "all"; // "all" | "seroni"
 
     function draw() {
       const route = data.routes.find((r) => r.id === routeId) || data.routes[0];
-      let rows = data.entries.slice();
+      const tier = tierMeta(data);
+      let rows = data.byTier[activeTier].slice();
       if (filter === "seroni") {
         rows = rows.filter((r) => r.family.startsWith("seroni-"));
-      } else if (filter === "linux4cpu") {
-        rows = rows.filter((r) => r.scope === "linux4cpu");
       }
       const val = (r) => (mode === "cold" ? r.metrics[route.id].cold : r.metrics[route.id].rps);
       rows.sort((a, b) => val(b) - val(a));
@@ -57,10 +85,10 @@
           const v = val(r);
           const pct = Math.max(2, (v / maxVal) * 100);
           const isSeroni = r.family.startsWith("seroni-");
-          return `<div class="bchart-row${isSeroni ? " is-seroni" : ""}" title="${r.name} (${r.badge}): ${fmt(v)} req/s · p50 ${m.p50} · p99 ${m.p99} · ${m.memMb} MB peak">
+          return `<div class="bchart-row${isSeroni ? " is-seroni" : ""}" title="${r.name} (${tier.label}): ${fmt(v)} req/s · p50 ${m.p50} · p99 ${m.p99} · ${m.memMb} MB · ${m.cores} cores used">
             <div class="bchart-label">
               <span class="bchart-name">${opts.compact ? r.short : r.name}</span>
-              <span class="bchart-sub">${r.badge} · ${m.p50} p50 · ${m.p99} p99 · ${m.memMb} MB</span>
+              <span class="bchart-sub">${m.p50} p50 · ${m.p99} p99 · ${m.memMb} MB · ${m.cores}c</span>
             </div>
             <div class="bchart-track">
               <div class="bchart-bar ${FAMILY_CLASS[r.family]}" style="width:${pct.toFixed(1)}%"></div>
@@ -74,19 +102,19 @@
         <div class="chart-card">
           <div class="chart-header">
             <div>
-              <div class="card-kicker">Seroni Java &amp; TypeScript vs Laravel Rust, Go &amp; PHP · PostgreSQL 18.6</div>
+              <div class="card-kicker">Linux Container · Pinned to ${tier.label} (CPUs ${tier.cpus}) · PostgreSQL 18.6</div>
               <h3 class="chart-title">${route.label}</h3>
               <p class="chart-desc">${route.desc}</p>
             </div>
             <div class="chart-controls">
+              ${tierButtonsHtml(data)}
               <div class="seg-group" role="group" aria-label="Filter apps">
                 <button class="seg-btn${filter === "all" ? " active" : ""}" data-filter="all" type="button">All (8)</button>
-                <button class="seg-btn${filter === "seroni" ? " active" : ""}" data-filter="seroni" type="button">Seroni Only (5)</button>
-                <button class="seg-btn${filter === "linux4cpu" ? " active" : ""}" data-filter="linux4cpu" type="button">4-CPU Linux Only</button>
+                <button class="seg-btn${filter === "seroni" ? " active" : ""}" data-filter="seroni" type="button">Seroni Only</button>
               </div>
               <div class="seg-group" role="group" aria-label="Warm vs Cold">
                 <button class="seg-btn${mode === "warm" ? " active" : ""}" data-mode="warm" type="button">Warm</button>
-                <button class="seg-btn${mode === "cold" ? " active" : ""}" data-mode="cold" type="button">Cold Start</button>
+                <button class="seg-btn${mode === "cold" ? " active" : ""}" data-mode="cold" type="button">Cold</button>
               </div>
             </div>
           </div>
@@ -104,10 +132,11 @@
 
           <div class="chart-footer">
             ${legendHtml(FULL_LEGEND)}
-            <span class="chart-footnote">Higher is better · 0 errors · *TypeScript measured single-core (1 event loop)</span>
+            <span class="chart-footnote">Higher is better · 0 errors · all 8 in pinned Linux containers</span>
           </div>
         </div>`;
 
+      bindTierButtons(el);
       el.querySelectorAll("[data-route]").forEach((b) =>
         b.addEventListener("click", () => {
           routeId = b.dataset.route;
@@ -128,6 +157,7 @@
       );
     }
 
+    listeners.push(draw);
     draw();
   }
 
@@ -136,62 +166,150 @@
 
     function draw() {
       const route = data.routes.find((r) => r.id === routeId) || data.routes[0];
+      const tier = tierMeta(data);
+      const entries = data.byTier[activeTier];
       const W = 680;
-      const H = 330;
-      const pad = { top: 24, right: 28, bottom: 48, left: 68 };
+      const H = 340;
+      const pad = { top: 24, right: 32, bottom: 48, left: 68 };
       const plotW = W - pad.left - pad.right;
       const plotH = H - pad.top - pad.bottom;
 
-      const pts = data.entries.map((app) => ({
+      const pts = entries.map((app) => ({
         app,
         xVal: app.metrics[route.id].memMb,
         yVal: app.metrics[route.id].rps,
       }));
 
-      const minLog = Math.log10(10);
+      const minLog = Math.log10(8);
       const maxLog = Math.log10(800);
-      const xPos = (mb) => pad.left + ((Math.log10(Math.max(10, mb)) - minLog) / (maxLog - minLog)) * plotW;
+      const xPos = (mb) => pad.left + ((Math.log10(Math.max(8, mb)) - minLog) / (maxLog - minLog)) * plotW;
 
-      const maxY = Math.max(...pts.map((p) => p.yVal)) * 1.14;
+      const maxY = Math.max(...pts.map((p) => p.yVal)) * 1.15;
       const yPos = (rps) => pad.top + plotH - (rps / maxY) * plotH;
 
-      const xTicks = [15, 30, 60, 120, 250, 500];
+      const xTicks = [10, 20, 40, 80, 160, 320, 640];
       const yTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round((maxY * f) / 1000) * 1000);
 
-      // Per-route non-overlapping label placements across all 8 entries
-      const nudgesByRoute = {
-        post: {
-          "seroni-default-jvm": { dx: -11, dy: 4, anchor: "end" },
-          "seroni-native-pgo":  { dx: 11, dy: 4 },
-          "laravel-rust":       { dx: 11, dy: 4 },
-          "laravel-go":         { dx: 11, dy: 4 },
-          "seroni-ts-bun":      { dx: 11, dy: -6 },
-          "seroni-ts-bun-aot":  { dx: 11, dy: 12 },
-          "seroni-ts-node":     { dx: 0, dy: -13, anchor: "middle" },
-          "laravel-php":        { dx: -11, dy: -8, anchor: "end" },
-        },
-        posts: {
-          "seroni-default-jvm": { dx: -11, dy: 4, anchor: "end" },
-          "laravel-rust":       { dx: 11, dy: -6 },
-          "seroni-native-pgo":  { dx: 11, dy: 12 },
-          "laravel-go":         { dx: 11, dy: -12 },
-          "seroni-ts-bun-aot":  { dx: 11, dy: 4 },
-          "seroni-ts-bun":      { dx: 11, dy: 18 },
-          "seroni-ts-node":     { dx: 0, dy: -13, anchor: "middle" },
-          "laravel-php":        { dx: -11, dy: -8, anchor: "end" },
-        },
-        json: {
-          "seroni-default-jvm": { dx: -11, dy: 4, anchor: "end" },
-          "laravel-rust":       { dx: 11, dy: -4 },
-          "seroni-native-pgo":  { dx: 11, dy: 8 },
-          "laravel-go":         { dx: -10, dy: -12, anchor: "start" },
-          "seroni-ts-bun":      { dx: 11, dy: -12 },
-          "seroni-ts-bun-aot":  { dx: -11, dy: 18, anchor: "start" },
-          "seroni-ts-node":     { dx: 11, dy: 4 },
-          "laravel-php":        { dx: -11, dy: -8, anchor: "end" },
-        },
+      // Automatic collision-free label placement with optional subtle leader lines so ZERO labels
+      // overlap each other or any data point across all 3 CPU tiers (1/2/4 CPUs) and all 3 routes.
+      const placed = [
+        // Reserve the "IDEAL ZONE" caption box at top-left so labels never cross it
+        { x1: pad.left + 6, y1: pad.top + 2, x2: pad.left + 236, y2: pad.top + 22 },
+      ];
+      const positioned = pts
+        .map((p) => ({ ...p, cx: xPos(p.xVal), cy: yPos(p.yVal) }))
+        .sort((a, b) => b.yVal - a.yVal);
+
+      const candidatesFor = (cx, cy, labelW) => {
+        const rightRoom = W - pad.right - cx;
+        const closeRight = [
+          { dx: 12, dy: 4, anchor: "start" },
+          { dx: 12, dy: -12, anchor: "start" },
+          { dx: 12, dy: 18, anchor: "start" },
+          { dx: 0, dy: -15, anchor: "middle" },
+          { dx: 0, dy: 22, anchor: "middle" },
+          { dx: -12, dy: 4, anchor: "end" },
+          { dx: -12, dy: -12, anchor: "end" },
+          { dx: -12, dy: 18, anchor: "end" },
+        ];
+        const closeLeft = [
+          { dx: -12, dy: 4, anchor: "end" },
+          { dx: -12, dy: -12, anchor: "end" },
+          { dx: -12, dy: 18, anchor: "end" },
+          { dx: 0, dy: -15, anchor: "middle" },
+          { dx: 0, dy: 22, anchor: "middle" },
+          { dx: 12, dy: 4, anchor: "start" },
+        ];
+        // Extended callout rings (drawn with a subtle leader line to the dot)
+        const extended = [
+          { dx: 24, dy: -26, anchor: "start" },
+          { dx: 24, dy: 30, anchor: "start" },
+          { dx: -24, dy: -26, anchor: "end" },
+          { dx: -24, dy: 30, anchor: "end" },
+          { dx: 0, dy: -32, anchor: "middle" },
+          { dx: 0, dy: 38, anchor: "middle" },
+          { dx: 42, dy: -38, anchor: "start" },
+          { dx: 42, dy: 44, anchor: "start" },
+          { dx: 64, dy: -20, anchor: "start" },
+          { dx: 64, dy: 22, anchor: "start" },
+          { dx: 64, dy: 44, anchor: "start" },
+          { dx: -36, dy: -42, anchor: "end" },
+          { dx: -36, dy: 44, anchor: "end" },
+          { dx: 18, dy: -48, anchor: "start" },
+          { dx: 18, dy: 56, anchor: "start" },
+          { dx: 84, dy: 4, anchor: "start" },
+          { dx: 84, dy: -32, anchor: "start" },
+          { dx: 84, dy: 36, anchor: "start" },
+          { dx: 18, dy: 74, anchor: "start" },
+          { dx: 18, dy: -66, anchor: "start" },
+          { dx: 112, dy: 18, anchor: "start" },
+          { dx: 112, dy: -16, anchor: "start" },
+        ];
+        return (rightRoom < labelW + 20 ? closeLeft : closeRight).concat(extended);
       };
-      const nudges = nudgesByRoute[route.id] || nudgesByRoute.post;
+
+      const boxFor = (cx, cy, cand, w, h) => {
+        const lx =
+          cand.anchor === "end"
+            ? cx + cand.dx - w
+            : cand.anchor === "middle"
+              ? cx + cand.dx - w / 2
+              : cx + cand.dx;
+        const ly = cy + cand.dy - 12;
+        return { x1: lx, y1: ly, x2: lx + w, y2: ly + h };
+      };
+
+      const labelLayout = positioned.map((p) => {
+        const w = p.app.short.length * 7.2 + 10;
+        const h = 16;
+        let chosen = null;
+        let fallback = { cand: { dx: 12, dy: 4, anchor: "start" }, score: Infinity, box: null };
+
+        for (const cand of candidatesFor(p.cx, p.cy, w)) {
+          const box = boxFor(p.cx, p.cy, cand, w, h);
+          if (box.x1 < pad.left - 2 || box.x2 > W - 6 || box.y1 < 6 || box.y2 > pad.top + plotH + 2) {
+            continue;
+          }
+          const labelOverlap = placed.reduce((acc, b) => {
+            const ox = Math.max(0, Math.min(box.x2 + 6, b.x2) - Math.max(box.x1 - 6, b.x1));
+            const oy = Math.max(0, Math.min(box.y2 + 4, b.y2) - Math.max(box.y1 - 4, b.y1));
+            return acc + ox * oy;
+          }, 0);
+          const dotOverlap = positioned.reduce((acc, o) => {
+            const padR = o === p ? 6 : 12;
+            const hit =
+              o.cx >= box.x1 - padR && o.cx <= box.x2 + padR && o.cy >= box.y1 - padR && o.cy <= box.y2 + padR;
+            return acc + (hit ? 5000 : 0);
+          }, 0);
+          const dist = Math.hypot(cand.dx, cand.dy);
+          const score = labelOverlap * 10 + dotOverlap + dist * 0.5;
+          if (labelOverlap === 0 && dotOverlap === 0) {
+            chosen = { cand, box };
+            break;
+          }
+          if (score < fallback.score) {
+            fallback = { cand, score, box };
+          }
+        }
+
+        const picked = chosen || fallback;
+        const box = picked.box || boxFor(p.cx, p.cy, picked.cand, w, h);
+        placed.push(box);
+        const dist = Math.hypot(picked.cand.dx, picked.cand.dy);
+        const leader =
+          dist > 22
+            ? {
+                x2:
+                  picked.cand.anchor === "end"
+                    ? p.cx + picked.cand.dx + 2
+                    : picked.cand.anchor === "middle"
+                      ? p.cx + picked.cand.dx
+                      : p.cx + picked.cand.dx - 3,
+                y2: p.cy + picked.cand.dy - 4,
+              }
+            : null;
+        return { ...p, ...picked.cand, leader };
+      });
 
       const svg = `<svg class="scatter-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Throughput vs Peak Memory scatter plot">
         <defs>
@@ -222,16 +340,17 @@
         <text x="${pad.left + plotW / 2}" y="${H - 6}" text-anchor="middle" class="svg-axis-title">Peak Memory Under Load (MB, log scale — lower is better ←)</text>
         <text x="16" y="${pad.top + plotH / 2}" text-anchor="middle" transform="rotate(-90 16 ${pad.top + plotH / 2})" class="svg-axis-title">Throughput (req/s ↑)</text>
 
-        ${pts
-          .map(({ app, xVal, yVal }) => {
-            const cx = xPos(xVal);
-            const cy = yPos(yVal);
-            const n = nudges[app.id] || { dx: 10, dy: 4 };
-            const isSeroni = app.family.startsWith("seroni-");
-            return `<g class="scatter-pt ${FAMILY_CLASS[app.family]}" tabindex="0">
-              <title>${app.name} (${app.badge}): ${fmt(yVal)} req/s at ${xVal} MB peak memory</title>
-              <circle cx="${cx}" cy="${cy}" r="${isSeroni ? 7.5 : 6}" class="scatter-dot" />
-              <text x="${cx + n.dx}" y="${cy + n.dy}" text-anchor="${n.anchor || "start"}" class="scatter-lbl${isSeroni ? " bold" : ""}">${app.short}</text>
+        ${labelLayout
+          .map((p) => {
+            const isSeroni = p.app.family.startsWith("seroni-");
+            const leaderLine = p.leader
+              ? `<line x1="${p.cx}" y1="${p.cy}" x2="${p.leader.x2}" y2="${p.leader.y2}" stroke="currentColor" stroke-opacity="0.32" stroke-width="1" stroke-dasharray="2 2" />`
+              : "";
+            return `<g class="scatter-pt ${FAMILY_CLASS[p.app.family]}" tabindex="0">
+              <title>${p.app.name} (${tier.label}): ${fmt(p.yVal)} req/s at ${p.xVal} MB peak memory</title>
+              ${leaderLine}
+              <circle cx="${p.cx}" cy="${p.cy}" r="${isSeroni ? 7.5 : 6}" class="scatter-dot" />
+              <text x="${p.cx + p.dx}" y="${p.cy + p.dy}" text-anchor="${p.anchor}" class="scatter-lbl${isSeroni ? " bold" : ""}">${p.app.short}</text>
             </g>`;
           })
           .join("")}
@@ -241,23 +360,27 @@
         <div class="chart-card">
           <div class="chart-header">
             <div>
-              <div class="card-kicker">Efficiency Frontier · Speed vs Memory</div>
+              <div class="card-kicker">Efficiency Frontier · ${tier.label} Linux Container</div>
               <h3 class="chart-title">Throughput vs Peak Memory (${route.short})</h3>
-              <p class="chart-desc">Top-left is best: Seroni Native PGO leads in both speed and low memory (26 MB), Seroni Java Default JVM leads peak throughput, and Seroni TS Bun/AOT sit tightly in the 22–31 MB band on 1 core.</p>
+              <p class="chart-desc">Top-left is ideal: maximum throughput in minimal RAM. Switch between 4 CPUs, 2 CPUs, and 1 CPU to see how each runtime holds up as cores shrink.</p>
             </div>
-            <div class="seg-group">
-              <button class="seg-btn${routeId === "post" ? " active" : ""}" data-sroute="post" type="button">1-Row PG</button>
-              <button class="seg-btn${routeId === "posts" ? " active" : ""}" data-sroute="posts" type="button">15-Row PG</button>
-              <button class="seg-btn${routeId === "json" ? " active" : ""}" data-sroute="json" type="button">Plain JSON</button>
+            <div class="chart-controls">
+              ${tierButtonsHtml(data)}
+              <div class="seg-group">
+                <button class="seg-btn${routeId === "post" ? " active" : ""}" data-sroute="post" type="button">1-Row PG</button>
+                <button class="seg-btn${routeId === "posts" ? " active" : ""}" data-sroute="posts" type="button">15-Row PG</button>
+                <button class="seg-btn${routeId === "json" ? " active" : ""}" data-sroute="json" type="button">Plain JSON</button>
+              </div>
             </div>
           </div>
           ${svg}
           <div class="chart-footer">
             ${legendHtml(FULL_LEGEND)}
-            <span class="chart-footnote">Hover any point for exact figures · *TS single-core</span>
+            <span class="chart-footnote">Hover any point for exact figures</span>
           </div>
         </div>`;
 
+      bindTierButtons(el);
       el.querySelectorAll("[data-sroute]").forEach((b) =>
         b.addEventListener("click", () => {
           routeId = b.dataset.sroute;
@@ -266,89 +389,232 @@
       );
     }
 
+    listeners.push(draw);
     draw();
   }
 
   function renderMemoryChart(el, data) {
-    const rows = data.entries.slice().sort((a, b) => a.peakMb - b.peakMb);
-    const maxMb = Math.max(...rows.map((r) => r.peakMb), 1);
+    function draw() {
+      const tier = tierMeta(data);
+      const rows = data.byTier[activeTier].slice().sort((a, b) => a.peakMb - b.peakMb);
+      const maxMb = Math.max(...rows.map((r) => r.peakMb), 1);
 
-    const bars = rows
-      .map((r) => {
-        const idlePct = Math.max(1.2, (r.idleMb / maxMb) * 100);
-        const peakPct = Math.max(2, (r.peakMb / maxMb) * 100);
-        return `<div class="bchart-row${r.family.startsWith("seroni-") ? " is-seroni" : ""}">
-          <div class="bchart-label">
-            <span class="bchart-name">${r.short}</span>
-            <span class="bchart-sub">${r.badge}</span>
-          </div>
-          <div class="dual-tracks">
-            <div class="bchart-track thin" title="Idle: ${r.idleMb} MB">
-              <div class="bchart-bar ${FAMILY_CLASS[r.family]} bar-idle" style="width:${idlePct.toFixed(1)}%"></div>
+      const bars = rows
+        .map((r) => {
+          const idlePct = Math.max(1.2, (r.idleMb / maxMb) * 100);
+          const peakPct = Math.max(2, (r.peakMb / maxMb) * 100);
+          return `<div class="bchart-row${r.family.startsWith("seroni-") ? " is-seroni" : ""}">
+            <div class="bchart-label">
+              <span class="bchart-name">${r.short}</span>
+              <span class="bchart-sub">${r.badge}</span>
             </div>
-            <div class="bchart-track" title="Peak under load: ${r.peakMb} MB">
-              <div class="bchart-bar ${FAMILY_CLASS[r.family]}" style="width:${peakPct.toFixed(1)}%"></div>
+            <div class="dual-tracks">
+              <div class="bchart-track thin" title="Idle: ${r.idleMb} MB">
+                <div class="bchart-bar ${FAMILY_CLASS[r.family]} bar-idle" style="width:${idlePct.toFixed(1)}%"></div>
+              </div>
+              <div class="bchart-track" title="Peak under load: ${r.peakMb} MB">
+                <div class="bchart-bar ${FAMILY_CLASS[r.family]}" style="width:${peakPct.toFixed(1)}%"></div>
+              </div>
+            </div>
+            <div class="bchart-val"><strong>${r.idleMb} / ${r.peakMb}</strong><span>MB idle/peak</span></div>
+          </div>`;
+        })
+        .join("");
+
+      el.innerHTML = `
+        <div class="chart-card">
+          <div class="chart-header">
+            <div>
+              <div class="card-kicker">Physical Memory · ${tier.label} Linux · Lower Is Better</div>
+              <h3 class="chart-title">Idle vs Peak Memory Under Load</h3>
+              <p class="chart-desc">Seroni Native PGO (7 / 24–30 MB) and Seroni TS Bun/AOT (8 / 30–34 MB) stay right alongside Rust &amp; Go.</p>
             </div>
           </div>
-          <div class="bchart-val"><strong>${r.idleMb} / ${r.peakMb}</strong><span>MB idle/peak</span></div>
+          <div class="bchart-list">${bars}</div>
+          <div class="chart-footer">
+            <div class="chart-legend">
+              <span class="legend-item"><span class="legend-dot fam-seroni-native bar-idle"></span>Top: Idle MB</span>
+              <span class="legend-item"><span class="legend-dot fam-seroni-native"></span>Bottom: Peak MB</span>
+            </div>
+            <span class="chart-footnote">Linux cgroup PSS</span>
+          </div>
         </div>`;
-      })
-      .join("");
+    }
 
-    el.innerHTML = `
-      <div class="chart-card">
-        <div class="chart-header">
-          <div>
-            <div class="card-kicker">Physical Memory Footprint · Lower Is Better</div>
-            <h3 class="chart-title">Idle vs Peak Memory Under Load</h3>
-            <p class="chart-desc">Seroni Native PGO (7 / 30 MB) and Seroni TS Bun AOT (8 / 30 MB) match Rust &amp; Go, while untuned Default JVM trades heap headroom for maximum throughput.</p>
-          </div>
-        </div>
-        <div class="bchart-list">${bars}</div>
-        <div class="chart-footer">
-          <div class="chart-legend">
-            <span class="legend-item"><span class="legend-dot fam-seroni-native bar-idle"></span>Top thin bar: Idle MB</span>
-            <span class="legend-item"><span class="legend-dot fam-seroni-native"></span>Bottom bar: Peak MB</span>
-          </div>
-          <span class="chart-footnote">Lower is better</span>
-        </div>
-      </div>`;
+    listeners.push(draw);
+    draw();
   }
 
   function renderStartupChart(el, data) {
-    const rows = data.entries.slice().sort((a, b) => a.startupMs - b.startupMs);
-    const maxMs = Math.max(...rows.map((r) => r.startupMs), 1);
+    function draw() {
+      const tier = tierMeta(data);
+      const rows = data.byTier[activeTier].slice().sort((a, b) => a.startupMs - b.startupMs);
+      const maxMs = Math.max(...rows.map((r) => r.startupMs), 1);
 
-    const bars = rows
-      .map((r) => {
-        const pct = Math.max(3, (r.startupMs / maxMs) * 100);
-        return `<div class="bchart-row${r.family.startsWith("seroni-") ? " is-seroni" : ""}">
-          <div class="bchart-label">
-            <span class="bchart-name">${r.short}</span>
-            <span class="bchart-sub">${r.badge}</span>
+      const bars = rows
+        .map((r) => {
+          const pct = Math.max(3, (r.startupMs / maxMs) * 100);
+          return `<div class="bchart-row${r.family.startsWith("seroni-") ? " is-seroni" : ""}">
+            <div class="bchart-label">
+              <span class="bchart-name">${r.short}</span>
+              <span class="bchart-sub">${r.badge}</span>
+            </div>
+            <div class="bchart-track">
+              <div class="bchart-bar ${FAMILY_CLASS[r.family]}" style="width:${pct.toFixed(1)}%"></div>
+            </div>
+            <div class="bchart-val"><strong>${r.startupMs}</strong><span>ms to 200</span></div>
+          </div>`;
+        })
+        .join("");
+
+      el.innerHTML = `
+        <div class="chart-card">
+          <div class="chart-header">
+            <div>
+              <div class="card-kicker">Time to First HTTP 200 · ${tier.label} Linux</div>
+              <h3 class="chart-title">Cold Start-Up Latency</h3>
+              <p class="chart-desc">Native PGO (41–57 ms) and Bun / Bun AOT (49–59 ms) boot alongside Rust &amp; Go; JDK 27 AOT cuts JVM startup from ~426 ms to ~160 ms.</p>
+            </div>
           </div>
-          <div class="bchart-track">
-            <div class="bchart-bar ${FAMILY_CLASS[r.family]}" style="width:${pct.toFixed(1)}%"></div>
+          <div class="bchart-list">${bars}</div>
+          <div class="chart-footer">
+            <span class="chart-footnote">Lower is better · warm-disk container start</span>
           </div>
-          <div class="bchart-val"><strong>${r.startupMs}</strong><span>ms to 200</span></div>
         </div>`;
-      })
-      .join("");
+    }
 
-    el.innerHTML = `
-      <div class="chart-card">
-        <div class="chart-header">
-          <div>
-            <div class="card-kicker">Time to First HTTP 200 · Lower Is Better</div>
-            <h3 class="chart-title">Cold Start-Up Latency</h3>
-            <p class="chart-desc">Seroni TS Bun AOT boots in 18 ms; Seroni Java Native PGO boots in 41 ms (matching Rust &amp; Go). Adding a JDK 27 AOT cache cuts Default JVM startup from 426 ms to ~160 ms.</p>
+    listeners.push(draw);
+    draw();
+  }
+
+  function renderScalingChart(el, data) {
+    let routeId = "post";
+
+    function draw() {
+      const route = data.routes.find((r) => r.id === routeId) || data.routes[0];
+      const by4 = data.byTier["4"];
+      const by2 = data.byTier["2"];
+      const by1 = data.byTier["1"];
+
+      const rows = by4.map((a4) => {
+        const a2 = by2.find((x) => x.id === a4.id);
+        const a1 = by1.find((x) => x.id === a4.id);
+        return {
+          app: a4,
+          v1: a1.metrics[route.id].rps,
+          v2: a2.metrics[route.id].rps,
+          v4: a4.metrics[route.id].rps,
+        };
+      });
+      rows.sort((a, b) => b.v4 - a.v4);
+      const maxVal = Math.max(...rows.flatMap((r) => [r.v1, r.v2, r.v4]), 1);
+
+      const list = rows
+        .map((r) => {
+          const p1 = Math.max(2, (r.v1 / maxVal) * 100);
+          const p2 = Math.max(2, (r.v2 / maxVal) * 100);
+          const p4 = Math.max(2, (r.v4 / maxVal) * 100);
+          const cls = FAMILY_CLASS[r.app.family];
+          return `<div class="bchart-row${r.app.family.startsWith("seroni-") ? " is-seroni" : ""}">
+            <div class="bchart-label">
+              <span class="bchart-name">${r.app.short}</span>
+              <span class="bchart-sub">1c ${fmt(r.v1)} · 2c ${fmt(r.v2)} · 4c ${fmt(r.v4)}</span>
+            </div>
+            <div class="triple-tracks">
+              <div class="bchart-track thin" title="1 CPU: ${fmt(r.v1)} req/s"><div class="bchart-bar ${cls} bar-tier-1" style="width:${p1.toFixed(1)}%"></div></div>
+              <div class="bchart-track thin" title="2 CPUs: ${fmt(r.v2)} req/s"><div class="bchart-bar ${cls} bar-tier-2" style="width:${p2.toFixed(1)}%"></div></div>
+              <div class="bchart-track thin" title="4 CPUs: ${fmt(r.v4)} req/s"><div class="bchart-bar ${cls}" style="width:${p4.toFixed(1)}%"></div></div>
+            </div>
+            <div class="bchart-val"><strong>${(r.v4 / Math.max(r.v1, 1)).toFixed(2)}×</strong><span>4c vs 1c</span></div>
+          </div>`;
+        })
+        .join("");
+
+      el.innerHTML = `
+        <div class="chart-card">
+          <div class="chart-header">
+            <div>
+              <div class="card-kicker">Multi-Core Scaling · 1 CPU → 2 CPUs → 4 CPUs (Linux)</div>
+              <h3 class="chart-title">Core Scaling Comparison (${route.short})</h3>
+              <p class="chart-desc">Single-process TypeScript (Bun / Node) peaks right at 1–2 cores (matching or beating Rust &amp; Go on 1 CPU), while Seroni Java JVM and Native PGO scale up to 2.6× across 4 cores.</p>
+            </div>
+            <div class="seg-group">
+              <button class="seg-btn${routeId === "post" ? " active" : ""}" data-scroute="post" type="button">1-Row PG</button>
+              <button class="seg-btn${routeId === "posts" ? " active" : ""}" data-scroute="posts" type="button">15-Row PG</button>
+              <button class="seg-btn${routeId === "json" ? " active" : ""}" data-scroute="json" type="button">Plain JSON</button>
+            </div>
           </div>
-        </div>
-        <div class="bchart-list">${bars}</div>
-        <div class="chart-footer">
-          <span class="chart-footnote">Lower is better · median warm-disk launch</span>
-        </div>
-      </div>`;
+          <div class="bchart-list">${list}</div>
+          <div class="chart-footer">
+            <div class="chart-legend">
+              <span class="legend-item"><span class="legend-dot fam-seroni-native bar-tier-1"></span>Top: 1 CPU</span>
+              <span class="legend-item"><span class="legend-dot fam-seroni-native bar-tier-2"></span>Middle: 2 CPUs</span>
+              <span class="legend-item"><span class="legend-dot fam-seroni-native"></span>Bottom: 4 CPUs</span>
+            </div>
+            <span class="chart-footnote">All 8 variants pinned in identical Linux containers</span>
+          </div>
+        </div>`;
+
+      el.querySelectorAll("[data-scroute]").forEach((b) =>
+        b.addEventListener("click", () => {
+          routeId = b.dataset.scroute;
+          draw();
+        }),
+      );
+    }
+
+    draw();
+  }
+
+  function renderSummaryTable(el, data) {
+    function draw() {
+      const tier = tierMeta(data);
+      const rows = data.byTier[activeTier];
+      el.innerHTML = `
+        <div class="chart-card" style="padding:18px 20px;">
+          <div class="chart-header" style="margin-bottom:12px;">
+            <div>
+              <div class="card-kicker">Complete Verified Numbers · ${tier.label} Linux Container</div>
+              <h3 class="chart-title">All 8 Variants — ${tier.label} (CPUs ${tier.cpus})</h3>
+            </div>
+            ${tierButtonsHtml(data)}
+          </div>
+          <div class="table-wrap" style="margin:0;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Variant</th>
+                  <th style="text-align:right">Startup</th>
+                  <th style="text-align:right">Idle / Peak</th>
+                  <th style="text-align:right">GET /api/json</th>
+                  <th style="text-align:right">GET /api/posts/{id}</th>
+                  <th style="text-align:right">GET /api/posts?page</th>
+                  <th style="text-align:right">POST comments</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows
+                  .map(
+                    (r) => `<tr>
+                      <td><strong>${r.name}</strong></td>
+                      <td style="text-align:right;font-family:var(--font-mono)">${r.startupMs} ms</td>
+                      <td style="text-align:right;font-family:var(--font-mono)">${r.idleMb} / ${r.peakMb} MB</td>
+                      <td style="text-align:right;font-family:var(--font-mono)">${fmt(r.metrics.json.rps)}/s</td>
+                      <td style="text-align:right;font-family:var(--font-mono)">${fmt(r.metrics.post.rps)}/s</td>
+                      <td style="text-align:right;font-family:var(--font-mono)">${fmt(r.metrics.posts.rps)}/s</td>
+                      <td style="text-align:right;font-family:var(--font-mono)">${fmt(r.metrics.comment.rps)}/s</td>
+                    </tr>`,
+                  )
+                  .join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+      bindTierButtons(el);
+    }
+
+    listeners.push(draw);
+    draw();
   }
 
   fetch(`${base}assets/bench-data.json`)
@@ -360,6 +626,8 @@
         else if (kind === "scatter") renderScatterChart(el, data);
         else if (kind === "memory") renderMemoryChart(el, data);
         else if (kind === "startup") renderStartupChart(el, data);
+        else if (kind === "scaling") renderScalingChart(el, data);
+        else if (kind === "table") renderSummaryTable(el, data);
       });
     })
     .catch((err) => console.error("Failed to load benchmark data", err));

@@ -11,7 +11,7 @@
   ],
   "start": [
     "node",
-    "/app/out/node/main.js"
+    "/app/main.js"
   ],
   "env": {
     "APP_ENV": "production",

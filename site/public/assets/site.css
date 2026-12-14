@@ -762,12 +762,15 @@ h2:hover .heading-anchor, h3:hover .heading-anchor { opacity: 1; }
 }
 .bchart-track.thin { height: 7px; }
 .dual-tracks { display: flex; flex-direction: column; gap: 4px; }
+.triple-tracks { display: flex; flex-direction: column; gap: 3px; }
 .bchart-bar {
   height: 100%;
   border-radius: 999px;
   transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .bchart-bar.bar-idle, .legend-dot.bar-idle { opacity: 0.45; }
+.bchart-bar.bar-tier-1, .legend-dot.bar-tier-1 { opacity: 0.38; }
+.bchart-bar.bar-tier-2, .legend-dot.bar-tier-2 { opacity: 0.68; }
 .bchart-val { text-align: right; font-family: var(--font-mono); line-height: 1.2; }
 .bchart-val strong { display: block; font-size: 13.5px; color: var(--text-primary); }
 .bchart-val span { font-size: 10.5px; color: var(--text-muted); }

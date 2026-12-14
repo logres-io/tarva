@@ -1,0 +1,182 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+const REPO_ROOT = path.resolve(import.meta.dir, "../..");
+const OUT_PATH = path.resolve(import.meta.dir, "../public/assets/bench-data.json");
+
+interface RawEndpoint {
+  requests_per_sec: number;
+  cold_requests_per_sec: number;
+  p50_us: number;
+  p99_us: number;
+  peak_footprint_bytes: number;
+  cpu_cores: number;
+}
+
+interface RawRound {
+  startup_ms: number;
+  idle_footprint_bytes: number;
+  peak_footprint_bytes: number;
+  endpoints: Record<string, RawEndpoint>;
+}
+
+interface RawApp {
+  name: string;
+  rounds: RawRound[];
+}
+
+function median(nums: number[]): number {
+  const s = [...nums].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 === 1 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
+}
+
+function fmtUs(us: number): string {
+  if (us < 1000) return `${Math.round(us)} µs`;
+  const ms = us / 1000;
+  return ms >= 100 ? `${ms.toFixed(1)} ms` : `${ms.toFixed(2)} ms`;
+}
+
+function mb(bytes: number): number {
+  return Math.round(bytes / (1024 * 1024));
+}
+
+const CATALOG = [
+  {
+    id: "seroni-default-jvm",
+    aliases: ["seroni-default-jvm", "larajava-default-jvm"],
+    name: "Seroni Java (Default JVM)",
+    short: "Seroni Java JVM",
+    family: "seroni-jvm",
+    badge: "Java 27 G1GC",
+  },
+  {
+    id: "seroni-native-pgo",
+    aliases: ["seroni-native-pgo", "larajava-native-pgo"],
+    name: "Seroni Java (Native PGO)",
+    short: "Seroni Native PGO",
+    family: "seroni-native",
+    badge: "GraalVM Native PGO",
+  },
+  {
+    id: "seroni-ts-bun",
+    aliases: ["seroni-ts-bun"],
+    name: "Seroni TS (Bun.serve + Bun.SQL)",
+    short: "Seroni TS Bun",
+    family: "seroni-ts",
+    badge: "Bun 1.4",
+  },
+  {
+    id: "seroni-ts-bun-aot",
+    aliases: ["seroni-ts-bun-aot"],
+    name: "Seroni TS (Bun AOT Binary)",
+    short: "Seroni TS Bun AOT",
+    family: "seroni-ts",
+    badge: "Bun AOT",
+  },
+  {
+    id: "seroni-ts-node",
+    aliases: ["seroni-ts-node"],
+    name: "Seroni TS (Node uWebSockets.js)",
+    short: "Seroni TS Node",
+    family: "seroni-ts-node",
+    badge: "Node 24 uWS",
+  },
+  {
+    id: "laravel-rust",
+    aliases: ["laravel-rust"],
+    name: "Laravel Rust",
+    short: "Laravel Rust",
+    family: "laravel-rust",
+    badge: "Rust 1.100",
+  },
+  {
+    id: "laravel-go",
+    aliases: ["laravel-go"],
+    name: "Laravel Go",
+    short: "Laravel Go",
+    family: "laravel-go",
+    badge: "Go 1.27",
+  },
+  {
+    id: "laravel-php",
+    aliases: ["laravel-php"],
+    name: "Laravel PHP (Octane)",
+    short: "Laravel PHP",
+    family: "laravel-php",
+    badge: "PHP 8.4 Swoole",
+  },
+] as const;
+
+const ROUTE_IDS = ["text", "json", "echo", "post", "posts", "comment"] as const;
+
+function extractTier(files: string[]) {
+  const allApps: RawApp[] = [];
+  for (const rel of files) {
+    const parsed = JSON.parse(readFileSync(path.join(REPO_ROOT, rel), "utf8")) as { apps: RawApp[] };
+    allApps.push(...parsed.apps);
+  }
+
+  return CATALOG.map((spec) => {
+    const found = allApps.find((a) => (spec.aliases as readonly string[]).includes(a.name));
+    if (!found || found.rounds.length === 0) {
+      throw new Error(`Missing benchmark data for ${spec.id} in ${files.join(", ")}`);
+    }
+    const rounds = found.rounds;
+    const metrics: Record<string, unknown> = {};
+    for (const rid of ROUTE_IDS) {
+      const eps = rounds.map((r) => r.endpoints[rid]!).filter(Boolean);
+      metrics[rid] = {
+        rps: Math.round(median(eps.map((e) => e.requests_per_sec))),
+        cold: Math.round(median(eps.map((e) => e.cold_requests_per_sec))),
+        p50: fmtUs(median(eps.map((e) => e.p50_us))),
+        p99: fmtUs(median(eps.map((e) => e.p99_us))),
+        memMb: mb(median(eps.map((e) => e.peak_footprint_bytes))),
+        cores: Number(median(eps.map((e) => e.cpu_cores)).toFixed(1)),
+      };
+    }
+    return {
+      id: spec.id,
+      name: spec.name,
+      short: spec.short,
+      family: spec.family,
+      badge: spec.badge,
+      startupMs: Math.round(median(rounds.map((r) => r.startup_ms))),
+      idleMb: mb(median(rounds.map((r) => r.idle_footprint_bytes))),
+      peakMb: mb(median(rounds.map((r) => r.peak_footprint_bytes))),
+      metrics,
+    };
+  });
+}
+
+const dataset = {
+  meta: {
+    runDate: "2026-12-14",
+    host: "Apple M4 Pro (14 cores, 48 GB) · Linux containers pinned to 1, 2, or 4 CPUs · wrk on CPUs 4–7 · PostgreSQL 18.6 on CPUs 8–12",
+    load: "wrk -t4 -c64 --latency · 0 errors across every reported run",
+  },
+  tiers: [
+    { id: "4", label: "4 CPUs", cpus: "0–3" },
+    { id: "2", label: "2 CPUs", cpus: "0–1" },
+    { id: "1", label: "1 CPU", cpus: "0" },
+  ],
+  routes: [
+    { id: "post",    label: "GET /api/posts/{id}", "short": "1-Row PG Read",    desc: "Single-row PostgreSQL 18 lookup by primary key, serialized to JSON" },
+    { id: "posts",   label: "GET /api/posts?page=N", "short": "15-Row Paginated", desc: "Paginated 15-row PostgreSQL query with eager User + comments count" },
+    { id: "comment", label: "POST /api/posts/{id}/comments", "short": "PG Write Tx", desc: "Validated JSON body, DB exists check, insert comment + update post in one transaction" },
+    { id: "json",    label: "GET /api/json",       "short": "Plain JSON",       desc: "Small JSON payload, zero database calls" },
+    { id: "text",    label: "GET /api/text",       "short": "Plain Text",       desc: "Plain text response, zero database calls" },
+    { id: "echo",    label: "GET /api/echo/{name}/{n}", "short": "Route Params", desc: "Regex-constrained path parameters, zero database calls" },
+  ],
+  byTier: {
+    "4": extractTier([
+      "bench/results/linux-4cpu/results.json",
+      "bench/results/linux-4cpu-ts/results.json",
+    ]),
+    "2": extractTier(["bench/results/linux-2cpu/results.json"]),
+    "1": extractTier(["bench/results/linux-1cpu/results.json"]),
+  },
+};
+
+writeFileSync(OUT_PATH, JSON.stringify(dataset, null, 2) + "\n");
+console.log("Wrote verified 1/2/4-CPU Linux dataset ->", OUT_PATH);

@@ -81,24 +81,20 @@ EOF
       bun install
     fi
     rm -rf out/docker-node
-    mkdir -p out/docker-node
-    npx tsc
-    cp -R out/node out/docker-node/node
-    cat << 'EOF' > out/docker-node/Dockerfile
-FROM node:22-slim
-WORKDIR /app
-COPY . /app/
+    mkdir -p out/docker-node/node_modules
+    bun build src/main.ts --target=node --external=uWebSockets.js --external=postgres --outdir out/docker-node
+    cp -RL node_modules/uWebSockets.js out/docker-node/node_modules/uWebSockets.js
+    cp -RL node_modules/postgres out/docker-node/node_modules/postgres
+    cat << 'EOF' > out/docker-node/package.json
+{"name":"seroni-ts-bench-node","type":"module","private":true}
 EOF
-    # Note: builds from repo root context so workspace packages resolve cleanly in Linux
-    docker build -q -t seroni-ts-bench:node -f - ../../.. << 'DOCKEREOF' >/dev/null
-FROM node:22-slim
+    cat << 'EOF' > out/docker-node/Dockerfile
+FROM node:24-trixie-slim
 WORKDIR /app
-COPY typescript /app/typescript
-COPY bench/apps/seroni-ts/package.json bench/apps/seroni-ts/tsconfig.json /app/bench/apps/seroni-ts/
-COPY bench/apps/seroni-ts/src /app/bench/apps/seroni-ts/src
-COPY bench/apps/seroni-ts/out/node /app/out/node
-RUN corepack enable && cd /app/typescript && pnpm install --prod && cd /app/bench/apps/seroni-ts && npm install --omit=dev || true
-DOCKEREOF
+COPY package.json main.js /app/
+COPY node_modules /app/node_modules
+EOF
+    docker build -q -t seroni-ts-bench:node out/docker-node >/dev/null
     ;;
 
   *)

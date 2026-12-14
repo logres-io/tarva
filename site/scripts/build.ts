@@ -614,13 +614,14 @@ ${renderHeader({ base: "./", isDocs: false, version: v, config })}
 
   <section class="section" id="benchmarks">
     <div class="container">
-      <h2 class="section-title">Measured Performance: Seroni Java &amp; TypeScript vs Laravel Rust, Go &amp; PHP</h2>
-      <p class="section-sub">The exact same 6-endpoint PostgreSQL 18 posts API measured by one Go harness (0 errors across every run). Compare <strong>Seroni Java (Default JVM &amp; Native PGO)</strong> and <strong>Seroni TypeScript (Bun, Bun AOT &amp; Node uWebSockets.js)</strong> directly against Laravel Rust, Go, and PHP.</p>
+      <h2 class="section-title">Measured Performance Across 1, 2 &amp; 4 Linux CPUs</h2>
+      <p class="section-sub">The exact same 6-endpoint PostgreSQL 18 posts API measured in pinned Linux containers (0 errors across every run). Toggle between <strong>4 CPUs</strong>, <strong>2 CPUs</strong>, and <strong>1 CPU</strong> to compare <strong>Seroni Java (Default JVM &amp; Native PGO)</strong> and <strong>Seroni TypeScript (Bun, Bun AOT &amp; Node uWebSockets.js)</strong> head-to-head against Laravel Rust, Go, and PHP.</p>
       <div class="chart-mount" data-bench-chart="throughput" data-default-route="post"></div>
       <div class="charts-grid-2">
         <div class="chart-mount" data-bench-chart="memory" style="margin:0;"></div>
         <div class="chart-mount" data-bench-chart="startup" style="margin:0;"></div>
       </div>
+      <div class="chart-mount" data-bench-chart="scaling"></div>
       <div class="chart-mount" data-bench-chart="scatter"></div>
       <div style="margin-top:20px;display:flex;gap:12px;flex-wrap:wrap;">
         <a class="btn btn-primary" href="./docs/${v}/benchmarks/">Full Benchmark Report &amp; Methodology →</a>
