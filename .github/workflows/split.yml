@@ -28,11 +28,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install splitsh-lite
-        run: |
-          curl -sSL https://github.com/splitsh/lite/releases/download/v1.0.1/lite_linux_amd64.tar.gz | tar -xz -C /usr/local/bin
-          chmod +x /usr/local/bin/splitsh-lite
-
       - name: Split and push ${{ matrix.prefix }} -> ${{ matrix.repo }}
         env:
           GH_ORG: ${{ github.repository_owner }}
@@ -42,6 +37,9 @@ jobs:
             echo "SPLIT_TOKEN secret not configured; skipping push to ${GH_ORG}/${{ matrix.repo }}."
             exit 0
           fi
+          TMP=$(mktemp -d)
+          curl -sSL https://github.com/splitsh/lite/releases/download/v1.0.1/lite_linux_amd64.tar.gz | tar -xz -C "${TMP}"
+          sudo install -m 755 "${TMP}/splitsh-lite" /usr/local/bin/splitsh-lite
           SHA=$(splitsh-lite --prefix="${{ matrix.prefix }}")
           REMOTE="https://x-access-token:${SPLIT_TOKEN}@github.com/${GH_ORG}/${{ matrix.repo }}.git"
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
