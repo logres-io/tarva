@@ -22,7 +22,7 @@ out=out/$variant
 port=${HTTP_PORT:-8101}
 
 gradle() {
-  "$root/gradlew" -p "$root" --no-daemon --console=plain -q "$@"
+  "$root/java/gradlew" -p . --no-daemon --console=plain -q "$@"
 }
 
 # Every route the benchmark uses, the error paths included, then a few seconds of load on each,
@@ -39,7 +39,7 @@ case $mode in
     ;;
 
   jvm | aot)
-    gradle --no-build-cache :bench:apps:seroni:installDist
+    gradle --no-build-cache installDist
     mkdir -p "$out"
     rm -rf "$out/lib"
     cp -Rp build/install/seroni-bench/lib "$out/lib"
@@ -74,7 +74,7 @@ case $mode in
     : "${GRAALVM_HOME:?set GRAALVM_HOME to a GraalVM 25 with native-image}"
     # The newest GraalVM reads Java 25 class files, so this one variant is compiled to that level
     # (into build/release25); the source is the same.
-    gradle --no-build-cache -Pseroni.release=25 :bench:apps:seroni:installDist
+    gradle --no-build-cache -Pseroni.release=25 installDist
     mkdir -p "$out"
     "$GRAALVM_HOME/bin/native-image" --no-fallback \
       --initialize-at-run-time=io.netty.internal.tcnative,io.netty.handler.ssl,io.netty.handler.codec.quic,io.netty.handler.codec.http3 \
@@ -87,7 +87,7 @@ case $mode in
 
   docker-jvm | docker-aot)
     # The jars are the ones the Mac builds; only what depends on the platform is made in Linux.
-    gradle --no-build-cache :bench:apps:seroni:installDist
+    gradle --no-build-cache installDist
     rm -rf "$out"
     mkdir -p "$out"
     cp -Rp build/install/seroni-bench/lib "$out/lib"
@@ -129,7 +129,7 @@ DOCKERFILE
   docker-native | docker-native-pgo)
     # Compiled inside Oracle GraalVM's Linux image from the jars the Mac builds at Java 25
     # class-file level; the result runs on a plain Debian image.
-    gradle --no-build-cache -Pseroni.release=25 :bench:apps:seroni:installDist
+    gradle --no-build-cache -Pseroni.release=25 installDist
     rm -rf "$out"
     mkdir -p "$out"
     cp -Rp build/release25/install/seroni-bench/lib "$out/lib"

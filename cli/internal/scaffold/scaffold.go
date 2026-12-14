@@ -159,6 +159,9 @@ func Create(opts Options) (*Result, error) {
 		if err != nil {
 			return nil, err
 		}
+		if _, err := os.Stat(filepath.Join(seroniAbs, "java", "settings.gradle.kts")); err == nil {
+			seroniAbs = filepath.Join(seroniAbs, "java")
+		}
 	}
 
 	files := map[string]string{

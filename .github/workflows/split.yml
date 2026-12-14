@@ -1,0 +1,50 @@
+name: Subtree Split (java, typescript, cli)
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  split:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: java
+            prefix: java
+            repo: seroni-java
+          - name: typescript
+            prefix: typescript
+            repo: seroni-ts
+          - name: cli
+            prefix: cli
+            repo: seroni-cli
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install splitsh-lite
+        run: |
+          curl -sSL https://github.com/splitsh/lite/releases/download/v1.0.1/lite_linux_amd64.tar.gz | tar -xz -C /usr/local/bin
+          chmod +x /usr/local/bin/splitsh-lite
+
+      - name: Split and push ${{ matrix.prefix }} -> ${{ matrix.repo }}
+        if: ${{ secrets.SPLIT_TOKEN != '' }}
+        env:
+          GH_ORG: ${{ github.repository_owner }}
+          SPLIT_TOKEN: ${{ secrets.SPLIT_TOKEN }}
+        run: |
+          SHA=$(splitsh-lite --prefix="${{ matrix.prefix }}")
+          REMOTE="https://x-access-token:${SPLIT_TOKEN}@github.com/${GH_ORG}/${{ matrix.repo }}.git"
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            git tag -f "${TAG}" "${SHA}"
+            git push -f "${REMOTE}" "refs/tags/${TAG}"
+          else
+            git push -f "${REMOTE}" "${SHA}:refs/heads/main"
+          fi

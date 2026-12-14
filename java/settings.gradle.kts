@@ -14,5 +14,4 @@ include(
     "seroni-redis",
     "seroni-logging",
     "examples:hello",
-    "bench:apps:seroni",
 )
