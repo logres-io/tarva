@@ -1,6 +1,6 @@
 ---
 title: Tracing & Dashboard
-lead: Built-in W3C traceparent OpenTelemetry tracing and live Datastar 1.0.5 operational dashboard (Horizon + Telescope).
+lead: Built-in W3C traceparent OpenTelemetry tracing and live Datastar 1.0.5 operational dashboard for health probes, routes, queues, and traces.
 ---
 
 ## W3C `traceparent` Tracing

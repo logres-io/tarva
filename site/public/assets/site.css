@@ -822,6 +822,7 @@ h2:hover .heading-anchor, h3:hover .heading-anchor { opacity: 1; }
 .footer-inner { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
 .footer-links { display: flex; gap: 18px; }
 .footer-links a:hover { color: var(--text-primary); }
+.footer-legal { margin: 14px 0 0; font-size: 11.5px; line-height: 1.5; color: var(--text-muted); opacity: 0.85; max-width: 92ch; }
 
 /* ---- Responsive --------------------------------------------------------- */
 @media (max-width: 1240px) {

@@ -1,5 +1,5 @@
 ---
-title: Eloquent / Models
+title: Models & ORM
 lead: Immutable record-based models with compile-time column metadata, soft deletes, timestamps, and lifecycle observers.
 ---
 

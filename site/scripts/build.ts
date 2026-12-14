@@ -448,6 +448,9 @@ function renderFooter(base: string, version: string): string {
       <a href="https://github.com/logres-io" target="_blank" rel="noopener">GitHub</a>
     </div>
   </div>
+  <div class="container">
+    <p class="footer-legal">Seroni is an independent open-source project and is not affiliated with, sponsored by, or endorsed by Laravel Holdings Inc. Laravel is a registered trademark of Laravel Holdings Inc. All documentation and code examples are original works under Apache 2.0.</p>
+  </div>
 </footer>
 ${renderSearchModal()}
 <script src="${base}assets/site.js"></script>
@@ -498,7 +501,7 @@ $ seroni build --target=bun-aot             # 18 ms startup single binary`;
 
   return `${renderHead(
     "Seroni — Batteries-Included Full-Stack Framework for Java 27 & TypeScript",
-    "Laravel-grade ergonomics for Java 27 and TypeScript (Node uWebSockets.js, Bun & Bun AOT). Routing, models, optimistic locking, typed SQL, queues, Post-Quantum Passport, and Datastar 1.0.5 + Inertia v3.",
+    "Opinionated full-stack application framework for Java 27 and TypeScript (Node uWebSockets.js, Bun & Bun AOT). Routing, models, optimistic locking, typed SQL, queues, Post-Quantum Passport, and Datastar 1.0.5 + Inertia v3.",
     "./",
   )}
 <body data-base="./" data-version="${v}" data-slug="installation">
@@ -508,8 +511,8 @@ ${renderHeader({ base: "./", isDocs: false, version: v, config })}
     <div class="container hero-grid">
       <div>
         <div class="eyebrow">Batteries-Included · Java 27 &amp; TypeScript (Node · Bun · Bun AOT)</div>
-        <h1>Laravel-Grade Ergonomics for Java and TypeScript.</h1>
-        <p class="lead">An opinionated, full-stack application framework bringing Laravel's familiar routing, models, validation, queues, auth, and console to strongly typed <strong>Java 27</strong> and dual-target <strong>TypeScript</strong> — with zero reflection containers and measured bare-metal throughput.</p>
+        <h1>Cohesive Full-Stack Ergonomics for Java and TypeScript.</h1>
+        <p class="lead">An opinionated, batteries-included framework bringing familiar MVC routing, models, validation, queues, auth, and CLI workflows to strongly typed <strong>Java 27</strong> and dual-target <strong>TypeScript</strong> — with zero reflection containers and measured bare-metal throughput.</p>
         <div class="cta-row">
           <a class="btn btn-primary" href="./docs/${v}/installation/">Read the Documentation</a>
           <a class="btn btn-secondary" href="./docs/${v}/benchmarks/">View Benchmarks</a>
@@ -566,8 +569,8 @@ ${renderHeader({ base: "./", isDocs: false, version: v, config })}
 
   <section class="section" id="philosophy">
     <div class="container">
-      <h2 class="section-title">Everything Laravel Developers Expect — Plus Compile-Time Safety</h2>
-      <p class="section-sub">If you know Laravel PHP, Laravel Go, or Laravel Rust, you already know where everything lives in Seroni. The documentation follows Laravel's exact chapter order.</p>
+      <h2 class="section-title">Familiar Full-Stack Conventions — Plus Compile-Time Safety</h2>
+      <p class="section-sub">Designed so developers coming from Laravel or modern MVC frameworks can find every feature where they expect it, with compile-time checking across Java 27 and TypeScript.</p>
       <div class="grid-3">
         <div class="card">
           <div class="card-kicker">Zero DI Magic</div>

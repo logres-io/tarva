@@ -1,5 +1,5 @@
 ---
-title: Artisan Console & CLI
+title: Console & CLI
 lead: Unified native Go CLI for Java 27 and TypeScript projects plus 16 code generators, migrations, queues, and docs.
 ---
 
@@ -20,7 +20,7 @@ seroni doctor                            # Inspect JDK 27, Bun, Node, Gradle & p
 
 ## Built-In Console Commands (Java)
 
-Run any Artisan command via `seroni <command>` (uses a cached runtime classpath for instant startup):
+Run any console command via `seroni <command>` (uses a cached runtime classpath for instant startup):
 
 | Command | Description |
 |---|---|

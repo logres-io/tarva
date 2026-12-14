@@ -19,7 +19,7 @@
       "group": "Prologue",
       "items": [
         { "slug": "releases", "title": "Release Notes" },
-        { "slug": "parity", "title": "Laravel Parity & Divergences" }
+        { "slug": "parity", "title": "Design & Parity" }
       ]
     },
     {
@@ -58,7 +58,7 @@
     {
       "group": "Digging Deeper",
       "items": [
-        { "slug": "artisan", "title": "Artisan Console & CLI" },
+        { "slug": "console", "title": "Console & CLI" },
         { "slug": "broadcasting", "title": "Broadcasting" },
         { "slug": "cache", "title": "Cache & Atomic Locks" },
         { "slug": "events", "title": "Events" },
@@ -101,11 +101,11 @@
       ]
     },
     {
-      "group": "Eloquent / Models",
+      "group": "Models & ORM",
       "items": [
-        { "slug": "eloquent", "title": "Getting Started" },
+        { "slug": "models", "title": "Getting Started" },
         { "slug": "optimistic-locking", "title": "Optimistic Locking" },
-        { "slug": "eloquent-relationships", "title": "Relationships & Eager Loading" }
+        { "slug": "relationships", "title": "Relationships & Eager Loading" }
       ]
     },
     {
