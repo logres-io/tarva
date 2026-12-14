@@ -3,6 +3,7 @@ package project
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,49 +15,110 @@ import (
 	"time"
 )
 
-// Project describes a discovered Seroni Gradle application (standalone or inside a multi-project
-// build such as `examples/hello`).
+// Project describes a discovered Seroni application (Java/Gradle or TypeScript/Node/Bun).
 type Project struct {
-	// Dir is the module directory containing the app's build.gradle(.kts) and src/.
+	// Kind is "java" or "typescript".
+	Kind string
+	// TSRuntime is "bun" or "node" for TypeScript projects.
+	TSRuntime string
+	// Dir is the module directory containing build.gradle(.kts) or package.json.
 	Dir string
-	// GradleRoot is the directory containing settings.gradle(.kts) and ./gradlew.
+	// GradleRoot is the directory containing settings.gradle(.kts) and ./gradlew (Java only).
 	GradleRoot string
 	// ModulePath is "" for a root project, or ":examples:hello" for a Gradle subproject.
 	ModulePath string
 }
 
-// Discover walks upward from startDir to locate the nearest Seroni application directory and
-// its enclosing Gradle root.
+// IsTypeScript reports whether this project is a Seroni TypeScript application.
+func (p *Project) IsTypeScript() bool {
+	return p.Kind == "typescript"
+}
+
+// Discover walks upward from startDir to locate the nearest Seroni application directory
+// (Java Gradle or TypeScript package.json).
 func Discover(startDir string) (*Project, error) {
 	abs, err := filepath.Abs(startDir)
 	if err != nil {
 		return nil, err
 	}
 
-	appDir := findBuildDir(abs)
-	if appDir == "" {
-		return nil, fmt.Errorf("not inside a Seroni Gradle project (no build.gradle.kts found above %s)", abs)
-	}
-
-	gradleRoot := findSettingsDir(appDir)
-	if gradleRoot == "" {
-		gradleRoot = appDir
-	}
-
-	modulePath := ""
-	if gradleRoot != appDir {
-		rel, err := filepath.Rel(gradleRoot, appDir)
-		if err == nil && rel != "." {
-			parts := strings.Split(filepath.ToSlash(rel), "/")
-			modulePath = ":" + strings.Join(parts, ":")
+	if appDir := findBuildDir(abs); appDir != "" {
+		gradleRoot := findSettingsDir(appDir)
+		if gradleRoot == "" {
+			gradleRoot = appDir
 		}
+
+		modulePath := ""
+		if gradleRoot != appDir {
+			rel, err := filepath.Rel(gradleRoot, appDir)
+			if err == nil && rel != "." {
+				parts := strings.Split(filepath.ToSlash(rel), "/")
+				modulePath = ":" + strings.Join(parts, ":")
+			}
+		}
+
+		return &Project{
+			Kind:       "java",
+			Dir:        appDir,
+			GradleRoot: gradleRoot,
+			ModulePath: modulePath,
+		}, nil
 	}
 
-	return &Project{
-		Dir:        appDir,
-		GradleRoot: gradleRoot,
-		ModulePath: modulePath,
-	}, nil
+	if tsDir, tsRuntime := findTypeScriptDir(abs); tsDir != "" {
+		return &Project{
+			Kind:      "typescript",
+			TSRuntime: tsRuntime,
+			Dir:       tsDir,
+		}, nil
+	}
+
+	return nil, fmt.Errorf("not inside a Seroni project (no build.gradle.kts or @seroni/* package.json found above %s)", abs)
+}
+
+func findTypeScriptDir(start string) (string, string) {
+	dir := start
+	for {
+		pkgPath := filepath.Join(dir, "package.json")
+		if raw, err := os.ReadFile(pkgPath); err == nil {
+			var parsed struct {
+				Dependencies    map[string]string `json:"dependencies"`
+				DevDependencies map[string]string `json:"devDependencies"`
+				Seroni          struct {
+					Runtime string `json:"runtime"`
+				} `json:"seroni"`
+			}
+			if json.Unmarshal(raw, &parsed) == nil {
+				hasSeroni := false
+				for k := range parsed.Dependencies {
+					if strings.HasPrefix(k, "@seroni/") {
+						hasSeroni = true
+						break
+					}
+				}
+				if !hasSeroni {
+					for k := range parsed.DevDependencies {
+						if strings.HasPrefix(k, "@seroni/") {
+							hasSeroni = true
+							break
+						}
+					}
+				}
+				if hasSeroni {
+					rt := strings.ToLower(strings.TrimSpace(parsed.Seroni.Runtime))
+					if rt != "node" && rt != "bun" {
+						rt = "bun"
+					}
+					return dir, rt
+				}
+			}
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", ""
+		}
+		dir = parent
+	}
 }
 
 func findBuildDir(start string) string {

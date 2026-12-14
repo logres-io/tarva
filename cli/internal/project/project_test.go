@@ -54,6 +54,29 @@ func TestDiscoverStandaloneAndSubproject(t *testing.T) {
 	}
 }
 
+func TestDiscoverTypeScriptProject(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "package.json"), `{"name":"ts-app","seroni":{"runtime":"node"},"dependencies":{"@seroni/core":"^0.1.0"}}`)
+	nested := filepath.Join(root, "src", "routes")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	p, err := Discover(nested)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.IsTypeScript() {
+		t.Fatalf("Kind = %q, want typescript", p.Kind)
+	}
+	if p.TSRuntime != "node" {
+		t.Fatalf("TSRuntime = %q, want node", p.TSRuntime)
+	}
+	if p.Dir != root {
+		t.Fatalf("Dir = %q, want %q", p.Dir, root)
+	}
+}
+
 func write(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

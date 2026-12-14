@@ -12,8 +12,7 @@ request and per query; see [docs/performance.md](docs/performance.md) and
 [docs/parity.md](docs/parity.md) lists what matches Laravel; [docs/divergences-and-improvements.md](docs/divergences-and-improvements.md) catalogs every deliberate architectural difference and improvement over Laravel PHP / Go / Rust.
 [docs/design](docs/design) holds the contract each part was built from.
 
-**Status:** built and tested on Java 27 (`temurin-27.0.1.1+4`, Gradle 9.2.0) against live SQLite,
-live PostgreSQL 18 (both JDBC and Vert.x SQL), and live MySQL 8.4 (1,388+ Java tests + 20 Go CLI tests).
+**Status:** built and tested across **Java 27** (`temurin-27.0.1.1+4`, Gradle 9.2.0 — 1,391 Java tests against live SQLite, PostgreSQL 18 JDBC & Vert.x SQL, and MySQL 8.4), **Go 1.27** (22 unified `seroni` CLI tests), and **Seroni TypeScript** (`typescript/` — 22 tests passing on **Node.js v26.15.0** with native `uWebSockets.js` + `node:sqlite`, 22 tests passing on **Bun 1.4.5** with `Bun.serve` + `bun:sqlite`, plus verified **Bun AOT** `--compile --bytecode` single binaries).
 
 **Against the other Laravels:** on the same posts API and the same PostgreSQL, with each app
 held to four CPUs, Seroni's throughput on a JVM is level with Laravel Rust (15% behind on
@@ -46,14 +45,16 @@ meant to become value classes are listed in [docs/threads-and-memory.md](docs/th
 ## A new app
 
 ```sh
-cd cli && go build -o seroni ./cmd/seroni       # the native CLI
-seroni new shop --seroni-dir ~/Developer/seroni          # React + Inertia v3 (or --vue, --svelte, --auth)
-seroni new portal --datastar --seroni-dir ~/Developer/seroni  # Zero-Node Datastar 1.0.5 + Seroni UI Kit
+cd cli && go build -o seroni ./cmd/seroni       # the unified native CLI (Java 27 & TypeScript)
+seroni new shop --seroni-dir ~/Developer/seroni               # Java: React + Inertia v3 (or --vue, --svelte, --auth)
+seroni new portal --datastar --seroni-dir ~/Developer/seroni  # Java: zero-Node Datastar 1.0.5 + Seroni UI Kit
+seroni new web --ts --runtime=bun --seroni-dir ~/Developer/seroni  # TypeScript: Bun / Bun AOT (or --runtime=node)
 cd shop
-npm install                                     # skipped for --datastar apps
-seroni dev                                      # the server (and Vite), restarting on changes
-seroni test
-seroni build --bundle --aot                     # self-contained jlink + AOT deployment bundle
+npm install                                     # bun install for --ts --runtime=bun; skipped for Java --datastar
+seroni dev                                      # watch server (Java or TypeScript)
+seroni test                                     # JUnit 6 (Java) or bun test / node --test (TypeScript)
+seroni build --bundle --aot                     # Java: self-contained jlink + AOT bundle
+seroni build --target=bun-aot                   # TypeScript: standalone Bun AOT binary
 ```
 
 Choose **Inertia v3** (React, Vue 3, or Svelte 5 + TypeScript + Tailwind) or the zero-Node **Datastar 1.0.5 + `seroni-ui`** server-rendered component kit (118 precompiled JTE components + built-in `SeroniDashboard`).

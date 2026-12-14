@@ -20,7 +20,9 @@ type Options struct {
 	Database    string // "sqlite" (default) or "postgres"
 	Frontend    string // "react" (default), "vue", "svelte", or "datastar"
 	Auth        bool   // include pre-built auth starter pages & handlers
-	SeroniDir string // optional local Seroni checkout for includeBuild + gradle wrapper copy
+	TypeScript  bool   // scaffold a Seroni TypeScript project instead of Java
+	Runtime     string // "bun" (default) or "node" when TypeScript is true
+	SeroniDir   string // optional local Seroni checkout for includeBuild / local TS package links
 	Force       bool
 }
 

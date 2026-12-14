@@ -1,16 +1,18 @@
 # Seroni handover
 
-As of 13 December 2026. Written for Andrew and any new agent session that picks this up.
+As of 14 December 2026. Written for Andrew and any new agent session that picks this up.
 
-Seroni is a faithful port of Laravel to Java 27, at **1,391 passing Java tests + 20 passing Go CLI
-tests** (0 failed, 0 skipped, 0 compiler warnings) on Java 27 (`temurin-27.0.1.1+4`, Gradle 9.2.0,
-Go 1.27), living directly in `~/Developer/seroni` on Andrew's Mac. It has been measured
+Seroni is a faithful multi-runtime port of Laravel — **Seroni Java 27** AND **Seroni TypeScript
+(Node.js `uWebSockets.js` + Bun `Bun.serve` + Bun AOT)** — unified under one native Go `seroni`
+CLI, at **1,391 passing Java tests + 22 passing Go CLI tests + 22 passing TypeScript tests on
+Node 26 AND 22 passing TypeScript tests on Bun 1.4.5** (0 failed, 0 skipped, 0 warnings) on Java 27
+(`temurin-27.0.1.1+4`, Gradle 9.2.0, Go 1.27, Node v26.15.0, Bun 1.4.5). It has been measured
 against Laravel Go, Rust and PHP on the same app (`bench/`, results in `docs/performance.md`):
 throughput cold and warm, memory, context switches and system calls per request, on a JVM
 and as a GraalVM native image, on the Mac and with each app held to four CPUs in Linux
-containers. `seroni new` makes an Inertia v3 + React, Vue 3 (`--vue`), or Svelte 5 (`--svelte`) +
-TypeScript + Tailwind app (with optional `--auth` scaffolding), or a zero-Node **Datastar 1.0.5 +
-`seroni-ui` JTE component kit** app (`--datastar`), as `laravel new` does for Go and Rust.
+containers. `seroni new` makes a Java Inertia v3 + React/Vue 3/Svelte 5 app, a zero-Node Java
+**Datastar 1.0.5 + `seroni-ui`** app (`--datastar`), or a **Seroni TypeScript** app (`--ts
+--runtime=bun|node`) with Bun AOT single-binary compilation (`seroni build --target=bun-aot`).
 
 ## Resuming after a restart
 
@@ -22,9 +24,10 @@ A new session then does this, in order:
 
 1. Read `HANDOVER.md`, `README.md`, and `docs/parity.md`, plus the House rules section of
    `docs/design/database.md`.
-2. Run the verification suite directly on the Mac (`mise exec -- ./gradlew build --no-build-cache`
-   and `cd cli && go test -count=1 ./...`) and confirm **1,391 Java tests + 20 Go CLI tests** pass
-   with 0 failures and 0 warnings before changing anything.
+2. Run the verification suites directly on the Mac:
+   - Java: `mise exec -- ./gradlew build --no-build-cache` (1,391 tests)
+   - Go CLI: `cd cli && go test -count=1 ./...` (22 tests)
+   - TypeScript: `cd typescript && pnpm run typecheck && pnpm run test:node && pnpm run test:bun` (22 tests on Node 26 + 22 tests on Bun 1.4.5)
 3. Pick up the first item under **Next steps** (or ask Andrew which area he wants next if multiple
    options remain).
 
@@ -75,7 +78,13 @@ Earlier design notes (Claude Docs):
 - `81ff9b5` — Operational UI Dashboard (`dev.seroni.ui.dashboard.SeroniDashboard` on `seroni-ui` + Datastar 1.0.5 SSE for health probes, routes, failed-job live retry/flush, and OpenTelemetry traces) and updated documentation
 - `b8e3962` — End-to-end `seroni new --datastar` verification (including `seroni build --bundle --aot` 12-module `jlink` + AOT bundle), GraalVM native-image `resource-config.json` & auto-generated `reflect-config.json` for `seroni-core` and `seroni-ui`, and live MySQL 8.4 parity test (`MysqlLiveParityTest`)
 - `2976c1c` — `seroni-bom` Gradle `java-platform` BOM, updated `README.md`, `EmbeddedDocs`, `skills:install`, and scaffolded projects migrated onto `seroni-bom`
-- *(13 December 2026)* — Opt-in `--fixed-aot-address` (`-XX:ArchiveRelocationMode=0`) on `seroni build`, `bundle-aot` / `native-pgo` `seroni build` targets in `bench-build.sh`, and `docs/design/seroni-typescript-plan.md` (Node + Bun + Bun AOT architectural plan)
+- `afb4652` — Opt-in `--fixed-aot-address` (`-XX:ArchiveRelocationMode=0`) on `seroni build`, `bundle-aot` / `native-pgo` `seroni build` targets in `bench-build.sh`, and `docs/design/seroni-typescript-plan.md` (Node + Bun + Bun AOT architectural plan)
+- `9a8f9de` — **Seroni TypeScript Phase T1**: `typescript/` monorepo with `@seroni/core` (`AsyncLocalStorage` scope & `Context`, Router, production HTTP middleware, `ByteRanges`, Datastar 1.0.5 SSE), `@seroni/runtime-node` (`uWebSockets.js` v20.72.0 native default with automatic `node:http` fallback), `@seroni/runtime-bun` (`Bun.serve()` + verified `bun build --compile --bytecode` AOT binary), `@seroni/runtime` zero-overhead conditional `"exports"` switcher, and `@seroni/testing`
+- `0e673b4` — **Seroni TypeScript Phase T2**: `@seroni/database` + dual-target SQL drivers (`node:sqlite`/`postgres.js`/`mysql2` on Node vs `bun:sqlite`/`Bun.SQL` on Bun), `DB` ambient facade with nested savepoints & `afterCommit`, SARGable `QueryBuilder` + offset/keyset `cursorPaginate`, forward-only `Migrator`, immutable `defineModel` with automated optimistic locking (`versionColumn`, `OptimisticLockException` HTTP `409`, `updateWithRetry`, `ETag`/`If-Match` `412`), eager batch relations, `defineFactory`, and `defineQueries` Typed SQL (`:param` parser + `IN (:ids)` expansion + `::cast`/comment/literal safety)
+- `68bb2df` — **Seroni TypeScript Phase T3**: `@seroni/security` (`Encrypter` key rotation, dual-target `Hasher` `Bun.password`/scrypt, `SignedUrl`, `DatabaseSessionStore` + CSRF, `defineFormRequest` mandatory `authorize()`, Post-Quantum `@noble/post-quantum` `ML-DSA-44/65/87` + `Ed25519+ML-DSA-65` hybrid + `ML-KEM-768/1024` envelopes + wire-compatible `ExportSigner`, sealed B2C/B2B/M2M `Principal`s + dual-secret `ApplicationIdentityService`, Post-Quantum `PassportServer` on SQLite, Enterprise Entra single/multi-tenant `OidcProvider` + `OidcFake`, wire-compatible `WebhookSigner`, RFC 6238 `Totp` + `TwoFactor`)
+- `4f8bf97` — **Seroni TypeScript Phase T4**: `@seroni/async` (`MemoryCacheStore`/`DatabaseCacheStore` + atomic locks + `throttle` 429, `QueueManager`/`DatabaseQueueDriver` with `Context` propagation/`AfterCommit`/chains/backoff/`QueueFake`, 5-field `CronExpression` + `Scheduler` overlap locks, durable step-memoized `WorkflowEngine`, `EventBus`, `FeatureManager`, Pusher/Reverb v7 `BroadcastManager`, `MemoryDisk`/`LocalDisk`, `MailFake`, `ProcessFake`, W3C `traceparent` `Tracer`, `WayfinderGenerator`, and `OpenApiGenerator` 3.1.0)
+- `88a63ad` — **Seroni TypeScript Phase T5**: `@seroni/ui` (exact `kit.css`, `datastar.js` 1.0.5, `lucide-sprite.svg`, `tokens.json`, `en.json`/`af.json` assets, `UiAssets` ETag/304, `ViewCsp`, `ThemeValues` CSS injection guard, `MessageBundle`/`LocaleResolver`, XSS-safe `html` tagged template + `Kit`, live Datastar SSE `SeroniDashboard`, and full Inertia v3 protocol)
+- *(14 December 2026)* — **Seroni TypeScript Phase T6**: Unified Go `seroni` CLI extended for TypeScript (`seroni new <app> --ts [--runtime=bun|node]`, auto-detecting TS vs Java in `dev`/`test`/`build`/`doctor`, `seroni build --target=node|bun|bun-aot` verified end-to-end with real Bun AOT binary compilation)
 
 ## Standing instructions
 
@@ -305,8 +314,9 @@ Notes:
 
 ## Waiting on Andrew
 
-- [ ] Say whether `-XX:ArchiveRelocationMode=0` should be a default on Linux (20 MB less idle; a diagnostic flag, no address randomisation for the AOT cache)
-- [ ] Pick the next milestone: `seroni build` with `jlink` and an AOT cache (decided that it should exist; not when), native image as a supported target, or finishing Inertia
+- [ ] Rename the outer repository folder from `~/Developer/larajava` to `~/Developer/seroni` (then optionally move the Java root into `java/` alongside `typescript/` and `cli/` in one clean `git mv` commit before setting up `splitsh-lite` GitHub splits)
+- [ ] Say whether `-XX:ArchiveRelocationMode=0` should be a default on Linux (currently opt-in via `seroni build --fixed-aot-address`)
+- [ ] Decide if you want a **Seroni TypeScript benchmark app** added to `bench/apps/seroni-ts/` to measure Node (`uWebSockets.js`), Bun (`Bun.serve`), and Bun AOT directly against Seroni Java, Laravel Go, Laravel Rust, and Laravel PHP on the same 4-CPU Linux harness!
 - [ ] Say whether to set a reminder for moving from Java 27 to Java 28 in March 2027
 
 ## Known rough edges

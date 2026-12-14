@@ -205,3 +205,32 @@ func TestCreateScaffoldsTheDatastarUiStarter(t *testing.T) {
 		t.Fatalf("Web.java missing UiViews:\n%s", webBytes)
 	}
 }
+
+func TestCreateScaffoldsTypeScriptStarter(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "ts-demo")
+	res, err := CreateTypeScript(Options{
+		Name:       "ts-demo",
+		TargetDir:  dir,
+		TypeScript: true,
+		Runtime:    "bun",
+		Database:   "sqlite",
+	})
+	if err != nil {
+		t.Fatalf("CreateTypeScript() error: %v", err)
+	}
+	if res.BasePackage != "bun" {
+		t.Fatalf("runtime = %q, want bun", res.BasePackage)
+	}
+	pkg, err := os.ReadFile(filepath.Join(dir, "package.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(pkg), `"@seroni/runtime"`) || !strings.Contains(string(pkg), `"runtime": "bun"`) {
+		t.Fatalf("package.json missing @seroni/runtime or bun runtime:\n%s", pkg)
+	}
+	for _, rel := range []string{"src/app.ts", "src/main.ts", "test/app.test.ts", "tsconfig.json", ".env"} {
+		if _, err := os.Stat(filepath.Join(dir, rel)); err != nil {
+			t.Fatalf("missing %s: %v", rel, err)
+		}
+	}
+}

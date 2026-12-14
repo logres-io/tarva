@@ -68,7 +68,9 @@ func cmdNew(args []string, stdout, stderr io.Writer) int {
 	svelte := fs.Bool("svelte", false, "Use the Svelte 5 + Inertia starter")
 	datastar := fs.Bool("datastar", false, "Use the zero-Node Datastar 1.0.5 + Seroni UI Kit starter")
 	auth := fs.Bool("auth", false, "Include login, register, password reset, and dashboard starter pages")
-	seroniDir := fs.String("seroni-dir", "", "Local Seroni repository path for includeBuild")
+	tsFlag := fs.Bool("ts", false, "Create a Seroni TypeScript project (Bun / Node.js)")
+	tsRuntime := fs.String("runtime", "bun", "TypeScript runtime when --ts is set: bun or node")
+	seroniDir := fs.String("seroni-dir", "", "Local Seroni repository path for includeBuild / TS packages")
 	force := fs.Bool("force", false, "Allow scaffolding into a non-empty directory")
 
 	// Allow flags either before or after the project name (e.g. `seroni new myapp --database=postgres --vue --auth`).
@@ -81,7 +83,8 @@ func cmdNew(args []string, stdout, stderr io.Writer) int {
 				args[i] == "--vue" || args[i] == "-vue" ||
 				args[i] == "--svelte" || args[i] == "-svelte" ||
 				args[i] == "--datastar" || args[i] == "-datastar" ||
-				args[i] == "--auth" || args[i] == "-auth"
+				args[i] == "--auth" || args[i] == "-auth" ||
+				args[i] == "--ts" || args[i] == "-ts"
 			if !strings.Contains(args[i], "=") && !isBoolFlag && i+1 < len(args) {
 				i++
 				flagArgs = append(flagArgs, args[i])
@@ -94,8 +97,38 @@ func cmdNew(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if len(positional) != 1 {
-		fmt.Fprintln(stderr, "Usage: seroni new <project-name> [--package=app] [--database=sqlite|postgres] [--frontend=react|vue|svelte|datastar|--vue|--svelte|--datastar] [--auth] [--seroni-dir=<path>] [--force]")
+		fmt.Fprintln(stderr, "Usage: seroni new <project-name> [--ts --runtime=bun|node] [--package=app] [--database=sqlite|postgres] [--frontend=react|vue|svelte|datastar|--vue|--svelte|--datastar] [--auth] [--seroni-dir=<path>] [--force]")
 		return 2
+	}
+
+	if *tsFlag {
+		res, err := scaffold.CreateTypeScript(scaffold.Options{
+			Name:       positional[0],
+			TargetDir:  positional[0],
+			Database:   *db,
+			TypeScript: true,
+			Runtime:    *tsRuntime,
+			SeroniDir:  *seroniDir,
+			Force:      *force,
+		})
+		if err != nil {
+			fmt.Fprintf(stderr, "Error: %v\n", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "Created Seroni TypeScript project %q at %s\n", res.AppName, res.Dir)
+		fmt.Fprintf(stdout, "  Runtime: %s\n", res.BasePackage)
+		fmt.Fprintf(stdout, "  Files:   %d\n", len(res.Files))
+		fmt.Fprintf(stdout, "\nNext steps:\n")
+		fmt.Fprintf(stdout, "  cd %s\n", positional[0])
+		if res.BasePackage == "bun" {
+			fmt.Fprintf(stdout, "  bun install\n")
+		} else {
+			fmt.Fprintf(stdout, "  pnpm install\n")
+		}
+		fmt.Fprintf(stdout, "  seroni dev          # start watch dev server\n")
+		fmt.Fprintf(stdout, "  seroni test         # run tests\n")
+		fmt.Fprintf(stdout, "  seroni build --target=bun-aot  # compile standalone binary\n")
+		return 0
 	}
 
 	selectedFrontend := *frontend
@@ -151,6 +184,9 @@ func cmdDev(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "Error: %v\n", err)
 		return 1
 	}
+	if proj.IsTypeScript() {
+		return runTypeScriptDev(ctx, proj, *host, *port, stdout, stderr)
+	}
 	j, err := jdk.Ensure(ctx, jdk.Options{AutoInstall: true, Stderr: stderr})
 	if err != nil {
 		fmt.Fprintf(stderr, "Error: %v\n", err)
@@ -174,6 +210,9 @@ func cmdTest(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	if err != nil {
 		fmt.Fprintf(stderr, "Error: %v\n", err)
 		return 1
+	}
+	if proj.IsTypeScript() {
+		return runTypeScriptTest(ctx, proj, args, stdin, stdout, stderr)
 	}
 	j, err := jdk.Ensure(ctx, jdk.Options{AutoInstall: true, Stderr: stderr})
 	if err != nil {
@@ -201,6 +240,9 @@ func cmdBuild(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 	if err != nil {
 		fmt.Fprintf(stderr, "Error: %v\n", err)
 		return 1
+	}
+	if proj.IsTypeScript() {
+		return runTypeScriptBuild(ctx, proj, args, stdin, stdout, stderr)
 	}
 	j, err := jdk.Ensure(ctx, jdk.Options{AutoInstall: true, Stderr: stderr})
 	if err != nil {
@@ -309,18 +351,28 @@ func cmdDoctor(stdout io.Writer) int {
 	} else {
 		fmt.Fprintf(stdout, "  JDK:        not found (will auto-download Eclipse Temurin %d on demand)\n", jdk.MinJavaVersion)
 	}
+	if bunPath, err := exec.LookPath("bun"); err == nil {
+		fmt.Fprintf(stdout, "  Bun:        %s\n", bunPath)
+	}
+	if nodePath, err := exec.LookPath("node"); err == nil {
+		fmt.Fprintf(stdout, "  Node:       %s\n", nodePath)
+	}
 	if proj, err := project.Discover("."); err == nil {
-		fmt.Fprintf(stdout, "  Project:    %s\n", proj.Dir)
-		if proj.ModulePath != "" {
-			fmt.Fprintf(stdout, "  Module:     %s (root: %s)\n", proj.ModulePath, proj.GradleRoot)
-		}
-		if w, err := proj.WrapperCommand(); err == nil {
-			fmt.Fprintf(stdout, "  Gradle:     %s\n", w)
-		}
-		if rt, err := runner.LoadCache(proj.CacheFile()); err == nil {
-			fmt.Fprintf(stdout, "  Cache:      warm (%s, %d classpath entries)\n", rt.MainClass, len(rt.Classpath))
+		if proj.IsTypeScript() {
+			fmt.Fprintf(stdout, "  Project:    %s (TypeScript, runtime: %s)\n", proj.Dir, proj.TSRuntime)
 		} else {
-			fmt.Fprintf(stdout, "  Cache:      cold (%s)\n", filepath.Base(proj.CacheFile()))
+			fmt.Fprintf(stdout, "  Project:    %s (Java 27)\n", proj.Dir)
+			if proj.ModulePath != "" {
+				fmt.Fprintf(stdout, "  Module:     %s (root: %s)\n", proj.ModulePath, proj.GradleRoot)
+			}
+			if w, err := proj.WrapperCommand(); err == nil {
+				fmt.Fprintf(stdout, "  Gradle:     %s\n", w)
+			}
+			if rt, err := runner.LoadCache(proj.CacheFile()); err == nil {
+				fmt.Fprintf(stdout, "  Cache:      warm (%s, %d classpath entries)\n", rt.MainClass, len(rt.Classpath))
+			} else {
+				fmt.Fprintf(stdout, "  Cache:      cold (%s)\n", filepath.Base(proj.CacheFile()))
+			}
 		}
 	} else {
 		fmt.Fprintf(stdout, "  Project:    none in current directory\n")
@@ -386,15 +438,107 @@ func cmdArtisan(ctx context.Context, args []string, stdin io.Reader, stdout, std
 	return code
 }
 
+func runTypeScriptDev(ctx context.Context, proj *project.Project, host string, port int, stdout, stderr io.Writer) int {
+	var cmd *exec.Cmd
+	if proj.TSRuntime == "node" {
+		cmd = exec.CommandContext(ctx, "node", "--watch", "src/main.ts")
+	} else {
+		cmd = exec.CommandContext(ctx, "bun", "--watch", "src/main.ts")
+	}
+	cmd.Dir = proj.Dir
+	cmd.Env = os.Environ()
+	if host != "" {
+		cmd.Env = append(cmd.Env, "HTTP_HOST="+host)
+	}
+	if port > 0 {
+		cmd.Env = append(cmd.Env, fmt.Sprintf("HTTP_PORT=%d", port))
+	}
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	if err := cmd.Run(); err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			return ee.ExitCode()
+		}
+		fmt.Fprintf(stderr, "Error: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func runTypeScriptTest(ctx context.Context, proj *project.Project, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	var cmd *exec.Cmd
+	if proj.TSRuntime == "node" {
+		nodeArgs := append([]string{"--test", "test/*.test.ts"}, args...)
+		cmd = exec.CommandContext(ctx, "node", nodeArgs...)
+	} else {
+		bunArgs := append([]string{"test"}, args...)
+		cmd = exec.CommandContext(ctx, "bun", bunArgs...)
+	}
+	cmd.Dir = proj.Dir
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+	if err := cmd.Run(); err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			return ee.ExitCode()
+		}
+		fmt.Fprintf(stderr, "Error: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func runTypeScriptBuild(ctx context.Context, proj *project.Project, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("build", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	defaultTarget := proj.TSRuntime
+	if defaultTarget == "" {
+		defaultTarget = "bun"
+	}
+	target := fs.String("target", defaultTarget, "TypeScript build target: node, bun, or bun-aot")
+	outFile := fs.String("out", "", "Output path (file for bun-aot, directory for bun/node)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+
+	var cmd *exec.Cmd
+	switch strings.ToLower(*target) {
+	case "bun-aot":
+		out := *outFile
+		if out == "" {
+			out = filepath.Join("dist", filepath.Base(proj.Dir))
+		}
+		cmd = exec.CommandContext(ctx, "bun", "build", "src/main.ts", "--compile", "--bytecode", "--outfile", out)
+	case "bun":
+		out := *outFile
+		if out == "" {
+			out = "dist"
+		}
+		cmd = exec.CommandContext(ctx, "bun", "build", "src/main.ts", "--target=bun", "--outdir", out)
+	case "node":
+		cmd = exec.CommandContext(ctx, "npx", "tsc")
+	default:
+		fmt.Fprintf(stderr, "Error: unsupported --target=%q (expected node, bun, or bun-aot)\n", *target)
+		return 2
+	}
+	cmd.Dir = proj.Dir
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+	if err := cmd.Run(); err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			return ee.ExitCode()
+		}
+		fmt.Fprintf(stderr, "Error: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
 func printUsage(w io.Writer) {
-	fmt.Fprint(w, `seroni — Seroni CLI
+	fmt.Fprint(w, `seroni — Seroni CLI (Java 27 & TypeScript)
 
 Usage:
-  seroni new <name> [options]     Create a new Seroni project (--vue, --svelte, --auth)
+  seroni new <name> [options]     Create a new Seroni project (--ts --runtime=bun|node, --datastar, --vue, --svelte, --auth)
   seroni dev [options]            Run server with watch, incremental compile & auto-restart
-  seroni test [filter...]         Run the JUnit 6 test suite
-  seroni build [options]          Compile, or package (--bundle [--aot], --native [--pgo])
-  seroni doctor                   Inspect JDK 27, Gradle, and classpath cache
+  seroni test [filter...]         Run the test suite (JUnit 6 for Java, bun test / node --test for TS)
+  seroni build [options]          Compile, or package (Java: --bundle [--aot], --native [--pgo]; TS: --target=node|bun|bun-aot)
+  seroni doctor                   Inspect JDK 27, Bun, Node, Gradle, and detected project
   seroni jdk [--install]          Show or install cached Eclipse Temurin 27 JDK
   seroni cache:clear              Clear the cached runtime classpath
   seroni <command> [...]          Run any console command directly on Java 27 (cached classpath)

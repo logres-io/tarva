@@ -1,6 +1,10 @@
 # Seroni TypeScript — Architectural Plan (Node.js + Bun + Bun AOT)
 
-**Goal:** Build **Seroni TypeScript** (`@seroni/*`) as a first-class twin to **Seroni Java** — delivering identical Laravel parity + Seroni's architectural improvements (`@Version` optimistic locking, compile-time typed SQL, sealed B2C/B2B/M2M principals, Post-Quantum Passport/Exports/Webhooks, Enterprise OIDC, Datastar 1.0.5 + 118-component UI kit, Inertia v3, Wayfinder, OpenAPI 3.1.0, and `SeroniDashboard`) — while **automatically selecting the best-in-class runtime primitives for Node.js, Bun, or Bun AOT (`bun build --compile`)** at deploy/build time with **zero runtime branching overhead and zero dead polyfills**.
+**Goal:** Build **Seroni TypeScript** (`@seroni/*`) as a first-class twin to **Seroni Java** — delivering identical Laravel parity + Seroni's architectural improvements (`@Version` optimistic locking, compile-time typed SQL, sealed B2C/B2B/M2M principals, Post-Quantum Passport/Exports/Webhooks, Enterprise OIDC, Datastar 1.0.5 + UI kit, Inertia v3, Wayfinder, OpenAPI 3.1.0, and `SeroniDashboard`) — while **automatically selecting the best-in-class runtime primitives for Node.js, Bun, or Bun AOT (`bun build --compile`)** at deploy/build time with **zero runtime branching overhead and zero dead polyfills**.
+
+**Status (2026-12-14):** Phases **T1–T6 implemented and verified** under `typescript/` and unified Go `cli/`:
+- 9 packages: `@seroni/core`, `@seroni/database`, `@seroni/security`, `@seroni/async`, `@seroni/ui`, `@seroni/runtime`, `@seroni/runtime-node`, `@seroni/runtime-bun`, `@seroni/testing`.
+- Verified on **Node.js v26.15.0** (native `uWebSockets.js` v20.72.0 + `node:http` fallback + `node:sqlite`), **Bun 1.4.5** (`Bun.serve` + `bun:sqlite`), and compiled **Bun AOT** (`bun build --compile --bytecode`) single executables, plus end-to-end `seroni new --ts`, `seroni test`, and `seroni build --target=bun-aot`.
 
 ---
 
