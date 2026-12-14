@@ -109,7 +109,6 @@
 
   function renderThroughputChart(el, data, opts = {}) {
     let routeId = el.dataset.defaultRoute || "post";
-    let mode = "warm"; // "warm" | "cold"
     let filter = "all"; // "all" | "seroni"
 
     function draw() {
@@ -120,7 +119,7 @@
       if (filter === "seroni") {
         rows = rows.filter((r) => r.family.startsWith("seroni-"));
       }
-      const val = (r) => (mode === "cold" ? r.metrics[route.id].cold : r.metrics[route.id].rps);
+      const val = (r) => r.metrics[route.id].rps;
       rows.sort((a, b) => val(b) - val(a));
       const maxVal = Math.max(...rows.map(val), 1);
 
@@ -157,10 +156,6 @@
                 <button class="seg-btn${filter === "all" ? " active" : ""}" data-filter="all" type="button">All (${baseVisible.length})</button>
                 <button class="seg-btn${filter === "seroni" ? " active" : ""}" data-filter="seroni" type="button">Seroni Only</button>
               </div>
-              <div class="seg-group" role="group" aria-label="Warm vs Cold">
-                <button class="seg-btn${mode === "warm" ? " active" : ""}" data-mode="warm" type="button">Warm</button>
-                <button class="seg-btn${mode === "cold" ? " active" : ""}" data-mode="cold" type="button">Cold</button>
-              </div>
               ${tarvaToggleHtml()}
             </div>
           </div>
@@ -187,12 +182,6 @@
       el.querySelectorAll("[data-route]").forEach((b) =>
         b.addEventListener("click", () => {
           routeId = b.dataset.route;
-          draw();
-        }),
-      );
-      el.querySelectorAll("[data-mode]").forEach((b) =>
-        b.addEventListener("click", () => {
-          mode = b.dataset.mode;
           draw();
         }),
       );

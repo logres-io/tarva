@@ -230,10 +230,12 @@ const dataset = {
       "bench/results/linux-4cpu-ts/results.json",
       "bench/results/linux-4cpu-tarva-final/results.json",
       "bench/results/linux-4cpu-tarva-rust/results.json",
+      "bench/results/linux-4cpu-tarva-java-3r/results.json",
     ]),
     "2": extractTier([
       "bench/results/linux-2cpu/results.json",
       "bench/results/linux-2cpu-tarva-final/results.json",
+      "bench/results/linux-2cpu-tarva-java-2el/results.json",
     ]),
     "1": extractTier([
       "bench/results/linux-1cpu/results.json",

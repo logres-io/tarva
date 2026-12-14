@@ -1229,57 +1229,57 @@
         "family": "tarva-java",
         "badge": "Java 25 io_uring",
         "group": "tarva",
-        "startupMs": 577,
-        "idleMb": 133,
-        "peakMb": 720,
+        "startupMs": 550,
+        "idleMb": 137,
+        "peakMb": 710,
         "metrics": {
           "text": {
-            "rps": 284026,
-            "cold": 168550,
-            "p50": "177 µs",
-            "p99": "849 µs",
-            "memMb": 720,
-            "cores": 1.4
+            "rps": 323640,
+            "cold": 177796,
+            "p50": "176 µs",
+            "p99": "546 µs",
+            "memMb": 710,
+            "cores": 1.9
           },
           "json": {
-            "rps": 294214,
-            "cold": 304127,
-            "p50": "175 µs",
-            "p99": "546 µs",
-            "memMb": 469,
-            "cores": 1.4
+            "rps": 310961,
+            "cold": 320525,
+            "p50": "185 µs",
+            "p99": "536 µs",
+            "memMb": 455,
+            "cores": 1.9
           },
           "echo": {
-            "rps": 303914,
-            "cold": 316855,
-            "p50": "175 µs",
-            "p99": "640 µs",
-            "memMb": 391,
-            "cores": 1.4
+            "rps": 305705,
+            "cold": 308921,
+            "p50": "188 µs",
+            "p99": "633 µs",
+            "memMb": 398,
+            "cores": 1.9
           },
           "post": {
-            "rps": 89118,
-            "cold": 60612,
-            "p50": "675 µs",
-            "p99": "2.45 ms",
-            "memMb": 419,
-            "cores": 1.8
+            "rps": 88483,
+            "cold": 57430,
+            "p50": "698 µs",
+            "p99": "2.10 ms",
+            "memMb": 443,
+            "cores": 2
           },
           "posts": {
-            "rps": 23255,
-            "cold": 18921,
-            "p50": "2.88 ms",
-            "p99": "5.66 ms",
-            "memMb": 452,
+            "rps": 22900,
+            "cold": 19544,
+            "p50": "3.03 ms",
+            "p99": "4.93 ms",
+            "memMb": 422,
             "cores": 1.9
           },
           "comment": {
-            "rps": 3475,
-            "cold": 3987,
-            "p50": "15.84 ms",
-            "p99": "285.9 ms",
-            "memMb": 459,
-            "cores": 0.4
+            "rps": 7781,
+            "cold": 6972,
+            "p50": "8.07 ms",
+            "p99": "21.00 ms",
+            "memMb": 430,
+            "cores": 0.9
           }
         }
       },
@@ -1902,57 +1902,57 @@
         "family": "tarva-java",
         "badge": "Java 25 io_uring",
         "group": "tarva",
-        "startupMs": 478,
-        "idleMb": 147,
-        "peakMb": 763,
+        "startupMs": 501,
+        "idleMb": 146,
+        "peakMb": 818,
         "metrics": {
           "text": {
-            "rps": 423986,
-            "cold": 326288,
-            "p50": "134 µs",
-            "p99": "695 µs",
-            "memMb": 763,
+            "rps": 419515,
+            "cold": 0,
+            "p50": "135 µs",
+            "p99": "701 µs",
+            "memMb": 818,
             "cores": 2.8
           },
           "json": {
-            "rps": 403755,
-            "cold": 405568,
-            "p50": "142 µs",
-            "p99": "1.15 ms",
-            "memMb": 527,
+            "rps": 412002,
+            "cold": 0,
+            "p50": "139 µs",
+            "p99": "890 µs",
+            "memMb": 564,
             "cores": 2.9
           },
           "echo": {
-            "rps": 407531,
-            "cold": 414040,
-            "p50": "140 µs",
-            "p99": "870 µs",
-            "memMb": 517,
+            "rps": 420913,
+            "cold": 0,
+            "p50": "135 µs",
+            "p99": "1.08 ms",
+            "memMb": 510,
             "cores": 2.8
           },
           "post": {
-            "rps": 139451,
-            "cold": 106370,
-            "p50": "415 µs",
-            "p99": "1.68 ms",
-            "memMb": 528,
-            "cores": 3.5
+            "rps": 143312,
+            "cold": 0,
+            "p50": "403 µs",
+            "p99": "1.51 ms",
+            "memMb": 562,
+            "cores": 3.6
           },
           "posts": {
-            "rps": 26523,
-            "cold": 25265,
+            "rps": 26577,
+            "cold": 0,
             "p50": "2.52 ms",
-            "p99": "4.64 ms",
-            "memMb": 581,
+            "p99": "4.41 ms",
+            "memMb": 543,
             "cores": 2.9
           },
           "comment": {
-            "rps": 2976,
-            "cold": 3301,
-            "p50": "17.87 ms",
-            "p99": "277.2 ms",
-            "memMb": 578,
-            "cores": 0.5
+            "rps": 3845,
+            "cold": 0,
+            "p50": "13.72 ms",
+            "p99": "274.5 ms",
+            "memMb": 549,
+            "cores": 0.6
           }
         }
       },
