@@ -154,6 +154,28 @@ export class TestClient {
     }).send("POST", target, UTF8_ENCODER.encode(JSON.stringify(payload)));
   }
 
+  putJson(target: string, payload: unknown): Promise<TestResponse> {
+    return this.withHeaders({
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    }).send("PUT", target, UTF8_ENCODER.encode(JSON.stringify(payload)));
+  }
+
+  patchJson(target: string, payload: unknown): Promise<TestResponse> {
+    return this.withHeaders({
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    }).send("PATCH", target, UTF8_ENCODER.encode(JSON.stringify(payload)));
+  }
+
+  delete(target: string): Promise<TestResponse> {
+    return this.send("DELETE", target);
+  }
+
+  deleteJson(target: string): Promise<TestResponse> {
+    return this.withHeader("Accept", "application/json").send("DELETE", target);
+  }
+
   async send(method: HttpMethod, target: string, body?: Uint8Array): Promise<TestResponse> {
     const headers: Record<string, string> = { ...this.extraHeaders };
     if (this.cookies.size > 0 && !headers["Cookie"] && !headers["cookie"]) {

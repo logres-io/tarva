@@ -11,9 +11,12 @@
     }
   },
   "dependencies": {
-    "@seroni/core": "workspace:*"
+    "@seroni/core": "workspace:*",
+    "@seroni/database": "workspace:*"
   },
   "optionalDependencies": {
+    "mysql2": "^3.14.0",
+    "postgres": "^3.4.5",
     "uWebSockets.js": "github:uNetworking/uWebSockets.js#v20.72.0"
   }
 }

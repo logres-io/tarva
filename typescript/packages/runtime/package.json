@@ -20,7 +20,11 @@
   },
   "dependencies": {
     "@seroni/core": "workspace:*",
+    "@seroni/database": "workspace:*",
     "@seroni/runtime-node": "workspace:*",
     "@seroni/runtime-bun": "workspace:*"
+  },
+  "devDependencies": {
+    "@seroni/testing": "workspace:*"
   }
 }

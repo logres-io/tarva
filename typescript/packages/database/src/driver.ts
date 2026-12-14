@@ -1,0 +1,149 @@
+export type SqlDialect = "sqlite" | "postgres" | "mysql";
+
+export type SqlValue = string | number | bigint | boolean | Uint8Array | Date | null;
+export type SqlRow = Record<string, unknown>;
+
+export interface SqlExecResult {
+  readonly affectedRows: number;
+  readonly lastInsertRowid?: number | bigint;
+}
+
+export interface SqlExecutor {
+  readonly dialect: SqlDialect;
+  query(sql: string, params?: readonly SqlValue[]): Promise<readonly SqlRow[]>;
+  execute(sql: string, params?: readonly SqlValue[]): Promise<SqlExecResult>;
+}
+
+export interface SqlTransaction extends SqlExecutor {
+  commit(): Promise<void>;
+  rollback(): Promise<void>;
+  savepoint(name: string): Promise<void>;
+  releaseSavepoint(name: string): Promise<void>;
+  rollbackToSavepoint(name: string): Promise<void>;
+}
+
+export interface SqlDriver extends SqlExecutor {
+  readonly engine: string;
+  beginTransaction(): Promise<SqlTransaction>;
+  close(): Promise<void>;
+}
+
+/**
+ * Safely quotes a SQL identifier (`table` or `table.column`) for the target dialect.
+ * Rejects empty segments or embedded NUL bytes.
+ */
+export function quoteIdent(dialect: SqlDialect, ident: string): string {
+  if (ident === "*") return "*";
+  return ident
+    .split(".")
+    .map((part) => {
+      if (part === "*") return "*";
+      if (!part || part.includes("\0")) {
+        throw new Error(`Invalid SQL identifier: "${ident}"`);
+      }
+      if (dialect === "mysql") {
+        return `\`${part.replace(/`/g, "``")}\``;
+      }
+      return `"${part.replace(/"/g, '""')}"`;
+    })
+    .join(".");
+}
+
+/**
+ * Translates positional `?` placeholders to PostgreSQL `$1, $2, ...` while
+ * skipping single-quoted literals, double-quoted identifiers, `--` line comments,
+ * and block comments.
+ */
+export function translatePlaceholders(dialect: SqlDialect, sql: string): string {
+  if (dialect !== "postgres") return sql;
+  let out = "";
+  let index = 1;
+  let i = 0;
+  while (i < sql.length) {
+    const ch = sql[i]!;
+    const next = sql[i + 1];
+    // Single-quoted string literal
+    if (ch === "'") {
+      out += ch;
+      i++;
+      while (i < sql.length) {
+        const c = sql[i]!;
+        out += c;
+        i++;
+        if (c === "'") {
+          if (sql[i] === "'") {
+            out += "'";
+            i++;
+          } else {
+            break;
+          }
+        }
+      }
+      continue;
+    }
+    // Double-quoted identifier
+    if (ch === '"') {
+      out += ch;
+      i++;
+      while (i < sql.length) {
+        const c = sql[i]!;
+        out += c;
+        i++;
+        if (c === '"') {
+          if (sql[i] === '"') {
+            out += '"';
+            i++;
+          } else {
+            break;
+          }
+        }
+      }
+      continue;
+    }
+    // Line comment
+    if (ch === "-" && next === "-") {
+      out += "--";
+      i += 2;
+      while (i < sql.length && sql[i] !== "\n") {
+        out += sql[i]!;
+        i++;
+      }
+      continue;
+    }
+    // Block comment
+    if (ch === "/" && next === "*") {
+      out += "/*";
+      i += 2;
+      while (i < sql.length) {
+        if (sql[i] === "*" && sql[i + 1] === "/") {
+          out += "*/";
+          i += 2;
+          break;
+        }
+        out += sql[i]!;
+        i++;
+      }
+      continue;
+    }
+    if (ch === "?") {
+      out += `$${index++}`;
+      i++;
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+export function normalizeSqlParam(dialect: SqlDialect, value: SqlValue): unknown {
+  if (value === null) return null;
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === "boolean") {
+    return dialect === "sqlite" ? (value ? 1 : 0) : value;
+  }
+  if (typeof value === "bigint") {
+    return Number.isSafeInteger(Number(value)) ? Number(value) : value.toString();
+  }
+  return value;
+}

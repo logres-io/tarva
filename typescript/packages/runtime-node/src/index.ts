@@ -10,6 +10,14 @@ import { tryLoadUws, UwsServerAdapter } from "./uws-server.js";
 
 export { NodeHttpServerAdapter } from "./node-http-server.js";
 export { UwsServerAdapter, tryLoadUws } from "./uws-server.js";
+export {
+  openDatabase,
+  openMysqlDriver,
+  openPostgresDriver,
+  openSqlDriver,
+  openSqlite,
+  openSqliteDriver,
+} from "./sql-node.js";
 
 export interface RuntimeInfo {
   readonly runtime: "node" | "bun";
