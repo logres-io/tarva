@@ -1,5 +1,6 @@
 package dev.seroni.queue;
 
+import dev.seroni.ValueBased;
 import dev.seroni.aws.AwsCredentials;
 import dev.seroni.aws.AwsSigV4;
 import dev.seroni.http.Method;
@@ -24,11 +25,16 @@ import org.jspecify.annotations.Nullable;
 /// virtual-thread [Http] client (zero third-party SDK dependencies).
 public final class SqsQueueDriver implements QueueDriver {
 
+  @ValueBased
+  private record ReceiptEntry(String receiptHandle, long expiresAtMs) {}
+
   private final AwsCredentials credentials;
   private final String endpoint;
   private final String queuePrefix;
   private final InstantSource clock;
-  private final ConcurrentHashMap<String, String> receiptHandles = new ConcurrentHashMap<>();
+  private final int waitTimeSeconds;
+  private final ConcurrentHashMap<String, Integer> waitTimeOverrides = new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<String, ReceiptEntry> receiptHandles = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, FailedJob> failed = new ConcurrentHashMap<>();
 
   public SqsQueueDriver(AwsCredentials credentials, String queuePrefix, InstantSource clock) {
@@ -36,16 +42,34 @@ public final class SqsQueueDriver implements QueueDriver {
         credentials,
         "https://sqs." + credentials.region() + ".amazonaws.com",
         queuePrefix,
-        clock);
+        clock,
+        20);
   }
 
   public SqsQueueDriver(
       AwsCredentials credentials, String endpoint, String queuePrefix, InstantSource clock) {
+    this(credentials, endpoint, queuePrefix, clock, 20);
+  }
+
+  public SqsQueueDriver(
+      AwsCredentials credentials,
+      String endpoint,
+      String queuePrefix,
+      InstantSource clock,
+      int waitTimeSeconds) {
     this.credentials = credentials;
     this.endpoint = endpoint.endsWith("/") ? endpoint.substring(0, endpoint.length() - 1) : endpoint;
     this.queuePrefix =
         queuePrefix.endsWith("/") ? queuePrefix.substring(0, queuePrefix.length() - 1) : queuePrefix;
     this.clock = clock;
+    this.waitTimeSeconds = Math.max(0, Math.min(20, waitTimeSeconds));
+  }
+
+  /// Overrides SQS long-poll `WaitTimeSeconds` (0..20) for a specific queue (useful when one worker
+  /// shares multiple priority queues and needs shorter polls on higher-priority queues).
+  public SqsQueueDriver waitTime(String queue, int seconds) {
+    waitTimeOverrides.put(queue, Math.max(0, Math.min(20, seconds)));
+    return this;
   }
 
   @Override
@@ -87,7 +111,9 @@ public final class SqsQueueDriver implements QueueDriver {
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("QueueUrl", queueUrl(queue));
     body.put("MaxNumberOfMessages", 1);
-    body.put("VisibilityTimeout", (int) Math.max(1L, retryAfter.getSeconds()));
+    int visibilitySecs = (int) Math.max(1L, retryAfter.getSeconds());
+    body.put("VisibilityTimeout", visibilitySecs);
+    body.put("WaitTimeSeconds", waitTimeOverrides.getOrDefault(queue, waitTimeSeconds));
     body.put("MessageSystemAttributeNames", List.of("ApproximateReceiveCount"));
 
     Map<String, Object> res = call("ReceiveMessage", body);
@@ -99,7 +125,6 @@ public final class SqsQueueDriver implements QueueDriver {
     String id = String.valueOf(msg.get("MessageId"));
     String receipt = String.valueOf(msg.get("ReceiptHandle"));
     String rawBody = String.valueOf(msg.get("Body"));
-    receiptHandles.put(id, receipt);
 
     int attempts = 1;
     if (msg.get("Attributes") instanceof Map<?, ?> attrs) {
@@ -111,6 +136,9 @@ public final class SqsQueueDriver implements QueueDriver {
         }
       }
     }
+    long nowMs = clock.instant().toEpochMilli();
+    sweepExpiredReceipts(nowMs);
+    receiptHandles.put(receiptKey(id, attempts), new ReceiptEntry(receipt, nowMs + visibilitySecs * 1000L));
 
     Map<String, Object> env = Json.read(rawBody.getBytes(StandardCharsets.UTF_8), Map.class);
     String jobName = String.valueOf(env.get("job"));
@@ -128,17 +156,19 @@ public final class SqsQueueDriver implements QueueDriver {
 
   @Override
   public void delete(QueuedJob job) {
-    String receipt = receiptHandles.remove(job.id());
-    if (receipt == null) {
+    ReceiptEntry entry = receiptHandles.remove(receiptKey(job.id(), job.attempts()));
+    if (entry == null) {
       return;
     }
-    call("DeleteMessage", Map.of("QueueUrl", queueUrl(job.queue()), "ReceiptHandle", receipt));
+    call(
+        "DeleteMessage",
+        Map.of("QueueUrl", queueUrl(job.queue()), "ReceiptHandle", entry.receiptHandle()));
   }
 
   @Override
   public void release(QueuedJob job, Duration delay, int exceptions) {
-    String receipt = receiptHandles.remove(job.id());
-    if (receipt == null) {
+    ReceiptEntry entry = receiptHandles.remove(receiptKey(job.id(), job.attempts()));
+    if (entry == null) {
       return;
     }
     int visibility = (int) Math.max(0L, Math.min(43_200L, delay.getSeconds()));
@@ -146,8 +176,19 @@ public final class SqsQueueDriver implements QueueDriver {
         "ChangeMessageVisibility",
         Map.of(
             "QueueUrl", queueUrl(job.queue()),
-            "ReceiptHandle", receipt,
+            "ReceiptHandle", entry.receiptHandle(),
             "VisibilityTimeout", visibility));
+  }
+
+  private static String receiptKey(String id, int attempts) {
+    return id + ":" + attempts;
+  }
+
+  private void sweepExpiredReceipts(long nowMs) {
+    if (receiptHandles.size() < 64) {
+      return;
+    }
+    receiptHandles.entrySet().removeIf(e -> e.getValue().expiresAtMs() <= nowMs);
   }
 
   @Override

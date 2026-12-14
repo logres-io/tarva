@@ -32,19 +32,19 @@ public final class RedisQueueDriver implements QueueDriver {
       """;
 
   private static final String LUA_POP = """
-      local delayed = redis.call('ZRANGEBYSCORE', KEYS[5], '-inf', ARGV[1])
+      local delayed = redis.call('ZRANGEBYSCORE', KEYS[5], '-inf', ARGV[1], 'LIMIT', 0, 100)
       if #delayed > 0 then
         for _, id in ipairs(delayed) do
+          redis.call('ZREM', KEYS[5], id)
           redis.call('RPUSH', KEYS[4], id)
         end
-        redis.call('ZREMRANGEBYSCORE', KEYS[5], '-inf', ARGV[1])
       end
-      local expired = redis.call('ZRANGEBYSCORE', KEYS[6], '-inf', ARGV[1])
+      local expired = redis.call('ZRANGEBYSCORE', KEYS[6], '-inf', ARGV[1], 'LIMIT', 0, 100)
       if #expired > 0 then
         for _, id in ipairs(expired) do
+          redis.call('ZREM', KEYS[6], id)
           redis.call('RPUSH', KEYS[4], id)
         end
-        redis.call('ZREMRANGEBYSCORE', KEYS[6], '-inf', ARGV[1])
       end
       while true do
         local id = redis.call('LPOP', KEYS[4])
@@ -64,6 +64,10 @@ public final class RedisQueueDriver implements QueueDriver {
       """;
 
   private static final String LUA_DELETE = """
+      local current = tonumber(redis.call('HGET', KEYS[2], ARGV[1]) or '-1')
+      if current ~= tonumber(ARGV[2]) then
+        return 0
+      end
       redis.call('ZREM', KEYS[4], ARGV[1])
       redis.call('ZREM', KEYS[5], ARGV[1])
       redis.call('HDEL', KEYS[1], ARGV[1])
@@ -73,6 +77,10 @@ public final class RedisQueueDriver implements QueueDriver {
       """;
 
   private static final String LUA_RELEASE = """
+      local current = tonumber(redis.call('HGET', KEYS[6], ARGV[1]) or '-1')
+      if current ~= tonumber(ARGV[6]) then
+        return 0
+      end
       redis.call('ZREM', KEYS[5], ARGV[1])
       redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
       redis.call('HSET', KEYS[2], ARGV[1], ARGV[3])
@@ -84,15 +92,20 @@ public final class RedisQueueDriver implements QueueDriver {
       return 1
       """;
 
-  private static final String LUA_FAIL = """
-      redis.call('ZREM', KEYS[4], ARGV[1])
-      redis.call('ZREM', KEYS[5], ARGV[1])
-      redis.call('HDEL', KEYS[1], ARGV[1])
-      redis.call('HDEL', KEYS[2], ARGV[1])
-      redis.call('HDEL', KEYS[3], ARGV[1])
-      redis.call('HSET', KEYS[6], ARGV[2], ARGV[3])
-      redis.call('LPUSH', KEYS[7], ARGV[2])
+  private static final String LUA_RECORD_FAILED = """
+      redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+      redis.call('LPUSH', KEYS[2], ARGV[1])
       return 1
+      """;
+
+  private static final String LUA_TAKE_FAILED = """
+      local data = redis.call('HGET', KEYS[2], ARGV[1])
+      if not data then
+        return nil
+      end
+      redis.call('HDEL', KEYS[2], ARGV[1])
+      redis.call('LREM', KEYS[1], 0, ARGV[1])
+      return data
       """;
 
   private static final String LUA_SIZE = """
@@ -219,7 +232,7 @@ public final class RedisQueueDriver implements QueueDriver {
     client.eval(
         LUA_DELETE,
         List.of(dataKey(q), attemptsKey(q), exceptionsKey(q), reservedKey(q), delayedKey(q)),
-        List.of(job.id()));
+        List.of(job.id(), Integer.toString(job.attempts())));
   }
 
   @Override
@@ -239,17 +252,33 @@ public final class RedisQueueDriver implements QueueDriver {
     String q = job.queue();
     client.eval(
         LUA_RELEASE,
-        List.of(dataKey(q), exceptionsKey(q), readyKey(q), delayedKey(q), reservedKey(q)),
+        List.of(
+            dataKey(q),
+            exceptionsKey(q),
+            readyKey(q),
+            delayedKey(q),
+            reservedKey(q),
+            attemptsKey(q)),
         List.of(
             job.id(),
             Json.string(updated),
             Integer.toString(exceptions),
             Long.toString(availableAtMs),
-            Long.toString(nowMs)));
+            Long.toString(nowMs),
+            Integer.toString(job.attempts())));
   }
 
   @Override
   public void fail(QueuedJob job, Throwable error) {
+    String q = job.queue();
+    RespValue removed =
+        client.eval(
+            LUA_DELETE,
+            List.of(dataKey(q), attemptsKey(q), exceptionsKey(q), reservedKey(q), delayedKey(q)),
+            List.of(job.id(), Integer.toString(job.attempts())));
+    if (RedisClient.asLong(removed) == 0L) {
+      return;
+    }
     long failedAtMs = clock.instant().toEpochMilli();
     String uuid = UUID.randomUUID().toString();
     RedisFailedEnvelope failed =
@@ -261,18 +290,10 @@ public final class RedisQueueDriver implements QueueDriver {
             job.payloadJson(),
             FailedJob.formatException(error),
             failedAtMs);
-    String q = job.queue();
     client.eval(
-        LUA_FAIL,
-        List.of(
-            dataKey(q),
-            attemptsKey(q),
-            exceptionsKey(q),
-            reservedKey(q),
-            delayedKey(q),
-            failedDataKey(),
-            failedIdsKey()),
-        List.of(job.id(), uuid, Json.string(failed)));
+        LUA_RECORD_FAILED,
+        List.of(failedDataKey(), failedIdsKey()),
+        List.of(uuid, Json.string(failed)));
   }
 
   @Override
@@ -325,15 +346,24 @@ public final class RedisQueueDriver implements QueueDriver {
 
   @Override
   public boolean retryFailed(String uuid) {
-    FailedJob failed = findFailed(uuid);
-    if (failed == null) {
+    RespValue taken =
+        client.eval(LUA_TAKE_FAILED, List.of(failedIdsKey(), failedDataKey()), List.of(uuid));
+    if (!(taken instanceof RespBulk b) || b.value() == null) {
       return false;
     }
-    if (!forgetFailed(uuid)) {
-      return false;
+    RedisFailedEnvelope env = Json.read(b.value(), RedisFailedEnvelope.class);
+    FailedJob failed = env.toFailedJob();
+    try {
+      push(failed.queue(), failed.name(), failed.payloadJson(), clock.instant(), null);
+      return true;
+    } catch (RuntimeException e) {
+      // Restore the failed job record so a transient push error cannot lose it
+      client.eval(
+          LUA_RECORD_FAILED,
+          List.of(failedDataKey(), failedIdsKey()),
+          List.of(uuid, new String(b.value(), StandardCharsets.UTF_8)));
+      throw e;
     }
-    push(failed.queue(), failed.name(), failed.payloadJson(), clock.instant(), null);
-    return true;
   }
 
   @Override
@@ -350,36 +380,40 @@ public final class RedisQueueDriver implements QueueDriver {
     return RedisClient.asLong(reply);
   }
 
+  private String queueTag(String queue) {
+    return prefix + "{" + queue + "}";
+  }
+
   private String dataKey(String queue) {
-    return prefix + queue + ":data";
+    return queueTag(queue) + ":data";
   }
 
   private String attemptsKey(String queue) {
-    return prefix + queue + ":attempts";
+    return queueTag(queue) + ":attempts";
   }
 
   private String exceptionsKey(String queue) {
-    return prefix + queue + ":exceptions";
+    return queueTag(queue) + ":exceptions";
   }
 
   private String readyKey(String queue) {
-    return prefix + queue + ":ready";
+    return queueTag(queue) + ":ready";
   }
 
   private String delayedKey(String queue) {
-    return prefix + queue + ":delayed";
+    return queueTag(queue) + ":delayed";
   }
 
   private String reservedKey(String queue) {
-    return prefix + queue + ":reserved";
+    return queueTag(queue) + ":reserved";
   }
 
   private String failedDataKey() {
-    return prefix + "failed:data";
+    return prefix + "{failed}:data";
   }
 
   private String failedIdsKey() {
-    return prefix + "failed:ids";
+    return prefix + "{failed}:ids";
   }
 
   private static String bulkString(RespValue value) {

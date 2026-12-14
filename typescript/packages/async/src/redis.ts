@@ -574,20 +574,80 @@ export class RedisCacheStore implements CacheStore {
   }
 }
 
-const REDIS_QUEUE_POP_LUA = `
-local readyKey = KEYS[1]
-local delayedKey = KEYS[2]
-local now = tonumber(ARGV[1])
-local due = redis.call("ZRANGEBYSCORE", delayedKey, "-inf", now, "LIMIT", 0, 16)
-for i = 1, #due do
-  redis.call("ZREM", delayedKey, due[i])
-  redis.call("RPUSH", readyKey, due[i])
+const REDIS_QUEUE_PUSH_LUA = `
+redis.call("HSET", KEYS[1], ARGV[1], ARGV[2])
+redis.call("HSET", KEYS[2], ARGV[1], ARGV[3])
+if tonumber(ARGV[4]) <= tonumber(ARGV[5]) then
+  redis.call("RPUSH", KEYS[3], ARGV[1])
+else
+  redis.call("ZADD", KEYS[4], ARGV[4], ARGV[1])
 end
-return redis.call("LPOP", readyKey)
+return 1
+`;
+
+const REDIS_QUEUE_POP_LUA = `
+local now = tonumber(ARGV[1])
+local reservedUntil = tonumber(ARGV[2])
+local due = redis.call("ZRANGEBYSCORE", KEYS[4], "-inf", now, "LIMIT", 0, 100)
+for i = 1, #due do
+  redis.call("ZREM", KEYS[4], due[i])
+  redis.call("RPUSH", KEYS[3], due[i])
+end
+local expired = redis.call("ZRANGEBYSCORE", KEYS[5], "-inf", now, "LIMIT", 0, 100)
+for i = 1, #expired do
+  redis.call("ZREM", KEYS[5], expired[i])
+  redis.call("RPUSH", KEYS[3], expired[i])
+end
+while true do
+  local id = redis.call("LPOP", KEYS[3])
+  if not id then return nil end
+  local data = redis.call("HGET", KEYS[1], id)
+  if data then
+    local attempts = redis.call("HINCRBY", KEYS[2], id, 1)
+    redis.call("ZADD", KEYS[5], reservedUntil, id)
+    return { data, tostring(attempts) }
+  end
+  redis.call("HDEL", KEYS[2], id)
+end
+`;
+
+const REDIS_QUEUE_ACK_LUA = `
+local current = tonumber(redis.call("HGET", KEYS[2], ARGV[1]) or "-1")
+if current ~= tonumber(ARGV[2]) then
+  return 0
+end
+redis.call("ZREM", KEYS[3], ARGV[1])
+redis.call("ZREM", KEYS[4], ARGV[1])
+redis.call("HDEL", KEYS[1], ARGV[1])
+redis.call("HDEL", KEYS[2], ARGV[1])
+return 1
+`;
+
+const REDIS_QUEUE_RELEASE_LUA = `
+local current = tonumber(redis.call("HGET", KEYS[2], ARGV[1]) or "-1")
+if current ~= tonumber(ARGV[2]) then
+  return 0
+end
+redis.call("ZREM", KEYS[5], ARGV[1])
+redis.call("HSET", KEYS[1], ARGV[1], ARGV[3])
+if tonumber(ARGV[4]) <= tonumber(ARGV[5]) then
+  redis.call("RPUSH", KEYS[3], ARGV[1])
+else
+  redis.call("ZADD", KEYS[4], ARGV[4], ARGV[1])
+end
+return 1
+`;
+
+const REDIS_QUEUE_TAKE_FAILED_LUA = `
+local data = redis.call("HGET", KEYS[1], ARGV[1])
+if not data then return nil end
+redis.call("HDEL", KEYS[1], ARGV[1])
+return data
 `;
 
 /**
- * Redis-backed QueueDriver with atomic Lua delayed-job promotion and failed-job hash.
+ * Redis-backed at-least-once QueueDriver using Redis Cluster hash-tagged keys (`{queue}`),
+ * bounded Lua delayed/expired promotion, reservation leases, and attempt-fenced ack/release/fail.
  */
 export class RedisQueueDriver implements QueueDriver {
   constructor(
@@ -595,36 +655,114 @@ export class RedisQueueDriver implements QueueDriver {
     private readonly namespace = "queues:",
   ) {}
 
+  private tag(queue: string): string {
+    return `${this.namespace}{${queue}}`;
+  }
+
+  private dataKey(queue: string): string {
+    return `${this.tag(queue)}:data`;
+  }
+
+  private attemptsKey(queue: string): string {
+    return `${this.tag(queue)}:attempts`;
+  }
+
   private readyKey(queue: string): string {
-    return `${this.namespace}${queue}`;
+    return `${this.tag(queue)}:ready`;
   }
 
   private delayedKey(queue: string): string {
-    return `${this.namespace}${queue}:delayed`;
+    return `${this.tag(queue)}:delayed`;
+  }
+
+  private reservedKey(queue: string): string {
+    return `${this.tag(queue)}:reserved`;
   }
 
   private failedKey(): string {
-    return `${this.namespace}failed`;
+    return `${this.namespace}{failed}:data`;
   }
 
   async push(envelope: QueuedJobEnvelope): Promise<void> {
     const now = Current.hasApp() ? Current.app().clock.now().getTime() : Date.now();
-    const payload = JSON.stringify(envelope);
-    if (envelope.availableAt > now) {
-      await this.redis.zadd(this.delayedKey(envelope.queue), envelope.availableAt, payload);
-    } else {
-      await this.redis.rpush(this.readyKey(envelope.queue), payload);
-    }
+    await this.redis.eval(
+      REDIS_QUEUE_PUSH_LUA,
+      [
+        this.dataKey(envelope.queue),
+        this.attemptsKey(envelope.queue),
+        this.readyKey(envelope.queue),
+        this.delayedKey(envelope.queue),
+      ],
+      [envelope.id, JSON.stringify(envelope), envelope.attempts, envelope.availableAt, now],
+    );
   }
 
-  async pop(queue: string, nowMs: number): Promise<QueuedJobEnvelope | undefined> {
-    const raw = await this.redis.eval(
+  async pop(
+    queue: string,
+    nowMs: number,
+    retryAfterMs = 90_000,
+  ): Promise<QueuedJobEnvelope | undefined> {
+    const reply = await this.redis.eval(
       REDIS_QUEUE_POP_LUA,
-      [this.readyKey(queue), this.delayedKey(queue)],
-      [nowMs],
+      [
+        this.dataKey(queue),
+        this.attemptsKey(queue),
+        this.readyKey(queue),
+        this.delayedKey(queue),
+        this.reservedKey(queue),
+      ],
+      [nowMs, nowMs + retryAfterMs],
     );
-    if (raw === null) return undefined;
-    return JSON.parse(String(raw)) as QueuedJobEnvelope;
+    if (!Array.isArray(reply) || reply.length < 2) return undefined;
+    const parsed = JSON.parse(String(reply[0])) as QueuedJobEnvelope;
+    const attempts = Number(reply[1]);
+    return { ...parsed, attempts };
+  }
+
+  async ack(job: QueuedJobEnvelope): Promise<void> {
+    await this.redis.eval(
+      REDIS_QUEUE_ACK_LUA,
+      [
+        this.dataKey(job.queue),
+        this.attemptsKey(job.queue),
+        this.reservedKey(job.queue),
+        this.delayedKey(job.queue),
+      ],
+      [job.id, job.attempts],
+    );
+  }
+
+  async release(job: QueuedJobEnvelope, availableAtMs: number): Promise<void> {
+    const now = Current.hasApp() ? Current.app().clock.now().getTime() : Date.now();
+    const updated: QueuedJobEnvelope = { ...job, availableAt: availableAtMs };
+    await this.redis.eval(
+      REDIS_QUEUE_RELEASE_LUA,
+      [
+        this.dataKey(job.queue),
+        this.attemptsKey(job.queue),
+        this.readyKey(job.queue),
+        this.delayedKey(job.queue),
+        this.reservedKey(job.queue),
+      ],
+      [job.id, job.attempts, JSON.stringify(updated), availableAtMs, now],
+    );
+  }
+
+  async fail(job: QueuedJobEnvelope, record: FailedJobRecord): Promise<void> {
+    const removed = Number(
+      await this.redis.eval(
+        REDIS_QUEUE_ACK_LUA,
+        [
+          this.dataKey(job.queue),
+          this.attemptsKey(job.queue),
+          this.reservedKey(job.queue),
+          this.delayedKey(job.queue),
+        ],
+        [job.id, job.attempts],
+      ),
+    );
+    if (removed === 0) return;
+    await this.redis.hset(this.failedKey(), record.id, JSON.stringify(record));
   }
 
   async recordFailure(record: FailedJobRecord): Promise<void> {
@@ -637,23 +775,28 @@ export class RedisQueueDriver implements QueueDriver {
   }
 
   async retryFailed(id: string): Promise<boolean> {
-    const raw = await this.redis.hget(this.failedKey(), id);
+    const raw = await this.redis.eval(REDIS_QUEUE_TAKE_FAILED_LUA, [this.failedKey()], [id]);
     if (raw === null) return false;
-    const f = JSON.parse(raw) as FailedJobRecord;
-    await this.redis.hdel(this.failedKey(), id);
+    const rawStr = String(raw);
+    const f = JSON.parse(rawStr) as FailedJobRecord;
     const now = Current.hasApp() ? Current.app().clock.now().getTime() : Date.now();
-    await this.push({
-      id: randomUUID(),
-      queue: f.queue,
-      jobName: f.jobName,
-      payload: f.payload,
-      context: { visible: {}, hidden: {} },
-      attempts: 0,
-      maxAttempts: 3,
-      backoffSeconds: 0,
-      availableAt: now,
-    });
-    return true;
+    try {
+      await this.push({
+        id: randomUUID(),
+        queue: f.queue,
+        jobName: f.jobName,
+        payload: f.payload,
+        context: { visible: {}, hidden: {} },
+        attempts: 0,
+        maxAttempts: 3,
+        backoffSeconds: 0,
+        availableAt: now,
+      });
+      return true;
+    } catch (err) {
+      await this.redis.hset(this.failedKey(), id, rawStr);
+      throw err;
+    }
   }
 
   async flushFailed(): Promise<number> {
@@ -668,7 +811,8 @@ export class RedisQueueDriver implements QueueDriver {
   async size(queue = "default"): Promise<number> {
     const ready = await this.redis.llen(this.readyKey(queue));
     const delayed = await this.redis.zcard(this.delayedKey(queue));
-    return ready + delayed;
+    const reserved = await this.redis.zcard(this.reservedKey(queue));
+    return ready + delayed + reserved;
   }
 }
 

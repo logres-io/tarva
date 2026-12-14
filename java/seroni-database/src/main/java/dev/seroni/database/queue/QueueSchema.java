@@ -27,6 +27,7 @@ public final class QueueSchema {
       t.bigInteger("created_at_ms");
       t.bigInteger("retry_until_ms").nullable();
       t.index("queue", "reserved_at_ms", "available_at_ms");
+      t.index("queue", "available_at_ms", "id");
     });
     Schema.create(failedTable, t -> {
       t.id();

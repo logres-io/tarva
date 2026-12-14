@@ -125,8 +125,32 @@ class RedisQueueTest {
           QueuedJob reclaimed = d.pop("stalled", Duration.ofSeconds(45));
           assertThat(reclaimed).isNotNull();
           assertThat(reclaimed.attempts()).isEqualTo(2);
+
+          // Lease fencing: stale Worker A cannot delete, release, or fail Worker B's live job
+          d.delete(first);
+          d.release(first, Duration.ZERO, 1);
+          d.fail(first, new IllegalStateException("stale worker failure"));
+          assertThat(d.size("stalled")).isEqualTo(1);
+          assertThat(d.failedJobs()).isEmpty();
+          assertThat(d.pop("stalled", Duration.ofSeconds(45))).isNull();
+
           d.delete(reclaimed);
           assertThat(d.size("stalled")).isZero();
+
+          // Bounded migration: 125 due delayed jobs migrate cleanly without dropping any
+          Instant dueAt = clock.instant().plusSeconds(10);
+          for (int i = 0; i < 125; i++) {
+            d.push("burst", "mail.redis_welcome", "{\"user_id\":" + i + ",\"email\":\"b@c.d\"}", dueAt, null);
+          }
+          clock.advance(Duration.ofSeconds(10));
+          int popped = 0;
+          QueuedJob j;
+          while ((j = d.pop("burst", Duration.ofSeconds(30))) != null) {
+            d.delete(j);
+            popped++;
+          }
+          assertThat(popped).isEqualTo(125);
+          assertThat(d.size("burst")).isZero();
         });
       }
     }

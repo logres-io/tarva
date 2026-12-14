@@ -87,10 +87,16 @@ public final class QueueManagerBuilder {
       String sqsPrefix = cfg.string("sqs.prefix", "");
       if (aws != null && !sqsPrefix.isEmpty()) {
         String sqsEndpoint = cfg.string("sqs.endpoint", "");
+        int waitTime = cfg.integer("sqs.wait_time_seconds", 20);
         SqsQueueDriver sqs =
             sqsEndpoint.isEmpty()
-                ? new SqsQueueDriver(aws, sqsPrefix, ctx.clock())
-                : new SqsQueueDriver(aws, sqsEndpoint, sqsPrefix, ctx.clock());
+                ? new SqsQueueDriver(
+                    aws,
+                    "https://sqs." + aws.region() + ".amazonaws.com",
+                    sqsPrefix,
+                    ctx.clock(),
+                    waitTime)
+                : new SqsQueueDriver(aws, sqsEndpoint, sqsPrefix, ctx.clock(), waitTime);
         manager.registerDriver("sqs", sqs);
       }
       for (Map.Entry<String, Function<BootContext, QueueDriver>> entry : snapshotDrivers.entrySet()) {

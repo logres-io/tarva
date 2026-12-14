@@ -41,13 +41,18 @@ export interface JobHandler<P = unknown> {
 
 export interface QueueDriver {
   push(envelope: QueuedJobEnvelope): Promise<void>;
-  pop(queue: string, nowMs: number): Promise<QueuedJobEnvelope | undefined>;
+  pop(queue: string, nowMs: number, retryAfterMs?: number): Promise<QueuedJobEnvelope | undefined>;
+  ack(job: QueuedJobEnvelope): Promise<void>;
+  release(job: QueuedJobEnvelope, availableAtMs: number): Promise<void>;
+  fail(job: QueuedJobEnvelope, record: FailedJobRecord): Promise<void>;
   recordFailure(record: FailedJobRecord): Promise<void>;
   failedJobs(): Promise<readonly FailedJobRecord[]>;
   retryFailed(id: string): Promise<boolean>;
   flushFailed(): Promise<number>;
   size(queue?: string): Promise<number>;
 }
+
+const DEFAULT_RETRY_AFTER_MS = 90_000;
 
 function nowMs(): number {
   return Current.hasApp() ? Current.app().clock.now().getTime() : Date.now();
@@ -61,19 +66,69 @@ function captureContext(): JobContextSnapshot {
   };
 }
 
+interface MemoryEntry {
+  envelope: QueuedJobEnvelope;
+  reservedAt?: number;
+}
+
 export class MemoryQueueDriver implements QueueDriver {
-  private readonly pending: QueuedJobEnvelope[] = [];
+  private readonly pending: MemoryEntry[] = [];
   private readonly failed: FailedJobRecord[] = [];
 
   async push(envelope: QueuedJobEnvelope): Promise<void> {
-    this.pending.push(structuredClone(envelope));
+    this.pending.push({ envelope: structuredClone(envelope) });
   }
 
-  async pop(queue: string, now: number): Promise<QueuedJobEnvelope | undefined> {
-    const idx = this.pending.findIndex((j) => j.queue === queue && j.availableAt <= now);
-    if (idx < 0) return undefined;
-    const [job] = this.pending.splice(idx, 1);
-    return job;
+  async pop(
+    queue: string,
+    now: number,
+    retryAfterMs = DEFAULT_RETRY_AFTER_MS,
+  ): Promise<QueuedJobEnvelope | undefined> {
+    const staleBefore = now - retryAfterMs;
+    const entry = this.pending.find(
+      (e) =>
+        e.envelope.queue === queue &&
+        e.envelope.availableAt <= now &&
+        (e.reservedAt === undefined || e.reservedAt <= staleBefore),
+    );
+    if (!entry) return undefined;
+    entry.envelope = { ...entry.envelope, attempts: entry.envelope.attempts + 1 };
+    entry.reservedAt = now;
+    return structuredClone(entry.envelope);
+  }
+
+  async ack(job: QueuedJobEnvelope): Promise<void> {
+    const idx = this.pending.findIndex(
+      (e) =>
+        e.envelope.id === job.id &&
+        e.envelope.attempts === job.attempts &&
+        e.reservedAt !== undefined,
+    );
+    if (idx >= 0) this.pending.splice(idx, 1);
+  }
+
+  async release(job: QueuedJobEnvelope, availableAtMs: number): Promise<void> {
+    const entry = this.pending.find(
+      (e) =>
+        e.envelope.id === job.id &&
+        e.envelope.attempts === job.attempts &&
+        e.reservedAt !== undefined,
+    );
+    if (!entry) return;
+    entry.reservedAt = undefined;
+    entry.envelope = { ...entry.envelope, availableAt: availableAtMs };
+  }
+
+  async fail(job: QueuedJobEnvelope, record: FailedJobRecord): Promise<void> {
+    const idx = this.pending.findIndex(
+      (e) =>
+        e.envelope.id === job.id &&
+        e.envelope.attempts === job.attempts &&
+        e.reservedAt !== undefined,
+    );
+    if (idx < 0) return;
+    this.pending.splice(idx, 1);
+    this.failed.push(record);
   }
 
   async recordFailure(record: FailedJobRecord): Promise<void> {
@@ -109,7 +164,9 @@ export class MemoryQueueDriver implements QueueDriver {
   }
 
   async size(queue?: string): Promise<number> {
-    return queue ? this.pending.filter((j) => j.queue === queue).length : this.pending.length;
+    return queue
+      ? this.pending.filter((e) => e.envelope.queue === queue).length
+      : this.pending.length;
   }
 }
 
@@ -127,6 +184,7 @@ export class DatabaseQueueDriver implements QueueDriver {
         t.string("id", 64).primary();
         t.string("queue", 64).index();
         t.text("envelope");
+        t.integer("attempts").default(0);
         t.bigInteger("available_at").index();
         t.bigInteger("reserved_at").nullable();
       });
@@ -148,24 +206,83 @@ export class DatabaseQueueDriver implements QueueDriver {
       id: envelope.id,
       queue: envelope.queue,
       envelope: JSON.stringify(envelope),
+      attempts: envelope.attempts,
       available_at: envelope.availableAt,
       reserved_at: null,
     });
   }
 
-  async pop(queue: string, now: number): Promise<QueuedJobEnvelope | undefined> {
+  async pop(
+    queue: string,
+    now: number,
+    retryAfterMs = DEFAULT_RETRY_AFTER_MS,
+  ): Promise<QueuedJobEnvelope | undefined> {
+    const staleBefore = now - retryAfterMs;
     return this.db.transaction(async () => {
       const row = await this.db
         .table(this.jobsTable)
         .where("queue", queue)
-        .whereNull("reserved_at")
         .where("available_at", "<=", now)
+        .whereRaw("reserved_at IS NULL OR reserved_at <= ?", [staleBefore])
         .orderBy("available_at", "asc")
-        .lockForUpdate()
+        .lockForUpdateSkipLocked()
         .first();
       if (!row) return undefined;
-      await this.db.table(this.jobsTable).where("id", String(row["id"])).delete();
-      return JSON.parse(String(row["envelope"])) as QueuedJobEnvelope;
+      const parsed = JSON.parse(String(row["envelope"])) as QueuedJobEnvelope;
+      const nextAttempts = Number(row["attempts"] ?? parsed.attempts ?? 0) + 1;
+      const claimed: QueuedJobEnvelope = { ...parsed, attempts: nextAttempts };
+      await this.db
+        .table(this.jobsTable)
+        .where("id", String(row["id"]))
+        .update({
+          reserved_at: now,
+          attempts: nextAttempts,
+          envelope: JSON.stringify(claimed),
+        });
+      return claimed;
+    });
+  }
+
+  async ack(job: QueuedJobEnvelope): Promise<void> {
+    await this.db
+      .table(this.jobsTable)
+      .where("id", job.id)
+      .where("attempts", job.attempts)
+      .whereNotNull("reserved_at")
+      .delete();
+  }
+
+  async release(job: QueuedJobEnvelope, availableAtMs: number): Promise<void> {
+    const updated: QueuedJobEnvelope = { ...job, availableAt: availableAtMs };
+    await this.db
+      .table(this.jobsTable)
+      .where("id", job.id)
+      .where("attempts", job.attempts)
+      .whereNotNull("reserved_at")
+      .update({
+        reserved_at: null,
+        available_at: availableAtMs,
+        envelope: JSON.stringify(updated),
+      });
+  }
+
+  async fail(job: QueuedJobEnvelope, record: FailedJobRecord): Promise<void> {
+    await this.db.transaction(async () => {
+      const deleted = await this.db
+        .table(this.jobsTable)
+        .where("id", job.id)
+        .where("attempts", job.attempts)
+        .whereNotNull("reserved_at")
+        .delete();
+      if (deleted === 0) return;
+      await this.db.table(this.failedTable).insert({
+        id: record.id,
+        queue: record.queue,
+        job_name: record.jobName,
+        payload: JSON.stringify(record.payload),
+        error: record.error,
+        failed_at: record.failedAt,
+      });
     });
   }
 
@@ -193,21 +310,24 @@ export class DatabaseQueueDriver implements QueueDriver {
   }
 
   async retryFailed(id: string): Promise<boolean> {
-    const row = await this.db.table(this.failedTable).where("id", id).first();
-    if (!row) return false;
-    await this.db.table(this.failedTable).where("id", id).delete();
-    await this.push({
-      id: randomUUID(),
-      queue: String(row["queue"]),
-      jobName: String(row["job_name"]),
-      payload: JSON.parse(String(row["payload"])),
-      context: { visible: {}, hidden: {} },
-      attempts: 0,
-      maxAttempts: 3,
-      backoffSeconds: 0,
-      availableAt: nowMs(),
+    return this.db.transaction(async () => {
+      const row = await this.db.table(this.failedTable).where("id", id).first();
+      if (!row) return false;
+      const deleted = await this.db.table(this.failedTable).where("id", id).delete();
+      if (deleted === 0) return false;
+      await this.push({
+        id: randomUUID(),
+        queue: String(row["queue"]),
+        jobName: String(row["job_name"]),
+        payload: JSON.parse(String(row["payload"])),
+        context: { visible: {}, hidden: {} },
+        attempts: 0,
+        maxAttempts: 3,
+        backoffSeconds: 0,
+        availableAt: nowMs(),
+      });
+      return true;
     });
-    return true;
   }
 
   async flushFailed(): Promise<number> {
@@ -224,7 +344,10 @@ export class DatabaseQueueDriver implements QueueDriver {
 export class QueueManager {
   private readonly handlers = new Map<string, JobHandler<unknown>>();
 
-  constructor(readonly driver: QueueDriver) {}
+  constructor(
+    readonly driver: QueueDriver,
+    private readonly retryAfterMs = DEFAULT_RETRY_AFTER_MS,
+  ) {}
 
   register<P>(handler: JobHandler<P>): this {
     this.handlers.set(handler.name, handler as JobHandler<unknown>);
@@ -289,11 +412,11 @@ export class QueueManager {
 
   /** Processes a single due job on `queue`, restoring `Context`, retrying with backoff on failure. */
   async workOnce(queue = "default"): Promise<boolean> {
-    const job = await this.driver.pop(queue, nowMs());
+    const job = await this.driver.pop(queue, nowMs(), this.retryAfterMs);
     if (!job) return false;
     const handler = this.handlers.get(job.jobName);
     if (!handler) {
-      await this.driver.recordFailure({
+      await this.driver.fail(job, {
         id: job.id,
         queue: job.queue,
         jobName: job.jobName,
@@ -317,6 +440,8 @@ export class QueueManager {
         await handler.handle(job.payload);
       }
 
+      await this.driver.ack(job);
+
       // Advance chain on success
       if (job.chain && job.chain.length > 0) {
         const [nextStep, ...remaining] = job.chain;
@@ -335,15 +460,10 @@ export class QueueManager {
         });
       }
     } catch (err) {
-      const nextAttempts = job.attempts + 1;
-      if (nextAttempts < job.maxAttempts) {
-        await this.driver.push({
-          ...job,
-          attempts: nextAttempts,
-          availableAt: nowMs() + job.backoffSeconds * 1000,
-        });
+      if (job.attempts < job.maxAttempts) {
+        await this.driver.release(job, nowMs() + job.backoffSeconds * 1000);
       } else {
-        await this.driver.recordFailure({
+        await this.driver.fail(job, {
           id: job.id,
           queue: job.queue,
           jobName: job.jobName,

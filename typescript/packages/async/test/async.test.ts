@@ -162,6 +162,50 @@ describe("@seroni/async — Cache, Queues, Scheduler, Workflows, Events, Storage
         await queue.drain("default");
         assert.deepEqual(StepLog, ["s1:1", "s2:2"]);
 
+        // Crash recovery & lease fencing: pop() reserves without deleting; stale worker cannot ack/release/fail
+        await driver.flushFailed();
+        await driver.push({
+          id: "crash-1",
+          queue: "resilient",
+          jobName: "NotifyJob",
+          payload: { code: "CRASH" },
+          context: { visible: {}, hidden: {} },
+          attempts: 0,
+          maxAttempts: 3,
+          backoffSeconds: 0,
+          availableAt: clock.now().getTime(),
+        });
+        const w1 = await driver.pop("resilient", clock.now().getTime(), 30_000);
+        assert.ok(w1);
+        assert.equal(w1!.attempts, 1);
+        assert.equal(await driver.size("resilient"), 1);
+        assert.equal(await driver.pop("resilient", clock.now().getTime(), 30_000), undefined);
+
+        // Lease expires -> Worker 2 reclaims
+        clock.travel(30_000);
+        const w2 = await driver.pop("resilient", clock.now().getTime(), 30_000);
+        assert.ok(w2);
+        assert.equal(w2!.attempts, 2);
+
+        // Stale Worker 1 finishing late cannot delete, release, or fail Worker 2's live job
+        await driver.ack(w1!);
+        await driver.release(w1!, clock.now().getTime());
+        await driver.fail(w1!, {
+          id: w1!.id,
+          queue: w1!.queue,
+          jobName: w1!.jobName,
+          payload: w1!.payload,
+          error: "stale failure",
+          failedAt: clock.now().toISOString(),
+        });
+        assert.equal(await driver.size("resilient"), 1);
+        assert.equal((await driver.failedJobs()).length, 0);
+        assert.equal(await driver.pop("resilient", clock.now().getTime(), 30_000), undefined);
+
+        // Worker 2 completes normally
+        await driver.ack(w2!);
+        assert.equal(await driver.size("resilient"), 0);
+
         // QueueFake assertions
         const fake = new QueueFake();
         fake.dispatch(NotifyJob, { code: "FAKE-1" });

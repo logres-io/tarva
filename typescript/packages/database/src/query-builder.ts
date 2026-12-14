@@ -62,7 +62,7 @@ export class QueryBuilder<T extends SqlRow = SqlRow> {
   private readonly havings: WhereClause[] = [];
   private limitValue: number | undefined;
   private offsetValue: number | undefined;
-  private forUpdate = false;
+  private lockMode: "none" | "update" | "update_skip_locked" = "none";
 
   constructor(db: Database, tableName: string) {
     this.db = db;
@@ -84,7 +84,7 @@ export class QueryBuilder<T extends SqlRow = SqlRow> {
     copy.havings.push(...this.havings);
     copy.limitValue = this.limitValue;
     copy.offsetValue = this.offsetValue;
-    copy.forUpdate = this.forUpdate;
+    copy.lockMode = this.lockMode;
     return copy;
   }
 
@@ -229,7 +229,12 @@ export class QueryBuilder<T extends SqlRow = SqlRow> {
   }
 
   lockForUpdate(): this {
-    this.forUpdate = true;
+    this.lockMode = "update";
+    return this;
+  }
+
+  lockForUpdateSkipLocked(): this {
+    this.lockMode = "update_skip_locked";
     return this;
   }
 
@@ -283,17 +288,20 @@ export class QueryBuilder<T extends SqlRow = SqlRow> {
     if (this.offsetValue !== undefined) {
       sql += ` OFFSET ${Math.max(0, Math.floor(this.offsetValue))}`;
     }
-    if (this.forUpdate && this.db.dialect !== "sqlite") {
+    if (this.lockMode === "update" && this.db.dialect !== "sqlite") {
       sql += " FOR UPDATE";
+    } else if (this.lockMode === "update_skip_locked" && this.db.dialect !== "sqlite") {
+      sql += " FOR UPDATE SKIP LOCKED";
     }
     return { sql, params };
   }
 
   async get(): Promise<readonly T[]> {
     const { sql, params } = this.toSelectSql();
-    const rows = this.forUpdate
-      ? await this.db.queryPrimary(sql, params)
-      : await this.db.query(sql, params);
+    const rows =
+      this.lockMode !== "none"
+        ? await this.db.queryPrimary(sql, params)
+        : await this.db.query(sql, params);
     return rows as readonly T[];
   }
 

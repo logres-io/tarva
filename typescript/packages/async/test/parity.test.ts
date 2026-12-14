@@ -153,11 +153,37 @@ describe("@seroni/async — Redis, AWS SigV4, S3/R2, SMTP/Resend/SES, Notificati
         availableAt: now + 5000,
       });
       assert.equal(await q.size("default"), 2);
-      const popped1 = await q.pop("default", now);
+      const popped1 = await q.pop("default", now, 30_000);
       assert.equal(popped1?.id, "j1");
-      assert.equal(await q.pop("default", now), undefined);
-      const popped2 = await q.pop("default", now + 6000);
+      assert.equal(popped1?.attempts, 1);
+      // Still reserved in Redis until ack (survives crash!)
+      assert.equal(await q.size("default"), 2);
+      assert.equal(await q.pop("default", now, 30_000), undefined);
+      await q.ack(popped1!);
+      assert.equal(await q.size("default"), 1);
+
+      const popped2 = await q.pop("default", now + 6000, 30_000);
       assert.equal(popped2?.id, "j2");
+      assert.equal(popped2?.attempts, 1);
+
+      // Lease expires -> Worker 2 reclaims; stale Worker 1 ack/release/fail are ignored
+      const reclaimed2 = await q.pop("default", now + 36_000, 30_000);
+      assert.equal(reclaimed2?.id, "j2");
+      assert.equal(reclaimed2?.attempts, 2);
+      await q.ack(popped2!);
+      await q.release(popped2!, now + 36_000);
+      await q.fail(popped2!, {
+        id: "stale-f",
+        queue: "default",
+        jobName: "LaterJob",
+        payload: { n: 2 },
+        error: "stale",
+        failedAt: new Date().toISOString(),
+      });
+      assert.equal(await q.size("default"), 1);
+      assert.equal((await q.failedJobs()).length, 0);
+      await q.ack(reclaimed2!);
+      assert.equal(await q.size("default"), 0);
 
       await q.recordFailure({
         id: "f1",
@@ -170,7 +196,9 @@ describe("@seroni/async — Redis, AWS SigV4, S3/R2, SMTP/Resend/SES, Notificati
       assert.equal((await q.failedJobs()).length, 1);
       assert.equal(await q.retryFailed("f1"), true);
       assert.equal((await q.failedJobs()).length, 0);
-      assert.equal((await q.pop("default", Date.now() + 1000))?.jobName, "BrokenJob");
+      const retried = await q.pop("default", Date.now() + 1000, 30_000);
+      assert.equal(retried?.jobName, "BrokenJob");
+      await q.ack(retried!);
 
       // RedisSessionStore
       const sessions = new RedisSessionStore(client, "sess:");
@@ -432,6 +460,7 @@ describe("@seroni/async — Redis, AWS SigV4, S3/R2, SMTP/Resend/SES, Notificati
 
   it("pushes, pops, and inspects queue size with SqsQueueDriver over AWS SigV4", async () => {
     const messages: Array<{ Body: string; ReceiptHandle: string }> = [];
+    const visibilityChanges: number[] = [];
     const sqs = new SqsQueueDriver({
       queueUrl: "https://sqs.us-east-1.amazonaws.com/123456789012/seroni-jobs",
       region: "us-east-1",
@@ -446,11 +475,16 @@ describe("@seroni/async — Redis, AWS SigV4, S3/R2, SMTP/Resend/SES, Notificati
           return new Response(JSON.stringify({ MessageId: "msg-1" }), { status: 200 });
         }
         if (target === "AmazonSQS.ReceiveMessage") {
+          assert.equal(payload["WaitTimeSeconds"], 20);
           const next = messages[0];
           return new Response(JSON.stringify({ Messages: next ? [next] : [] }), { status: 200 });
         }
         if (target === "AmazonSQS.DeleteMessage") {
           messages.shift();
+          return new Response("{}", { status: 200 });
+        }
+        if (target === "AmazonSQS.ChangeMessageVisibility") {
+          visibilityChanges.push(Number(payload["VisibilityTimeout"]));
           return new Response("{}", { status: 200 });
         }
         if (target === "AmazonSQS.GetQueueAttributes") {
@@ -477,6 +511,25 @@ describe("@seroni/async — Redis, AWS SigV4, S3/R2, SMTP/Resend/SES, Notificati
     assert.equal(await sqs.size(), 1);
     const popped = await sqs.pop("default", Date.now());
     assert.equal(popped?.jobName, "ProcessOrder");
+    // At-least-once: message is NOT deleted on pop() until ack()
+    assert.equal(await sqs.size(), 1);
+    await sqs.ack(popped!);
     assert.equal(await sqs.size(), 0);
+    // Test release via ChangeMessageVisibility
+    await sqs.push({
+      id: "sqs-2",
+      queue: "default",
+      jobName: "RetryOrder",
+      payload: { orderId: 11 },
+      context: { visible: {}, hidden: {} },
+      attempts: 0,
+      maxAttempts: 3,
+      backoffSeconds: 15,
+      availableAt: Date.now(),
+    });
+    const popped2 = await sqs.pop("default", Date.now());
+    await sqs.release(popped2!, Date.now() + 15_000);
+    assert.equal(visibilityChanges.length, 1);
+    assert.ok(visibilityChanges[0]! >= 14 && visibilityChanges[0]! <= 16);
   });
 });

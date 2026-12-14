@@ -84,7 +84,7 @@ public final class DatabaseQueueDriver implements QueueDriver {
           .whereGroup(q -> q.whereNull("reserved_at_ms").orWhereLe("reserved_at_ms", staleMs))
           .orderBy("id")
           .limit(1)
-          .lockForUpdate()
+          .lockForUpdateSkipLocked()
           .get(DatabaseQueueDriver::mapQueuedJob);
       if (rows.isEmpty()) {
         return null;
@@ -110,7 +110,11 @@ public final class DatabaseQueueDriver implements QueueDriver {
 
   @Override
   public void delete(QueuedJob job) {
-    db.table(jobsTable).whereEq("id", Long.parseLong(job.id())).delete();
+    db.table(jobsTable)
+        .whereEq("id", Long.parseLong(job.id()))
+        .whereEq("attempts", job.attempts())
+        .whereNotNull("reserved_at_ms")
+        .delete();
   }
 
   @Override
@@ -118,6 +122,8 @@ public final class DatabaseQueueDriver implements QueueDriver {
     long availableMs = clock.instant().plus(delay).toEpochMilli();
     db.table(jobsTable)
         .whereEq("id", Long.parseLong(job.id()))
+        .whereEq("attempts", job.attempts())
+        .whereNotNull("reserved_at_ms")
         .update(
             Values.of("available_at_ms", availableMs, "exceptions", exceptions)
                 .with("reserved_at_ms", null));
@@ -129,6 +135,15 @@ public final class DatabaseQueueDriver implements QueueDriver {
     String uuid = UUID.randomUUID().toString();
     String trace = FailedJob.formatException(error);
     inTx(() -> {
+      long deleted =
+          db.table(jobsTable)
+              .whereEq("id", Long.parseLong(job.id()))
+              .whereEq("attempts", job.attempts())
+              .whereNotNull("reserved_at_ms")
+              .delete();
+      if (deleted == 0) {
+        return null;
+      }
       db.table(failedTable)
           .insert(
               Values.of(
@@ -139,7 +154,6 @@ public final class DatabaseQueueDriver implements QueueDriver {
                       "payload", job.payloadJson())
                   .with("exception", trace)
                   .with("failed_at_ms", failedAtMs));
-      db.table(jobsTable).whereEq("id", Long.parseLong(job.id())).delete();
       return null;
     });
   }

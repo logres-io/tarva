@@ -39,24 +39,37 @@ final class SqsQueueDriverTest {
                   "payload", "{\"email\":\"a@b.com\"}",
                   "created_at", now.toEpochMilli()));
 
+      List<String> deletedReceipts = new java.util.ArrayList<>();
+      int[] receiveCount = new int[] {0};
       http.respond(
           "https://sqs.test/",
           HttpFake.callback(
               req -> {
                 String target = req.headers().get("X-Amz-Target");
                 assertThat(req.headers().get("Authorization")).startsWith("AWS4-HMAC-SHA256 ");
+                @SuppressWarnings("unchecked")
+                Map<String, Object> reqJson =
+                    req.body().length > 0 ? Json.read(req.body(), Map.class) : Map.of();
                 return switch (target) {
                   case "AmazonSQS.SendMessage" -> FakeResponse.json(Map.of("MessageId", "msg-1"));
-                  case "AmazonSQS.ReceiveMessage" ->
-                      FakeResponse.json(
-                          Map.of(
-                              "Messages",
-                              List.of(
-                                  Map.of(
-                                      "MessageId", "msg-1",
-                                      "ReceiptHandle", "rh-1",
-                                      "Body", envelope,
-                                      "Attributes", Map.of("ApproximateReceiveCount", "2")))));
+                  case "AmazonSQS.ReceiveMessage" -> {
+                    assertThat(reqJson.get("WaitTimeSeconds")).isEqualTo(20);
+                    int n = ++receiveCount[0];
+                    yield FakeResponse.json(
+                        Map.of(
+                            "Messages",
+                            List.of(
+                                Map.of(
+                                    "MessageId", "msg-1",
+                                    "ReceiptHandle", "rh-" + n,
+                                    "Body", envelope,
+                                    "Attributes",
+                                        Map.of("ApproximateReceiveCount", Integer.toString(n + 1))))));
+                  }
+                  case "AmazonSQS.DeleteMessage" -> {
+                    deletedReceipts.add(String.valueOf(reqJson.get("ReceiptHandle")));
+                    yield FakeResponse.json(Map.of());
+                  }
                   case "AmazonSQS.GetQueueAttributes" ->
                       FakeResponse.json(Map.of("Attributes", Map.of("ApproximateNumberOfMessages", "7")));
                   default -> FakeResponse.json(Map.of());
@@ -71,11 +84,17 @@ final class SqsQueueDriverTest {
             assertThat(id).isEqualTo("msg-1");
             assertThat(sqs.size("default")).isEqualTo(7L);
 
-            QueuedJob job = sqs.pop("default", Duration.ofSeconds(60));
-            assertThat(job).isNotNull();
-            assertThat(job.attempts()).isEqualTo(2);
-            assertThat(job.name()).isEqualTo("mail.send");
-            sqs.delete(job);
+            QueuedJob attempt2 = sqs.pop("default", Duration.ofSeconds(60));
+            QueuedJob attempt3 = sqs.pop("default", Duration.ofSeconds(60));
+            assertThat(attempt2).isNotNull();
+            assertThat(attempt3).isNotNull();
+            assertThat(attempt2.attempts()).isEqualTo(2);
+            assertThat(attempt3.attempts()).isEqualTo(3);
+            assertThat(attempt2.name()).isEqualTo("mail.send");
+            // Concurrent redeliveries keep distinct receipt handles keyed by (id, attempts)
+            sqs.delete(attempt2);
+            sqs.delete(attempt3);
+            assertThat(deletedReceipts).containsExactly("rh-1", "rh-2");
           });
     }
   }

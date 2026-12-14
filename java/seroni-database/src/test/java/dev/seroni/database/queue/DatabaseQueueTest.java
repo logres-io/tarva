@@ -125,6 +125,16 @@ class DatabaseQueueTest {
         QueuedJob reclaimed = d.pop("stalled", Duration.ofSeconds(30));
         assertThat(reclaimed).isNotNull();
         assertThat(reclaimed.attempts()).isEqualTo(2);
+
+        // Lease fencing: stale Worker A finishing late cannot delete, release, or fail Worker B's reclaimed job
+        d.delete(claimed);
+        d.release(claimed, Duration.ZERO, 1);
+        d.fail(claimed, new IllegalStateException("stale failure"));
+        assertThat(d.size("stalled")).isEqualTo(1);
+        assertThat(d.failedJobs()).isEmpty();
+        assertThat(d.pop("stalled", Duration.ofSeconds(30))).isNull();
+
+        // Worker B (current lease holder) completes normally
         d.delete(reclaimed);
         assertThat(d.size("stalled")).isZero();
       });
