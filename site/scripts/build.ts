@@ -201,6 +201,16 @@ function parseMarkdown(raw: string): ParsedDoc {
       continue;
     }
 
+    // :::chart <kind> directive for interactive benchmark charts
+    const chartMatch = /^:::chart\s+([a-zA-Z0-9_-]+)(?:\s+([a-zA-Z0-9_-]+))?$/.exec(line.trim());
+    if (chartMatch) {
+      const kind = chartMatch[1]!;
+      const routeAttr = chartMatch[2] ? ` data-default-route="${chartMatch[2]}"` : "";
+      out.push(`<div class="chart-mount" data-bench-chart="${kind}"${routeAttr}></div>`);
+      i++;
+      continue;
+    }
+
     // :::note / :::tip / :::warning callout
     const calloutStart = /^:::(note|tip|warning)(?:\s+(.+))?$/.exec(line.trim());
     if (calloutStart) {
@@ -440,7 +450,8 @@ function renderFooter(base: string, version: string): string {
   </div>
 </footer>
 ${renderSearchModal()}
-<script src="${base}assets/site.js"></script>`;
+<script src="${base}assets/site.js"></script>
+<script src="${base}assets/charts.js"></script>`;
 }
 
 function renderHomePage(config: SiteConfig): string {
@@ -530,19 +541,19 @@ ${renderHeader({ base: "./", isDocs: false, version: v, config })}
     <div class="container">
       <div class="grid-4">
         <div class="stat-card">
-          <div class="stat-val">350k+</div>
-          <div class="stat-label">Plain requests / sec (4 CPUs)</div>
-          <div class="stat-sub">Seroni Java 27 · Vert.x + VTs</div>
+          <div class="stat-val">486k/s</div>
+          <div class="stat-label">Plain JSON peak (4 CPUs, Linux)</div>
+          <div class="stat-sub">Seroni Default JVM · 395k Lean AOT</div>
         </div>
         <div class="stat-card">
-          <div class="stat-val">41k/s</div>
-          <div class="stat-label">Single-row PostgreSQL on 1 core</div>
-          <div class="stat-sub">Seroni TS · Bun.serve + Bun.SQL</div>
+          <div class="stat-val">135k/s</div>
+          <div class="stat-label">Single-row PostgreSQL 18 read</div>
+          <div class="stat-sub">Seroni Native PGO · +40% vs Rust</div>
         </div>
         <div class="stat-card">
-          <div class="stat-val">7 MB / 8 MB</div>
-          <div class="stat-label">Idle memory footprint</div>
-          <div class="stat-sub">GraalVM Native · Bun AOT</div>
+          <div class="stat-val">7 MB / 30 MB</div>
+          <div class="stat-label">Idle / peak RAM (Native PGO)</div>
+          <div class="stat-sub">41 ms start · 8 MB idle on Bun AOT</div>
         </div>
         <div class="stat-card">
           <div class="stat-val">ML-DSA · ML-KEM</div>
@@ -600,33 +611,16 @@ ${renderHeader({ base: "./", isDocs: false, version: v, config })}
 
   <section class="section" id="benchmarks">
     <div class="container">
-      <h2 class="section-title">Measured Performance, Not Marketing Slides</h2>
-      <p class="section-sub">The exact same 6-endpoint PostgreSQL 18 posts API measured by one Go harness. Full numbers — cold/warm throughput, p99 latency, memory footprint, and context switches — live in the benchmark docs.</p>
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-kicker">4 Fixed CPUs · Linux Containers · PostgreSQL 18</div>
-          <h3>Single-Row Read (<code>GET /api/posts/{id}</code>)</h3>
-          <div class="bench-bars">
-            <div class="bench-row"><span class="bench-name">Seroni Java (Native PGO)</span><div class="bench-track"><div class="bench-fill seroni" style="width:100%"></div></div><span class="bench-metric">121,500 req/s</span></div>
-            <div class="bench-row"><span class="bench-name">Seroni Java (Lean JVM)</span><div class="bench-track"><div class="bench-fill seroni" style="width:90%"></div></div><span class="bench-metric">108,500 req/s</span></div>
-            <div class="bench-row"><span class="bench-name muted">Laravel Rust</span><div class="bench-track"><div class="bench-fill" style="width:78%"></div></div><span class="bench-metric">~95,000 req/s</span></div>
-            <div class="bench-row"><span class="bench-name muted">Laravel Go</span><div class="bench-track"><div class="bench-fill" style="width:49%"></div></div><span class="bench-metric">~60,000 req/s</span></div>
-            <div class="bench-row"><span class="bench-name muted">Laravel PHP (Octane)</span><div class="bench-track"><div class="bench-fill" style="width:14%"></div></div><span class="bench-metric">~17,000 req/s</span></div>
-          </div>
-          <a class="card-link" href="./docs/${v}/benchmarks/">Full Linux 4-CPU &amp; Mac methodology →</a>
-        </div>
-        <div class="card">
-          <div class="card-kicker">Single-Core Preview · macOS · PostgreSQL 18</div>
-          <h3>Seroni TypeScript Runtimes (1 Event Loop)</h3>
-          <div class="bench-bars">
-            <div class="bench-row"><span class="bench-name">Seroni TS Bun (1-row PG)</span><div class="bench-track"><div class="bench-fill seroni" style="width:100%"></div></div><span class="bench-metric">41,180 req/s · 31 MB</span></div>
-            <div class="bench-row"><span class="bench-name">Seroni TS Bun AOT (1-row PG)</span><div class="bench-track"><div class="bench-fill seroni" style="width:98%"></div></div><span class="bench-metric">40,339 req/s · 30 MB</span></div>
-            <div class="bench-row"><span class="bench-name">Seroni TS Node uWS (1-row PG)</span><div class="bench-track"><div class="bench-fill seroni" style="width:47%"></div></div><span class="bench-metric">19,236 req/s · 150 MB</span></div>
-            <div class="bench-row"><span class="bench-name">Seroni TS Node uWS (Plain)</span><div class="bench-track"><div class="bench-fill seroni" style="width:100%"></div></div><span class="bench-metric">105,880 req/s · 39 MB</span></div>
-            <div class="bench-row"><span class="bench-name">Seroni TS Bun AOT Startup</span><div class="bench-track"><div class="bench-fill seroni" style="width:25%"></div></div><span class="bench-metric">18 ms · 8 MB idle</span></div>
-          </div>
-          <a class="card-link" href="./docs/${v}/runtimes/">Compare Node uWebSockets.js vs Bun AOT →</a>
-        </div>
+      <h2 class="section-title">Measured Performance: Seroni JVM &amp; Native vs Laravel Rust, Go &amp; PHP</h2>
+      <p class="section-sub">The exact same 6-endpoint PostgreSQL 18 posts API measured by one Go harness on 4 pinned Linux CPUs (median of 3 rounds, 0 errors). Switch endpoints, toggle warm vs cold first-5s throughput, or filter JVM vs Native.</p>
+      <div class="chart-mount" data-bench-chart="throughput" data-default-route="post"></div>
+      <div class="charts-grid-2">
+        <div class="chart-mount" data-bench-chart="memory" style="margin:0;"></div>
+        <div class="chart-mount" data-bench-chart="startup" style="margin:0;"></div>
+      </div>
+      <div class="chart-mount" data-bench-chart="scatter"></div>
+      <div style="margin-top:20px;display:flex;gap:12px;flex-wrap:wrap;">
+        <a class="btn btn-primary" href="./docs/${v}/benchmarks/">Full Benchmark Report &amp; TypeScript Charts →</a>
       </div>
     </div>
   </section>
