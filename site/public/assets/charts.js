@@ -3,6 +3,7 @@
   if (mounts.length === 0) return;
 
   const base = document.body.dataset.base || "./";
+  const benchV = document.body.dataset.benchV || "";
   const fmt = (n) => Number(n).toLocaleString("en-US");
 
   const FAMILY_CLASS = {
@@ -476,6 +477,9 @@
               <h3 class="chart-title">Idle vs Peak Memory Under Load</h3>
               <p class="chart-desc">Seroni Native PGO (7 / 24–30 MB) and Seroni TS Bun/AOT (8 / 30–34 MB) stay right alongside Rust &amp; Go.</p>
             </div>
+            <div class="chart-controls">
+              ${tarvaToggleHtml()}
+            </div>
           </div>
           <div class="bchart-list">${bars}</div>
           <div class="chart-footer">
@@ -486,6 +490,7 @@
             <span class="chart-footnote">Linux cgroup PSS</span>
           </div>
         </div>`;
+      bindSharedControls(el);
     }
 
     listeners.push(draw);
@@ -522,12 +527,16 @@
               <h3 class="chart-title">Cold Start-Up Latency</h3>
               <p class="chart-desc">Native PGO (41–57 ms) and Bun / Bun AOT (49–59 ms) boot alongside Rust &amp; Go; JDK 27 AOT cuts JVM startup from ~426 ms to ~160 ms.</p>
             </div>
+            <div class="chart-controls">
+              ${tarvaToggleHtml()}
+            </div>
           </div>
           <div class="bchart-list">${bars}</div>
           <div class="chart-footer">
             <span class="chart-footnote">Lower is better · warm-disk container start</span>
           </div>
         </div>`;
+      bindSharedControls(el);
     }
 
     listeners.push(draw);
@@ -674,7 +683,8 @@
     draw();
   }
 
-  fetch(`${base}assets/bench-data.json`)
+  const dataUrl = `${base}assets/bench-data.json${benchV ? `?v=${benchV}` : ""}`;
+  fetch(dataUrl)
     .then((r) => r.json())
     .then((data) => {
       mounts.forEach((el) => {

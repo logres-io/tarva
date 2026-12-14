@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -42,6 +43,18 @@ const SITE_ROOT = path.resolve(import.meta.dir, "..");
 const PUBLIC_DIR = path.join(SITE_ROOT, "public");
 const CONTENT_DIR = path.join(SITE_ROOT, "content", "docs");
 const DIST_DIR = path.join(SITE_ROOT, "dist");
+
+const hashCache = new Map<string, string>();
+function assetHash(relPath: string): string {
+  const cached = hashCache.get(relPath);
+  if (cached) return cached;
+  const full = path.join(PUBLIC_DIR, relPath);
+  const digest = existsSync(full)
+    ? createHash("sha256").update(readFileSync(full)).digest("hex").slice(0, 10)
+    : "0";
+  hashCache.set(relPath, digest);
+  return digest;
+}
 
 function escapeHtml(s: string): string {
   return s
@@ -362,7 +375,7 @@ function renderHead(title: string, description: string, base: string): string {
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="${base}tokens/design-tokens.css" />
-  <link rel="stylesheet" href="${base}assets/site.css" />
+  <link rel="stylesheet" href="${base}assets/site.css?v=${assetHash("assets/site.css")}" />
 </head>`;
 }
 
@@ -454,8 +467,8 @@ function renderFooter(base: string, version: string): string {
   </div>
 </footer>
 ${renderSearchModal()}
-<script src="${base}assets/site.js"></script>
-<script src="${base}assets/charts.js"></script>`;
+<script src="${base}assets/site.js?v=${assetHash("assets/site.js")}"></script>
+<script src="${base}assets/charts.js?v=${assetHash("assets/charts.js")}"></script>`;
 }
 
 function renderHomePage(config: SiteConfig): string {
@@ -505,7 +518,7 @@ $ seroni build --target=bun-aot             # 18 ms startup single binary`;
     "Opinionated full-stack application framework for Java 27 and TypeScript (Node uWebSockets.js, Bun & Bun AOT). Routing, models, optimistic locking, typed SQL, queues, Post-Quantum Passport, and Datastar 1.0.5 + Inertia v3.",
     "./",
   )}
-<body data-base="./" data-version="${v}" data-slug="installation">
+<body data-base="./" data-version="${v}" data-slug="installation" data-bench-v="${assetHash("assets/bench-data.json")}">
 ${renderHeader({ base: "./", isDocs: false, version: v, config })}
 <main>
   <section class="hero">
@@ -682,7 +695,7 @@ function renderDocPage(opts: {
     doc.lead || `Seroni ${version.id} documentation for ${doc.title}.`,
     base,
   )}
-<body data-base="${base}" data-version="${version.id}" data-slug="${slug}">
+<body data-base="${base}" data-version="${version.id}" data-slug="${slug}" data-bench-v="${assetHash("assets/bench-data.json")}">
 ${renderHeader({ base, isDocs: true, version: version.id, config })}
 <div class="docs-container docs-shell">
   <aside class="docs-sidebar" aria-label="Documentation navigation">
