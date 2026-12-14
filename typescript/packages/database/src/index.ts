@@ -43,7 +43,9 @@ export {
   ModelFactory,
   defineFactory,
   defineModel,
+  type AggregateSpec,
   type ModelConfig,
+  type ModelHooks,
   type ModelRepository,
   type RelationSpec,
 } from "./model.js";

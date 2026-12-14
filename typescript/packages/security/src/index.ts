@@ -23,8 +23,13 @@ export {
   Rules,
   defineFormRequest,
   validate,
+  validateAsync,
   type FieldRule,
+  type FieldRuleResult,
   type FormRequestSpec,
+  type SyncFieldRule,
+  type SyncValidationSchema,
+  type ValidateOptions,
   type Validated,
   type ValidationSchema,
 } from "./validation.js";

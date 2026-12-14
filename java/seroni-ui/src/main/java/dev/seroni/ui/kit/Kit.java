@@ -1493,4 +1493,94 @@ public final class Kit {
   public static Content workflowProgress(Props.WorkflowProgress p) {
     return component("workflow_progress", params(p));
   }
+
+  // ---- zero-Node layout primitives (safe for apps without a Tailwind CSS build step)
+
+  /**
+   * Centered page container with responsive padding and optional extra attributes (e.g. {@code
+   * data-signals}).
+   */
+  public static Content container(
+      String maxWidth, @Nullable Map<String, Object> attrs, Content body) {
+    String style =
+        "max-width:" + Markup.escape(maxWidth) + ";margin:0 auto;padding:2rem 1rem;";
+    return out -> {
+      out.writeContent("<div style=\"");
+      out.writeContent(style);
+      out.writeContent("\"");
+      if (attrs != null && !attrs.isEmpty()) {
+        out.writeContent(Markup.attrs(attrs));
+      }
+      out.writeContent(">");
+      body.writeTo(out);
+      out.writeContent("</div>");
+    };
+  }
+
+  /** Vertical flex stack with explicit gap (e.g. {@code "1rem"}). */
+  public static Content stack(String gap, Content body) {
+    String style = "display:flex;flex-direction:column;gap:" + Markup.escape(gap) + ";";
+    return out -> {
+      out.writeContent("<div style=\"");
+      out.writeContent(style);
+      out.writeContent("\">");
+      body.writeTo(out);
+      out.writeContent("</div>");
+    };
+  }
+
+  /** Horizontal flex row with wrapping, alignment, and explicit gap. */
+  public static Content row(String gap, String justify, Content body) {
+    String style =
+        "display:flex;flex-wrap:wrap;align-items:center;justify-content:"
+            + Markup.escape(justify)
+            + ";gap:"
+            + Markup.escape(gap)
+            + ";";
+    return out -> {
+      out.writeContent("<div style=\"");
+      out.writeContent(style);
+      out.writeContent("\">");
+      body.writeTo(out);
+      out.writeContent("</div>");
+    };
+  }
+
+  /** Responsive CSS grid with {@code columns} equal tracks and explicit gap. */
+  public static Content grid(int columns, String gap, Content body) {
+    int cols = Math.max(1, columns);
+    String style =
+        "display:grid;grid-template-columns:repeat("
+            + cols
+            + ",minmax(0,1fr));gap:"
+            + Markup.escape(gap)
+            + ";";
+    return out -> {
+      out.writeContent("<div style=\"");
+      out.writeContent(style);
+      out.writeContent("\">");
+      body.writeTo(out);
+      out.writeContent("</div>");
+    };
+  }
+
+  /** Compact KPI / stat card styled with {@code kit.css} design tokens. */
+  public static Content statCard(String label, String value, @Nullable String hint) {
+    return out -> {
+      out.writeContent(
+          "<div style=\"background:var(--card);border:1px solid var(--border);border-radius:0.5rem;padding:1rem;\">");
+      out.writeContent("<div style=\"font-size:0.8rem;color:var(--muted-foreground);\">");
+      out.writeContent(Markup.escape(label));
+      out.writeContent("</div><div style=\"font-size:1.5rem;font-weight:700;margin-top:0.25rem;\">");
+      out.writeContent(Markup.escape(value));
+      out.writeContent("</div>");
+      if (hint != null && !hint.isEmpty()) {
+        out.writeContent(
+            "<div style=\"font-size:0.75rem;color:var(--muted-foreground);margin-top:0.25rem;\">");
+        out.writeContent(Markup.escape(hint));
+        out.writeContent("</div>");
+      }
+      out.writeContent("</div>");
+    };
+  }
 }

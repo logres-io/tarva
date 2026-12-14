@@ -13,7 +13,16 @@ export {
   Messages,
   type MessageDict,
 } from "./i18n.js";
-export { Kit, type AppShellOptions, type DocumentOptions, type NavItem } from "./kit.js";
+export {
+  Kit,
+  KitClasses,
+  type AppShellOptions,
+  type BadgeTone,
+  type ButtonSize,
+  type ButtonVariant,
+  type DocumentOptions,
+  type NavItem,
+} from "./kit.js";
 export { SeroniDashboard, type SeroniDashboardOptions } from "./dashboard.js";
 export {
   AlwaysProp,

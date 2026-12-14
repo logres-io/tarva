@@ -8,5 +8,7 @@ export * from "./http/middleware.js";
 export * from "./http/router.js";
 export * from "./http/production.js";
 export * from "./datastar.js";
+export * from "./lang.js";
+export * from "./support.js";
 export * from "./server.js";
 export * from "./application.js";
