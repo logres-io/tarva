@@ -78,6 +78,9 @@ final class JdbcExecutor implements SqlExecutor {
               config.minIdle(),
               config.connectionTimeout(),
               config.idleTimeout(),
+              config.maxLifetime(),
+              config.keepaliveTime(),
+              config.leakDetectionThreshold(),
               threads);
     } catch (SQLException e) {
       throw new IllegalStateException(
@@ -215,6 +218,11 @@ final class JdbcExecutor implements SqlExecutor {
       statementCache.evict(pooled.connection);
     }
     pool.discard(pooled);
+  }
+
+  @Override
+  public PoolStats poolStats() {
+    return pool.stats();
   }
 
   @Override

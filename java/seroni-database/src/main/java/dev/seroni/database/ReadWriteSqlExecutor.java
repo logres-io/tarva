@@ -78,6 +78,16 @@ public final class ReadWriteSqlExecutor implements SqlExecutor {
   }
 
   @Override
+  public @Nullable PoolStats poolStats() {
+    return write.poolStats();
+  }
+
+  /// Live pool metrics for the read-replica pool, or `null` when unavailable.
+  public @Nullable PoolStats readPoolStats() {
+    return read.poolStats();
+  }
+
+  @Override
   public boolean isClosed() {
     return write.isClosed() || read.isClosed();
   }

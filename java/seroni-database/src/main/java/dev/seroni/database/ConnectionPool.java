@@ -8,14 +8,18 @@ import java.sql.SQLException;
 import java.sql.SQLNonTransientConnectionException;
 import java.sql.SQLTransientConnectionException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.LongAdder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -32,11 +36,11 @@ import org.slf4j.LoggerFactory;
 ///   woken first. Strict first-come-first-served measured 10% slower on a paginated read for
 ///   the same tail latency (`docs/performance.md`).
 /// - Idle connections sit in a stack. The one used last is taken first, and the rest age
-///   until [#tend()] closes them.
+///   until [#tend()] closes them or validates them via `keepaliveTime`.
 /// - A borrower gets the driver's own connection inside a [PooledConnection] that lives as
 ///   long as the connection does. Nothing is allocated to borrow or to return.
-/// - There is no per-thread state and no thread: housekeeping is one task on the application's
-///   scheduler, which hands the work to a virtual thread.
+/// - There is no per-thread state and no dedicated platform thread: housekeeping is one task
+///   on the application's scheduler, which hands the work to a virtual thread.
 ///
 /// Every connection is either in the idle stack or held by the owner of one permit, so there
 /// are never more than `max` of them.
@@ -47,7 +51,7 @@ final class ConnectionPool {
   /// A connection borrowed again within this time is trusted without asking the server.
   private static final long TRUSTED_NANOS = TimeUnit.MILLISECONDS.toNanos(500);
 
-  private static final long LIFETIME_NANOS = TimeUnit.MINUTES.toNanos(30);
+  static final Duration DEFAULT_MAX_LIFETIME = Duration.ofMinutes(30);
   private static final int VALIDATION_SECONDS = 5;
 
   private final Driver driver;
@@ -55,12 +59,22 @@ final class ConnectionPool {
   private final Properties properties;
   private final long timeoutNanos;
   private final long idleNanos;
+  private final long maxLifetimeNanos;
+  private final long keepaliveNanos;
+  private final long leakDetectionNanos;
   private final Semaphore permits;
   private final ConcurrentLinkedDeque<PooledConnection> idle = new ConcurrentLinkedDeque<>();
   private final AtomicInteger open = new AtomicInteger();
+  private final AtomicInteger active = new AtomicInteger();
   private final AtomicInteger opened = new AtomicInteger();
+  private final LongAdder totalBorrows = new LongAdder();
+  private final LongAdder totalTimeouts = new LongAdder();
+  private final LongAdder totalCreated = new LongAdder();
+  private final LongAdder totalRetired = new LongAdder();
+  private final LongAdder totalLeaks = new LongAdder();
   private final AtomicBoolean tending = new AtomicBoolean();
   private final ThreadFactory helpers = Threads.virtual("db-pool");
+  private final ScheduledExecutorService scheduler;
   private final ScheduledFuture<?> housekeeping;
   private volatile int max;
   private volatile int minIdle;
@@ -76,6 +90,32 @@ final class ConnectionPool {
       Duration idleTimeout,
       Threads threads)
       throws SQLException {
+    this(
+        url,
+        properties,
+        max,
+        minIdle,
+        timeout,
+        idleTimeout,
+        DEFAULT_MAX_LIFETIME,
+        Duration.ZERO,
+        Duration.ZERO,
+        threads);
+  }
+
+  /// Full constructor with configurable `maxLifetime`, `keepaliveTime`, and `leakDetectionThreshold`.
+  ConnectionPool(
+      String url,
+      Properties properties,
+      int max,
+      int minIdle,
+      Duration timeout,
+      Duration idleTimeout,
+      Duration maxLifetime,
+      Duration keepaliveTime,
+      Duration leakDetectionThreshold,
+      Threads threads)
+      throws SQLException {
     this.driver = DriverManager.getDriver(url);
     this.url = url;
     this.properties = properties;
@@ -83,12 +123,30 @@ final class ConnectionPool {
     this.minIdle = minIdle;
     this.timeoutNanos = timeout.toNanos();
     this.idleNanos = idleTimeout.toNanos();
+    this.maxLifetimeNanos = maxLifetime.toNanos();
+    this.keepaliveNanos = keepaliveTime.toNanos();
+    this.leakDetectionNanos = leakDetectionThreshold.toNanos();
     this.permits = new Semaphore(max);
-    long seconds = idleNanos > 0 ? Math.clamp(idleTimeout.toSeconds() / 2, 1, 30) : 30;
+    this.scheduler = threads.scheduler();
+    long seconds = tendIntervalSeconds(idleTimeout, keepaliveTime, maxLifetime);
     this.housekeeping =
-        threads
-            .scheduler()
-            .scheduleWithFixedDelay(this::tendOnAVirtualThread, seconds, seconds, TimeUnit.SECONDS);
+        scheduler.scheduleWithFixedDelay(
+            this::tendOnAVirtualThread, seconds, seconds, TimeUnit.SECONDS);
+  }
+
+  private static long tendIntervalSeconds(
+      Duration idleTimeout, Duration keepaliveTime, Duration maxLifetime) {
+    long interval = 30L;
+    if (!idleTimeout.isZero()) {
+      interval = Math.min(interval, Math.clamp(idleTimeout.toSeconds() / 2, 1, 30));
+    }
+    if (!keepaliveTime.isZero()) {
+      interval = Math.min(interval, Math.clamp(keepaliveTime.toSeconds() / 2, 1, 30));
+    }
+    if (!maxLifetime.isZero()) {
+      interval = Math.min(interval, Math.clamp(maxLifetime.toSeconds() / 4, 1, 30));
+    }
+    return interval;
   }
 
   /// A connection for the caller alone, until [#release] or [#discard]. Waits up to the
@@ -99,6 +157,7 @@ final class ConnectionPool {
     }
     try {
       if (!permits.tryAcquire(timeoutNanos, TimeUnit.NANOSECONDS)) {
+        totalTimeouts.increment();
         throw new SQLTransientConnectionException(
             "no database connection became free within "
                 + TimeUnit.NANOSECONDS.toMillis(timeoutNanos)
@@ -117,19 +176,51 @@ final class ConnectionPool {
       while ((pooled = idle.pollFirst()) != null) {
         if (usable(pooled, now)) {
           pooled.lastUsedNanos = now;
-          return pooled;
+          return markBorrowed(pooled);
         }
         retire(pooled);
       }
-      return connect(now);
+      return markBorrowed(connect(now));
     } catch (SQLException | RuntimeException | Error e) {
       permits.release();
       throw e;
     }
   }
 
+  private PooledConnection markBorrowed(PooledConnection pooled) {
+    active.incrementAndGet();
+    totalBorrows.increment();
+    if (leakDetectionNanos > 0) {
+      long thresholdMs = TimeUnit.NANOSECONDS.toMillis(leakDetectionNanos);
+      Throwable stack = new Exception("Connection leak detection triggered");
+      pooled.leakTask =
+          scheduler.schedule(
+              () -> {
+                totalLeaks.increment();
+                LOG.atWarn()
+                    .setMessage("database connection held longer than DB_LEAK_DETECTION")
+                    .addKeyValue("threshold_ms", thresholdMs)
+                    .setCause(stack)
+                    .log();
+              },
+              leakDetectionNanos,
+              TimeUnit.NANOSECONDS);
+    }
+    return pooled;
+  }
+
+  private static void cancelLeakTask(PooledConnection pooled) {
+    ScheduledFuture<?> task = pooled.leakTask;
+    if (task != null) {
+      pooled.leakTask = null;
+      task.cancel(false);
+    }
+  }
+
   /// Hands back a connection that is in a clean state: no open transaction, auto-commit on.
   void release(PooledConnection pooled) {
+    cancelLeakTask(pooled);
+    active.decrementAndGet();
     if (closed) {
       retire(pooled);
     } else {
@@ -143,6 +234,8 @@ final class ConnectionPool {
 
   /// Closes a borrowed connection whose state is unknown instead of pooling it again.
   void discard(PooledConnection pooled) {
+    cancelLeakTask(pooled);
+    active.decrementAndGet();
     retire(pooled);
     permits.release();
   }
@@ -166,6 +259,24 @@ final class ConnectionPool {
     return open.get();
   }
 
+  /// Live snapshot of pool occupancy and lifetime counters.
+  PoolStats stats() {
+    int openNow = open.get();
+    int activeNow = Math.max(0, active.get());
+    int idleNow = Math.max(0, openNow - activeNow);
+    return new PoolStats(
+        max,
+        openNow,
+        activeNow,
+        idleNow,
+        permits.getQueueLength(),
+        totalBorrows.sum(),
+        totalTimeouts.sum(),
+        totalCreated.sum(),
+        totalRetired.sum(),
+        totalLeaks.sum());
+  }
+
   boolean isClosed() {
     return closed;
   }
@@ -185,7 +296,7 @@ final class ConnectionPool {
   }
 
   private boolean usable(PooledConnection pooled, long now) {
-    if (now - pooled.createdNanos > pooled.lifetimeNanos) {
+    if (pooled.lifetimeNanos > 0 && now - pooled.createdNanos > pooled.lifetimeNanos) {
       return false;
     }
     if (now - pooled.lastUsedNanos <= TRUSTED_NANOS) {
@@ -204,13 +315,19 @@ final class ConnectionPool {
       throw new SQLNonTransientConnectionException("the JDBC driver refused the database URL");
     }
     open.incrementAndGet();
-    // Connections opened together would otherwise all reach their lifetime together.
-    long sooner = (opened.getAndIncrement() & 15) * (LIFETIME_NANOS / 640);
-    return new PooledConnection(connection, now, LIFETIME_NANOS - sooner);
+    totalCreated.increment();
+    long lifetime = 0L;
+    if (maxLifetimeNanos > 0) {
+      // Connections opened together would otherwise all reach their lifetime together (up to ~2.5% jitter).
+      long sooner = (opened.getAndIncrement() & 15) * (maxLifetimeNanos / 640);
+      lifetime = Math.max(1L, maxLifetimeNanos - sooner);
+    }
+    return new PooledConnection(connection, now, lifetime);
   }
 
   private void retire(PooledConnection pooled) {
     open.decrementAndGet();
+    totalRetired.increment();
     try {
       pooled.connection.close();
     } catch (SQLException e) {
@@ -226,9 +343,9 @@ final class ConnectionPool {
     }
   }
 
-  /// Closes connections idle for longer than the idle timeout, down to the minimum, and
-  /// opens connections up to the minimum. Holds a permit while it handles a connection, so
-  /// the pool's limit holds; when every permit is taken nothing is idle and it has no work.
+  /// Proactively retires idle connections past `maxLifetime`, closes idle connections past
+  /// `idleTimeout` down to `minIdle`, pings idle connections past `keepaliveTime`, and warms
+  /// connections up to `minIdle`. Holds one permit while tending so the pool's limit holds.
   void tend() {
     try {
       if (closed || !permits.tryAcquire()) {
@@ -236,13 +353,44 @@ final class ConnectionPool {
       }
       try {
         long now = System.nanoTime();
+        int maxChecks = Math.max(1, open.get());
+        List<PooledConnection> keep = null;
         PooledConnection oldest;
-        while (idleNanos > 0 && open.get() > minIdle && (oldest = idle.pollLast()) != null) {
-          if (now - oldest.lastUsedNanos <= idleNanos) {
-            idle.addLast(oldest);
-            break;
+        for (int i = 0; i < maxChecks && (oldest = idle.pollLast()) != null; i++) {
+          // 1. Always retire connections whose maxLifetime has expired
+          if (oldest.lifetimeNanos > 0 && now - oldest.createdNanos > oldest.lifetimeNanos) {
+            retire(oldest);
+            continue;
           }
-          retire(oldest);
+          // 2. Evict idle connections past idleTimeout down to minIdle
+          if (idleNanos > 0 && open.get() > minIdle && now - oldest.lastUsedNanos > idleNanos) {
+            retire(oldest);
+            continue;
+          }
+          // 3. Validate idle connections past keepaliveTime so stale sockets are recycled proactively
+          if (keepaliveNanos > 0 && now - oldest.lastUsedNanos >= keepaliveNanos) {
+            boolean alive;
+            try {
+              alive = oldest.connection.isValid(VALIDATION_SECONDS);
+            } catch (SQLException e) {
+              alive = false;
+            }
+            if (!alive) {
+              retire(oldest);
+              continue;
+            }
+            oldest.lastUsedNanos = now;
+          }
+          if (keep == null) {
+            keep = new ArrayList<>();
+          }
+          keep.add(oldest);
+        }
+        if (keep != null) {
+          // Re-insert preserved connections at the tail in original order (oldest stays at tail)
+          for (int i = keep.size() - 1; i >= 0; i--) {
+            idle.addLast(keep.get(i));
+          }
         }
         while (!closed && open.get() < minIdle) {
           idle.addLast(connect(now));

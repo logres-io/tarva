@@ -112,6 +112,12 @@ public final class Database implements AutoCloseable {
     return hooks;
   }
 
+  /// Live snapshot of JDBC connection-pool occupancy and counters, or `null` on backends without
+  /// a [ConnectionPool].
+  public @Nullable PoolStats poolStats() {
+    return executor.poolStats();
+  }
+
   // ---- Raw queries -----------------------------------------------------------------------
 
   /// Runs a query and maps every row to `type`: a record (by snake_case column), [Row], or a

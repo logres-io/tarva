@@ -88,6 +88,11 @@ public final class DB {
     return ReadWriteSqlExecutor.stickyMiddleware();
   }
 
+  /// Live snapshot of the active database's JDBC connection-pool metrics, or `null` when unavailable.
+  public static @Nullable PoolStats poolStats() {
+    return connection().poolStats();
+  }
+
   /// Starts a query on a table, as `DB::table` does: `DB.table("posts").whereEq("id", 1)`.
   public static Query table(String table) {
     return Query.table(connection(), table);

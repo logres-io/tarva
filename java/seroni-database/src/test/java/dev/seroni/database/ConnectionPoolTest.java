@@ -268,4 +268,114 @@ class ConnectionPoolTest {
     assertThat(pool.open()).isZero();
     assertThatThrownBy(pool::acquire).isInstanceOf(SQLNonTransientConnectionException.class);
   }
+
+  @Test
+  void exposesLivePoolStatsIncludingBorrowsTimeoutsCreatedRetiredAndActive() throws Exception {
+    ConnectionPool pool = pool(1, 0, Duration.ofMillis(30), Duration.ofSeconds(60));
+    try {
+      PoolStats initial = pool.stats();
+      assertThat(initial.max()).isEqualTo(1);
+      assertThat(initial.open()).isZero();
+      assertThat(initial.active()).isZero();
+      assertThat(initial.idle()).isZero();
+
+      PooledConnection c = pool.acquire();
+      PoolStats borrowed = pool.stats();
+      assertThat(borrowed.open()).isEqualTo(1);
+      assertThat(borrowed.active()).isEqualTo(1);
+      assertThat(borrowed.idle()).isZero();
+      assertThat(borrowed.totalBorrows()).isEqualTo(1);
+      assertThat(borrowed.totalCreated()).isEqualTo(1);
+
+      assertThatThrownBy(pool::acquire).isInstanceOf(SQLTransientConnectionException.class);
+      assertThat(pool.stats().totalTimeouts()).isEqualTo(1);
+
+      pool.release(c);
+      PoolStats returned = pool.stats();
+      assertThat(returned.open()).isEqualTo(1);
+      assertThat(returned.active()).isZero();
+      assertThat(returned.idle()).isEqualTo(1);
+
+      pool.discard(pool.acquire());
+      PoolStats afterDiscard = pool.stats();
+      assertThat(afterDiscard.open()).isZero();
+      assertThat(afterDiscard.totalRetired()).isEqualTo(1);
+      assertThat(afterDiscard.totalBorrows()).isEqualTo(2);
+    } finally {
+      pool.close();
+    }
+  }
+
+  @Test
+  void tendProactivelyRetiresExpiredMaxLifetimeAndDeadKeepaliveConnections() throws Exception {
+    ConnectionPool pool =
+        new ConnectionPool(
+            "jdbc:sqlite:" + dir.resolve("lifetime.db").toAbsolutePath(),
+            new Properties(),
+            4,
+            1,
+            Duration.ofSeconds(1),
+            Duration.ofMinutes(10),
+            Duration.ofMillis(50), // short maxLifetime
+            Duration.ofMillis(20), // keepalive ping
+            Duration.ZERO,
+            threads);
+    try {
+      PooledConnection first = pool.acquire();
+      pool.release(first);
+      Thread.sleep(70);
+
+      // tend() retires expired maxLifetime connection AND warms back to minIdle=1
+      pool.tend();
+      assertThat(first.connection.isClosed()).isTrue();
+      assertThat(pool.open()).isEqualTo(1);
+      assertThat(pool.stats().totalRetired()).isGreaterThanOrEqualTo(1);
+
+      // Now verify keepalive proactively retires a closed/dead idle connection
+      PooledConnection second = pool.acquire();
+      pool.release(second);
+      second.connection.close();
+      second.lastUsedNanos = System.nanoTime() - TimeUnit.SECONDS.toNanos(1);
+
+      pool.tend();
+      assertThat(pool.open()).isEqualTo(1); // dead one retired and replaced up to minIdle=1
+      PooledConnection fresh = pool.acquire();
+      assertThat(fresh).isNotSameAs(second);
+      assertThat(fresh.connection.isClosed()).isFalse();
+      pool.release(fresh);
+    } finally {
+      pool.close();
+    }
+  }
+
+  @Test
+  void leakDetectionFlagsConnectionsHeldPastThresholdAndCancelsOnNormalRelease() throws Exception {
+    ConnectionPool pool =
+        new ConnectionPool(
+            "jdbc:sqlite:" + dir.resolve("leak.db").toAbsolutePath(),
+            new Properties(),
+            2,
+            0,
+            Duration.ofSeconds(1),
+            Duration.ofSeconds(60),
+            Duration.ofMinutes(30),
+            Duration.ZERO,
+            Duration.ofMillis(40),
+            threads);
+    try {
+      // Quick borrow/release does NOT trigger leak detection
+      PooledConnection quick = pool.acquire();
+      pool.release(quick);
+      Thread.sleep(70);
+      assertThat(pool.stats().totalLeaks()).isZero();
+
+      // Holding longer than 40ms increments totalLeaks
+      PooledConnection leaked = pool.acquire();
+      Thread.sleep(90);
+      assertThat(pool.stats().totalLeaks()).isEqualTo(1);
+      pool.release(leaked);
+    } finally {
+      pool.close();
+    }
+  }
 }
