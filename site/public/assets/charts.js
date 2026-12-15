@@ -41,11 +41,16 @@
   ];
 
   // Shared reactive state across all charts on the page
+  let activeArch = "arm64";
   let activeTier = "4";
   let showSeroni = false;
   const listeners = [];
   function notify() {
     listeners.forEach((fn) => fn());
+  }
+  function setArch(nextArch) {
+    activeArch = nextArch;
+    notify();
   }
   function setTier(nextTier) {
     activeTier = nextTier;
@@ -56,13 +61,36 @@
     notify();
   }
 
+  function archMeta(data) {
+    const list = data.archs || [];
+    return list.find((a) => a.id === activeArch) || list[0] || { id: "amd64", label: "x86_64 (Xeon)", short: "x86_64", chip: "Linux x86_64" };
+  }
+
+  function tierMap(data) {
+    if (data.byArch && data.byArch[activeArch]) return data.byArch[activeArch];
+    return data.byTier || {};
+  }
+
   function visibleRows(data, tierId = activeTier) {
-    const all = data.byTier[tierId] || [];
+    const all = tierMap(data)[tierId] || [];
     return showSeroni ? all.slice() : all.filter((r) => r.group !== "seroni");
   }
 
   function activeLegend() {
     return showSeroni ? BASE_LEGEND.concat(SERONI_LEGEND) : BASE_LEGEND;
+  }
+
+  function archButtonsHtml(data) {
+    const list = data.archs || [];
+    if (list.length < 2) return "";
+    return `<div class="seg-group" role="group" aria-label="CPU Architecture">
+      ${list
+        .map(
+          (a) =>
+            `<button class="seg-btn${a.id === activeArch ? " active" : ""}" data-arch="${a.id}" type="button">${a.label}</button>`,
+        )
+        .join("")}
+    </div>`;
   }
 
   function tierButtonsHtml(data) {
@@ -80,17 +108,21 @@
     return `<button class="seroni-toggle${showSeroni ? " active" : ""}" data-seroni-toggle type="button" aria-pressed="${showSeroni}">${showSeroni ? "✓ Seroni Shown" : "+ Compare Seroni"}</button>`;
   }
 
-  function seroniCaveatHtml() {
+  function seroniCaveatHtml(data) {
     if (!showSeroni) return "";
+    const arch = archMeta(data);
     return `<div class="seroni-caveat">
       <strong>Comparison caveats (Seroni vs Tarva / Laravel):</strong>
       Tarva and Laravel run with zero-overhead default middleware (no per-request correlation IDs, tracing hooks, or Prometheus histograms).
       <strong>Seroni runs with its production middleware stack enabled by default</strong> — correlation IDs, W3C <code>traceparent</code>, Prometheus HTTP/DB/pool metrics, health/drain guards, and JDBC/pgx statement instrumentation (only access log output set to <code>WARN</code>).
-      All 12 frameworks ran on the same bare-metal GCP <code>c3-standard-22-lssd</code> (Intel Xeon Sapphire Rapids + Local NVMe SSD, PostgreSQL 18.7 with <code>synchronous_commit=on</code>, <code>HTTP_WORKERS=auto</code> on TypeScript, <code>GOGC=400</code> on both Go variants).
+      All 12 frameworks ran on the same bare-metal GCP Local NVMe host (${arch.chip}, PostgreSQL 18.7 with <code>synchronous_commit=on</code>, <code>HTTP_WORKERS=auto</code> on TypeScript, <code>GOGC=400</code> on both Go variants).
     </div>`;
   }
 
   function bindSharedControls(el) {
+    el.querySelectorAll("[data-arch]").forEach((b) =>
+      b.addEventListener("click", () => setArch(b.dataset.arch)),
+    );
     el.querySelectorAll("[data-tier]").forEach((b) =>
       b.addEventListener("click", () => setTier(b.dataset.tier)),
     );
@@ -151,11 +183,12 @@
         <div class="chart-card">
           <div class="chart-header">
             <div>
-              <div class="card-kicker">Linux Container · Pinned to ${tier.label} (CPUs ${tier.cpus}) · PostgreSQL 18.7 (Local NVMe)</div>
+              <div class="card-kicker">${archMeta(data).chip} · Pinned to ${tier.label} (CPUs ${tier.cpus}) · PostgreSQL 18.7 (Local NVMe)</div>
               <h3 class="chart-title">${route.label}</h3>
               <p class="chart-desc">${route.desc}</p>
             </div>
             <div class="chart-controls">
+              ${archButtonsHtml(data)}
               ${tierButtonsHtml(data)}
               <div class="seg-group" role="group" aria-label="Filter apps">
                 <button class="seg-btn${filter === "all" ? " active" : ""}" data-filter="all" type="button">All (${baseVisible.length})</button>
@@ -175,7 +208,7 @@
           </div>
 
           <div class="bchart-list">${bars}</div>
-          ${seroniCaveatHtml()}
+          ${seroniCaveatHtml(data)}
 
           <div class="chart-footer">
             ${legendHtml(activeLegend())}
@@ -400,11 +433,12 @@
         <div class="chart-card">
           <div class="chart-header">
             <div>
-              <div class="card-kicker">Efficiency Frontier · ${tier.label} Linux Container</div>
+              <div class="card-kicker">Efficiency Frontier · ${archMeta(data).short} · ${tier.label} Linux Container</div>
               <h3 class="chart-title">Throughput vs Peak Memory (${route.short})</h3>
-              <p class="chart-desc">Top-left is ideal: maximum throughput in minimal RAM. Switch between 4 CPUs, 2 CPUs, and 1 CPU to see how each runtime holds up as cores shrink.</p>
+              <p class="chart-desc">Top-left is ideal: maximum throughput in minimal RAM. Switch between ARM64, x86_64, and 4 / 2 / 1 CPUs to see how each runtime holds up.</p>
             </div>
             <div class="chart-controls">
+              ${archButtonsHtml(data)}
               ${tierButtonsHtml(data)}
               <div class="seg-group">
                 <button class="seg-btn${routeId === "post" ? " active" : ""}" data-sroute="post" type="button">1-Row PG</button>
@@ -415,7 +449,7 @@
             </div>
           </div>
           ${svg}
-          ${seroniCaveatHtml()}
+          ${seroniCaveatHtml(data)}
           <div class="chart-footer">
             ${legendHtml(activeLegend())}
             <span class="chart-footnote">Hover any point for exact figures</span>
@@ -467,11 +501,12 @@
         <div class="chart-card">
           <div class="chart-header">
             <div>
-              <div class="card-kicker">Physical Memory · ${tier.label} Linux · Lower Is Better</div>
+              <div class="card-kicker">Physical Memory · ${archMeta(data).short} · ${tier.label} Linux · Lower Is Better</div>
               <h3 class="chart-title">Idle vs Peak Memory Under Load</h3>
               <p class="chart-desc">Native PGO binaries (7–8 MB idle / 30–38 MB peak) stay right beside Rust and Go; multi-core TypeScript Bun AOT scales across cores in 68–140 MB.</p>
             </div>
             <div class="chart-controls">
+              ${archButtonsHtml(data)}
               ${seroniToggleHtml()}
             </div>
           </div>
@@ -517,11 +552,12 @@
         <div class="chart-card">
           <div class="chart-header">
             <div>
-              <div class="card-kicker">Time to First HTTP 200 · ${tier.label} Linux</div>
+              <div class="card-kicker">Time to First HTTP 200 · ${archMeta(data).short} · ${tier.label} Linux</div>
               <h3 class="chart-title">Cold Start-Up Latency</h3>
               <p class="chart-desc">Native PGO (68–77 ms) and Bun AOT (87–91 ms) boot alongside Rust &amp; Go.</p>
             </div>
             <div class="chart-controls">
+              ${archButtonsHtml(data)}
               ${seroniToggleHtml()}
             </div>
           </div>
@@ -584,11 +620,12 @@
         <div class="chart-card">
           <div class="chart-header">
             <div>
-              <div class="card-kicker">Multi-Core Scaling · 1 CPU → 2 CPUs → 4 CPUs (Linux)</div>
+              <div class="card-kicker">Multi-Core Scaling · ${archMeta(data).chip} · 1 → 2 → 4 CPUs</div>
               <h3 class="chart-title">Core Scaling Comparison (${route.short})</h3>
               <p class="chart-desc">With <code>HTTP_WORKERS=auto</code> (Linux <code>SO_REUSEPORT</code>), TypeScript (Bun AOT &amp; Node uWebSockets.js) now scales cleanly from 1 → 2 → 4 cores alongside Java, Go, and Rust.</p>
             </div>
             <div class="chart-controls">
+              ${archButtonsHtml(data)}
               <div class="seg-group">
                 <button class="seg-btn${routeId === "post" ? " active" : ""}" data-scroute="post" type="button">1-Row PG</button>
                 <button class="seg-btn${routeId === "posts" ? " active" : ""}" data-scroute="posts" type="button">15-Row PG</button>
@@ -598,7 +635,7 @@
             </div>
           </div>
           <div class="bchart-list">${list}</div>
-          ${seroniCaveatHtml()}
+          ${seroniCaveatHtml(data)}
           <div class="chart-footer">
             <div class="chart-legend">
               <span class="legend-item"><span class="legend-dot fam-tarva-native bar-tier-1"></span>Top: 1 CPU</span>
@@ -630,10 +667,11 @@
         <div class="chart-card" style="padding:18px 20px;">
           <div class="chart-header" style="margin-bottom:12px;">
             <div>
-              <div class="card-kicker">Complete Verified Numbers · ${tier.label} Linux Container</div>
-              <h3 class="chart-title">All ${rows.length} Variants — ${tier.label} (CPUs ${tier.cpus})</h3>
+              <div class="card-kicker">Complete Verified Numbers · ${archMeta(data).chip} · ${tier.label}</div>
+              <h3 class="chart-title">All ${rows.length} Variants — ${archMeta(data).short} · ${tier.label} (CPUs ${tier.cpus})</h3>
             </div>
             <div class="chart-controls">
+              ${archButtonsHtml(data)}
               ${tierButtonsHtml(data)}
               ${seroniToggleHtml()}
             </div>
@@ -668,7 +706,7 @@
               </tbody>
             </table>
           </div>
-          ${seroniCaveatHtml()}
+          ${seroniCaveatHtml(data)}
         </div>`;
       bindSharedControls(el);
     }
@@ -681,6 +719,7 @@
   fetch(dataUrl)
     .then((r) => r.json())
     .then((data) => {
+      if (data.defaultArch) activeArch = data.defaultArch;
       mounts.forEach((el) => {
         const kind = el.dataset.benchChart;
         if (kind === "throughput") renderThroughputChart(el, data, { compact: el.dataset.compact === "true" });

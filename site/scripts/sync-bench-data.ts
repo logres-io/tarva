@@ -216,9 +216,26 @@ function extractTier(files: string[]) {
   });
 }
 
+const archs = [
+  {
+    id: "arm64",
+    label: "ARM64 (Axion)",
+    short: "ARM64",
+    chip: "Google Axion ARM64 (Neoverse V2)",
+    host: "GCP c4a-standard-16-lssd (Google Axion ARMv9 Neoverse V2, 16 physical cores, Local NVMe SSD, Ubuntu 24.04 ARM64) · App pinned to 1, 2, or 4 physical cores · wrk on CPUs 4–7 · PostgreSQL 18.7 (synchronous_commit=on, Local NVMe) on CPUs 8–12",
+  },
+  {
+    id: "amd64",
+    label: "x86_64 (Xeon)",
+    short: "x86_64",
+    chip: "Intel Xeon Sapphire Rapids (x86_64)",
+    host: "GCP c3-standard-22-lssd (Intel Xeon Platinum 8481C Sapphire Rapids, 22 vCPUs, Local NVMe SSD, Ubuntu 24.04) · App pinned to 1, 2, or 4 vCPUs · wrk on CPUs 4–7 · PostgreSQL 18.7 (synchronous_commit=on, Local NVMe) on CPUs 8–12",
+  },
+];
+
 const meta = {
   runDate: "2026-12-15",
-  host: "GCP c3-standard-22-lssd (Intel Xeon Platinum 8481C Sapphire Rapids, 22 vCPUs, Local NVMe SSD, Ubuntu 24.04 / Linux 7.0) · App pinned to 1, 2, or 4 CPUs · wrk on CPUs 4–7 · PostgreSQL 18.7 (synchronous_commit=on, Local NVMe) on CPUs 8–12",
+  host: archs[0]!.host,
   load: "wrk -t4 -c64 -d8s --latency after 10s warmup · HTTP_WORKERS=auto (SO_REUSEPORT) on TS · GOGC=400 GOMEMLIMIT=256MiB on Go · 0 errors across every reported run",
 };
 
@@ -237,25 +254,47 @@ const routes = [
   { id: "echo", label: "GET /api/echo/{name}/{n}", short: "Route Params", desc: "Regex-constrained path parameters, zero database calls" },
 ];
 
-const byTier = {
-  "4": extractTier(["bench/results/gcp-linux-nvme-pass2/linux-4cpu/results.json"]),
-  "2": extractTier(["bench/results/gcp-linux-nvme-pass2/linux-2cpu/results.json"]),
-  "1": extractTier(["bench/results/gcp-linux-nvme-pass2/linux-1cpu/results.json"]),
+const byArch = {
+  arm64: {
+    "4": extractTier(["bench/results/gcp-linux-arm64-nvme/linux-4cpu/results.json"]),
+    "2": extractTier(["bench/results/gcp-linux-arm64-nvme/linux-2cpu/results.json"]),
+    "1": extractTier(["bench/results/gcp-linux-arm64-nvme/linux-1cpu/results.json"]),
+  },
+  amd64: {
+    "4": extractTier(["bench/results/gcp-linux-nvme-pass2/linux-4cpu/results.json"]),
+    "2": extractTier(["bench/results/gcp-linux-nvme-pass2/linux-2cpu/results.json"]),
+    "1": extractTier(["bench/results/gcp-linux-nvme-pass2/linux-1cpu/results.json"]),
+  },
 };
 
-const fullDataset = { meta, tiers, routes, byTier };
+const defaultArch = "arm64";
+const byTier = byArch[defaultArch];
+
+const fullDataset = { meta, defaultArch, archs, tiers, routes, byArch, byTier };
 writeFileSync(TARVA_OUT_PATH, JSON.stringify(fullDataset, null, 2) + "\n");
-console.log("Wrote Tarva + Laravel + Seroni Linux NVMe dataset ->", TARVA_OUT_PATH);
+console.log("Wrote Tarva + Laravel + Seroni ARM64 + x86_64 Linux NVMe dataset ->", TARVA_OUT_PATH);
+
+const seroniByArch = {
+  arm64: {
+    "4": byArch.arm64["4"].filter((a) => a.group === "seroni"),
+    "2": byArch.arm64["2"].filter((a) => a.group === "seroni"),
+    "1": byArch.arm64["1"].filter((a) => a.group === "seroni"),
+  },
+  amd64: {
+    "4": byArch.amd64["4"].filter((a) => a.group === "seroni"),
+    "2": byArch.amd64["2"].filter((a) => a.group === "seroni"),
+    "1": byArch.amd64["1"].filter((a) => a.group === "seroni"),
+  },
+};
 
 const seroniOnlyDataset = {
   meta,
+  defaultArch,
+  archs,
   tiers,
   routes,
-  byTier: {
-    "4": byTier["4"].filter((a) => a.group === "seroni"),
-    "2": byTier["2"].filter((a) => a.group === "seroni"),
-    "1": byTier["1"].filter((a) => a.group === "seroni"),
-  },
+  byArch: seroniByArch,
+  byTier: seroniByArch[defaultArch],
 };
 
 for (const outPath of [SERONI_DOCS_OUT_PATH, SERONI_WEB_OUT_PATH, LOGRES_SERONI_WEB_OUT_PATH]) {

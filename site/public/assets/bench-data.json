@@ -1,9 +1,26 @@
 {
   "meta": {
     "runDate": "2026-12-15",
-    "host": "GCP c3-standard-22-lssd (Intel Xeon Platinum 8481C Sapphire Rapids, 22 vCPUs, Local NVMe SSD, Ubuntu 24.04 / Linux 7.0) · App pinned to 1, 2, or 4 CPUs · wrk on CPUs 4–7 · PostgreSQL 18.7 (synchronous_commit=on, Local NVMe) on CPUs 8–12",
+    "host": "GCP c4a-standard-16-lssd (Google Axion ARMv9 Neoverse V2, 16 physical cores, Local NVMe SSD, Ubuntu 24.04 ARM64) · App pinned to 1, 2, or 4 physical cores · wrk on CPUs 4–7 · PostgreSQL 18.7 (synchronous_commit=on, Local NVMe) on CPUs 8–12",
     "load": "wrk -t4 -c64 -d8s --latency after 10s warmup · HTTP_WORKERS=auto (SO_REUSEPORT) on TS · GOGC=400 GOMEMLIMIT=256MiB on Go · 0 errors across every reported run"
   },
+  "defaultArch": "arm64",
+  "archs": [
+    {
+      "id": "arm64",
+      "label": "ARM64 (Axion)",
+      "short": "ARM64",
+      "chip": "Google Axion ARM64 (Neoverse V2)",
+      "host": "GCP c4a-standard-16-lssd (Google Axion ARMv9 Neoverse V2, 16 physical cores, Local NVMe SSD, Ubuntu 24.04 ARM64) · App pinned to 1, 2, or 4 physical cores · wrk on CPUs 4–7 · PostgreSQL 18.7 (synchronous_commit=on, Local NVMe) on CPUs 8–12"
+    },
+    {
+      "id": "amd64",
+      "label": "x86_64 (Xeon)",
+      "short": "x86_64",
+      "chip": "Intel Xeon Sapphire Rapids (x86_64)",
+      "host": "GCP c3-standard-22-lssd (Intel Xeon Platinum 8481C Sapphire Rapids, 22 vCPUs, Local NVMe SSD, Ubuntu 24.04) · App pinned to 1, 2, or 4 vCPUs · wrk on CPUs 4–7 · PostgreSQL 18.7 (synchronous_commit=on, Local NVMe) on CPUs 8–12"
+    }
+  ],
   "tiers": [
     {
       "id": "4",
@@ -59,6 +76,4416 @@
       "desc": "Regex-constrained path parameters, zero database calls"
     }
   ],
+  "byArch": {
+    "arm64": {
+      "1": [
+        {
+          "id": "tarva-default-jvm",
+          "name": "Tarva Java (Default JVM)",
+          "short": "Tarva Java JVM",
+          "family": "tarva-jvm",
+          "badge": "Java 27 G1GC",
+          "group": "tarva",
+          "startupMs": 1243,
+          "idleMb": 148,
+          "peakMb": 345,
+          "metrics": {
+            "text": {
+              "rps": 55913,
+              "cold": 0,
+              "p50": "1.10 ms",
+              "p99": "4.63 ms",
+              "memMb": 322,
+              "cores": 1
+            },
+            "json": {
+              "rps": 57596,
+              "cold": 0,
+              "p50": "1.09 ms",
+              "p99": "1.87 ms",
+              "memMb": 313,
+              "cores": 1
+            },
+            "echo": {
+              "rps": 56566,
+              "cold": 0,
+              "p50": "1.13 ms",
+              "p99": "1.85 ms",
+              "memMb": 301,
+              "cores": 1
+            },
+            "post": {
+              "rps": 23879,
+              "cold": 0,
+              "p50": "2.67 ms",
+              "p99": "3.82 ms",
+              "memMb": 327,
+              "cores": 1
+            },
+            "posts": {
+              "rps": 6045,
+              "cold": 0,
+              "p50": "10.46 ms",
+              "p99": "15.87 ms",
+              "memMb": 340,
+              "cores": 1
+            },
+            "comment": {
+              "rps": 7805,
+              "cold": 0,
+              "p50": "8.25 ms",
+              "p99": "10.60 ms",
+              "memMb": 345,
+              "cores": 1
+            }
+          }
+        },
+        {
+          "id": "tarva-native-pgo",
+          "name": "Tarva Java (Native PGO)",
+          "short": "Tarva Native PGO",
+          "family": "tarva-native",
+          "badge": "GraalVM Native PGO",
+          "group": "tarva",
+          "startupMs": 57,
+          "idleMb": 7,
+          "peakMb": 23,
+          "metrics": {
+            "text": {
+              "rps": 55916,
+              "cold": 0,
+              "p50": "1.11 ms",
+              "p99": "2.16 ms",
+              "memMb": 11,
+              "cores": 1
+            },
+            "json": {
+              "rps": 53976,
+              "cold": 0,
+              "p50": "1.15 ms",
+              "p99": "2.23 ms",
+              "memMb": 11,
+              "cores": 1
+            },
+            "echo": {
+              "rps": 55525,
+              "cold": 0,
+              "p50": "1.12 ms",
+              "p99": "2.15 ms",
+              "memMb": 11,
+              "cores": 1
+            },
+            "post": {
+              "rps": 21564,
+              "cold": 0,
+              "p50": "2.85 ms",
+              "p99": "5.27 ms",
+              "memMb": 13,
+              "cores": 1
+            },
+            "posts": {
+              "rps": 5007,
+              "cold": 0,
+              "p50": "12.53 ms",
+              "p99": "17.02 ms",
+              "memMb": 23,
+              "cores": 1
+            },
+            "comment": {
+              "rps": 7319,
+              "cold": 0,
+              "p50": "8.61 ms",
+              "p99": "12.16 ms",
+              "memMb": 15,
+              "cores": 1
+            }
+          }
+        },
+        {
+          "id": "tarva-ts-bun",
+          "name": "Tarva TS (Bun AOT, multi-core SO_REUSEPORT)",
+          "short": "Tarva TS Bun AOT",
+          "family": "tarva-ts",
+          "badge": "Bun 1.4 AOT",
+          "group": "tarva",
+          "startupMs": 57,
+          "idleMb": 7,
+          "peakMb": 40,
+          "metrics": {
+            "text": {
+              "rps": 38446,
+              "cold": 0,
+              "p50": "1.62 ms",
+              "p99": "2.24 ms",
+              "memMb": 21,
+              "cores": 1
+            },
+            "json": {
+              "rps": 37783,
+              "cold": 0,
+              "p50": "1.65 ms",
+              "p99": "2.27 ms",
+              "memMb": 18,
+              "cores": 1
+            },
+            "echo": {
+              "rps": 36855,
+              "cold": 0,
+              "p50": "1.69 ms",
+              "p99": "2.35 ms",
+              "memMb": 18,
+              "cores": 1
+            },
+            "post": {
+              "rps": 17162,
+              "cold": 0,
+              "p50": "3.62 ms",
+              "p99": "5.50 ms",
+              "memMb": 25,
+              "cores": 1
+            },
+            "posts": {
+              "rps": 4104,
+              "cold": 0,
+              "p50": "15.30 ms",
+              "p99": "25.51 ms",
+              "memMb": 36,
+              "cores": 1
+            },
+            "comment": {
+              "rps": 4369,
+              "cold": 0,
+              "p50": "14.32 ms",
+              "p99": "19.38 ms",
+              "memMb": 40,
+              "cores": 1
+            }
+          }
+        },
+        {
+          "id": "tarva-ts-node",
+          "name": "Tarva TS (Node uWebSockets.js, multi-core)",
+          "short": "Tarva TS Node",
+          "family": "tarva-ts-node",
+          "badge": "Node 24 uWS",
+          "group": "tarva",
+          "startupMs": 112,
+          "idleMb": 18,
+          "peakMb": 202,
+          "metrics": {
+            "text": {
+              "rps": 41013,
+              "cold": 0,
+              "p50": "1.53 ms",
+              "p99": "1.83 ms",
+              "memMb": 28,
+              "cores": 1
+            },
+            "json": {
+              "rps": 39816,
+              "cold": 0,
+              "p50": "1.58 ms",
+              "p99": "1.88 ms",
+              "memMb": 28,
+              "cores": 1
+            },
+            "echo": {
+              "rps": 39652,
+              "cold": 0,
+              "p50": "1.59 ms",
+              "p99": "1.88 ms",
+              "memMb": 28,
+              "cores": 1
+            },
+            "post": {
+              "rps": 9723,
+              "cold": 0,
+              "p50": "6.10 ms",
+              "p99": "20.91 ms",
+              "memMb": 172,
+              "cores": 1
+            },
+            "posts": {
+              "rps": 2798,
+              "cold": 0,
+              "p50": "19.83 ms",
+              "p99": "50.87 ms",
+              "memMb": 202,
+              "cores": 1
+            },
+            "comment": {
+              "rps": 2278,
+              "cold": 0,
+              "p50": "25.57 ms",
+              "p99": "54.81 ms",
+              "memMb": 202,
+              "cores": 1
+            }
+          }
+        },
+        {
+          "id": "laravel-rust",
+          "name": "Laravel Rust",
+          "short": "Laravel Rust",
+          "family": "laravel-rust",
+          "badge": "Rust 1.100",
+          "group": "laravel",
+          "startupMs": 50,
+          "idleMb": 16,
+          "peakMb": 21,
+          "metrics": {
+            "text": {
+              "rps": 54122,
+              "cold": 0,
+              "p50": "1.20 ms",
+              "p99": "1.27 ms",
+              "memMb": 16,
+              "cores": 1
+            },
+            "json": {
+              "rps": 51814,
+              "cold": 0,
+              "p50": "1.25 ms",
+              "p99": "1.32 ms",
+              "memMb": 16,
+              "cores": 1
+            },
+            "echo": {
+              "rps": 50398,
+              "cold": 0,
+              "p50": "1.29 ms",
+              "p99": "1.36 ms",
+              "memMb": 16,
+              "cores": 1
+            },
+            "post": {
+              "rps": 18917,
+              "cold": 0,
+              "p50": "3.44 ms",
+              "p99": "3.60 ms",
+              "memMb": 18,
+              "cores": 1
+            },
+            "posts": {
+              "rps": 4927,
+              "cold": 0,
+              "p50": "13.09 ms",
+              "p99": "13.82 ms",
+              "memMb": 21,
+              "cores": 1
+            },
+            "comment": {
+              "rps": 4499,
+              "cold": 0,
+              "p50": "14.21 ms",
+              "p99": "15.29 ms",
+              "memMb": 20,
+              "cores": 1
+            }
+          }
+        },
+        {
+          "id": "laravel-go",
+          "name": "Laravel Go (GOGC=400)",
+          "short": "Laravel Go",
+          "family": "laravel-go",
+          "badge": "Go 1.27",
+          "group": "laravel",
+          "startupMs": 48,
+          "idleMb": 3,
+          "peakMb": 41,
+          "metrics": {
+            "text": {
+              "rps": 37570,
+              "cold": 0,
+              "p50": "1.65 ms",
+              "p99": "3.28 ms",
+              "memMb": 21,
+              "cores": 1
+            },
+            "json": {
+              "rps": 35302,
+              "cold": 0,
+              "p50": "1.75 ms",
+              "p99": "3.48 ms",
+              "memMb": 21,
+              "cores": 1
+            },
+            "echo": {
+              "rps": 37152,
+              "cold": 0,
+              "p50": "1.66 ms",
+              "p99": "3.35 ms",
+              "memMb": 21,
+              "cores": 1
+            },
+            "post": {
+              "rps": 17080,
+              "cold": 0,
+              "p50": "3.24 ms",
+              "p99": "11.44 ms",
+              "memMb": 30,
+              "cores": 1
+            },
+            "posts": {
+              "rps": 3495,
+              "cold": 0,
+              "p50": "17.30 ms",
+              "p99": "39.26 ms",
+              "memMb": 41,
+              "cores": 1
+            },
+            "comment": {
+              "rps": 4792,
+              "cold": 0,
+              "p50": "12.38 ms",
+              "p99": "30.95 ms",
+              "memMb": 39,
+              "cores": 1
+            }
+          }
+        },
+        {
+          "id": "seroni-java",
+          "name": "Seroni Java (Vert.x io_uring + VirtualConnectionPool)",
+          "short": "Seroni Java JVM",
+          "family": "seroni-java",
+          "badge": "Java 25 io_uring",
+          "group": "seroni",
+          "startupMs": 1346,
+          "idleMb": 139,
+          "peakMb": 586,
+          "metrics": {
+            "text": {
+              "rps": 67420,
+              "cold": 0,
+              "p50": "860 µs",
+              "p99": "4.39 ms",
+              "memMb": 586,
+              "cores": 1
+            },
+            "json": {
+              "rps": 71519,
+              "cold": 0,
+              "p50": "842 µs",
+              "p99": "1.97 ms",
+              "memMb": 521,
+              "cores": 1
+            },
+            "echo": {
+              "rps": 71356,
+              "cold": 0,
+              "p50": "850 µs",
+              "p99": "1.51 ms",
+              "memMb": 485,
+              "cores": 1
+            },
+            "post": {
+              "rps": 23583,
+              "cold": 0,
+              "p50": "2.67 ms",
+              "p99": "3.42 ms",
+              "memMb": 482,
+              "cores": 1
+            },
+            "posts": {
+              "rps": 6423,
+              "cold": 0,
+              "p50": "9.95 ms",
+              "p99": "12.29 ms",
+              "memMb": 485,
+              "cores": 1
+            },
+            "comment": {
+              "rps": 7894,
+              "cold": 0,
+              "p50": "8.21 ms",
+              "p99": "13.36 ms",
+              "memMb": 499,
+              "cores": 1
+            }
+          }
+        },
+        {
+          "id": "seroni-java-native",
+          "name": "Seroni Java (GraalVM Native PGO)",
+          "short": "Seroni Native PGO",
+          "family": "seroni-java-native",
+          "badge": "GraalVM 25 PGO",
+          "group": "seroni",
+          "startupMs": 59,
+          "idleMb": 8,
+          "peakMb": 23,
+          "metrics": {
+            "text": {
+              "rps": 46098,
+              "cold": 0,
+              "p50": "1.34 ms",
+              "p99": "2.93 ms",
+              "memMb": 11,
+              "cores": 1
+            },
+            "json": {
+              "rps": 45294,
+              "cold": 0,
+              "p50": "1.37 ms",
+              "p99": "2.99 ms",
+              "memMb": 11,
+              "cores": 1
+            },
+            "echo": {
+              "rps": 45883,
+              "cold": 0,
+              "p50": "1.35 ms",
+              "p99": "2.89 ms",
+              "memMb": 11,
+              "cores": 1
+            },
+            "post": {
+              "rps": 17536,
+              "cold": 0,
+              "p50": "3.48 ms",
+              "p99": "6.37 ms",
+              "memMb": 16,
+              "cores": 1
+            },
+            "posts": {
+              "rps": 3990,
+              "cold": 0,
+              "p50": "15.92 ms",
+              "p99": "19.46 ms",
+              "memMb": 23,
+              "cores": 1
+            },
+            "comment": {
+              "rps": 6766,
+              "cold": 0,
+              "p50": "9.25 ms",
+              "p99": "13.54 ms",
+              "memMb": 21,
+              "cores": 1
+            }
+          }
+        },
+        {
+          "id": "seroni-go",
+          "name": "Seroni Go (net/http + pgxpool, GOGC=400)",
+          "short": "Seroni Go",
+          "family": "seroni-go",
+          "badge": "Go 1.27",
+          "group": "seroni",
+          "startupMs": 57,
+          "idleMb": 2,
+          "peakMb": 31,
+          "metrics": {
+            "text": {
+              "rps": 52236,
+              "cold": 0,
+              "p50": "1.23 ms",
+              "p99": "2.63 ms",
+              "memMb": 19,
+              "cores": 1
+            },
+            "json": {
+              "rps": 45888,
+              "cold": 0,
+              "p50": "1.40 ms",
+              "p99": "3.07 ms",
+              "memMb": 20,
+              "cores": 1
+            },
+            "echo": {
+              "rps": 51943,
+              "cold": 0,
+              "p50": "1.23 ms",
+              "p99": "2.73 ms",
+              "memMb": 20,
+              "cores": 1
+            },
+            "post": {
+              "rps": 20304,
+              "cold": 0,
+              "p50": "2.98 ms",
+              "p99": "5.96 ms",
+              "memMb": 24,
+              "cores": 1
+            },
+            "posts": {
+              "rps": 5441,
+              "cold": 0,
+              "p50": "11.38 ms",
+              "p99": "15.99 ms",
+              "memMb": 31,
+              "cores": 1
+            },
+            "comment": {
+              "rps": 7557,
+              "cold": 0,
+              "p50": "8.19 ms",
+              "p99": "11.93 ms",
+              "memMb": 27,
+              "cores": 1
+            }
+          }
+        },
+        {
+          "id": "seroni-rust",
+          "name": "Seroni Rust (hyper + sqlx)",
+          "short": "Seroni Rust",
+          "family": "seroni-rust",
+          "badge": "Rust 1.100",
+          "group": "seroni",
+          "startupMs": 50,
+          "idleMb": 1,
+          "peakMb": 4,
+          "metrics": {
+            "text": {
+              "rps": 77814,
+              "cold": 0,
+              "p50": "833 µs",
+              "p99": "890 µs",
+              "memMb": 3,
+              "cores": 1
+            },
+            "json": {
+              "rps": 76296,
+              "cold": 0,
+              "p50": "850 µs",
+              "p99": "910 µs",
+              "memMb": 3,
+              "cores": 1
+            },
+            "echo": {
+              "rps": 73012,
+              "cold": 0,
+              "p50": "890 µs",
+              "p99": "940 µs",
+              "memMb": 3,
+              "cores": 1
+            },
+            "post": {
+              "rps": 25128,
+              "cold": 0,
+              "p50": "2.56 ms",
+              "p99": "2.71 ms",
+              "memMb": 4,
+              "cores": 1
+            },
+            "posts": {
+              "rps": 7541,
+              "cold": 0,
+              "p50": "8.50 ms",
+              "p99": "9.00 ms",
+              "memMb": 4,
+              "cores": 1
+            },
+            "comment": {
+              "rps": 8534,
+              "cold": 0,
+              "p50": "7.49 ms",
+              "p99": "8.16 ms",
+              "memMb": 4,
+              "cores": 1
+            }
+          }
+        },
+        {
+          "id": "seroni-ts-bun",
+          "name": "Seroni TS (Bun AOT, multi-core SO_REUSEPORT)",
+          "short": "Seroni TS Bun AOT",
+          "family": "seroni-ts-bun",
+          "badge": "Bun 1.4 AOT",
+          "group": "seroni",
+          "startupMs": 66,
+          "idleMb": 7,
+          "peakMb": 30,
+          "metrics": {
+            "text": {
+              "rps": 35222,
+              "cold": 0,
+              "p50": "1.77 ms",
+              "p99": "2.40 ms",
+              "memMb": 20,
+              "cores": 1
+            },
+            "json": {
+              "rps": 34792,
+              "cold": 0,
+              "p50": "1.79 ms",
+              "p99": "2.44 ms",
+              "memMb": 17,
+              "cores": 1
+            },
+            "echo": {
+              "rps": 34328,
+              "cold": 0,
+              "p50": "1.82 ms",
+              "p99": "2.48 ms",
+              "memMb": 18,
+              "cores": 1
+            },
+            "post": {
+              "rps": 18244,
+              "cold": 0,
+              "p50": "3.48 ms",
+              "p99": "4.62 ms",
+              "memMb": 24,
+              "cores": 1
+            },
+            "posts": {
+              "rps": 5055,
+              "cold": 0,
+              "p50": "12.12 ms",
+              "p99": "23.38 ms",
+              "memMb": 30,
+              "cores": 1
+            },
+            "comment": {
+              "rps": 6221,
+              "cold": 0,
+              "p50": "10.05 ms",
+              "p99": "13.30 ms",
+              "memMb": 29,
+              "cores": 1
+            }
+          }
+        },
+        {
+          "id": "seroni-ts-node",
+          "name": "Seroni TS (Node uWebSockets.js, multi-core)",
+          "short": "Seroni TS Node",
+          "family": "seroni-ts-node",
+          "badge": "Node 24 uWS",
+          "group": "seroni",
+          "startupMs": 131,
+          "idleMb": 20,
+          "peakMb": 192,
+          "metrics": {
+            "text": {
+              "rps": 24976,
+              "cold": 0,
+              "p50": "2.52 ms",
+              "p99": "2.79 ms",
+              "memMb": 38,
+              "cores": 1
+            },
+            "json": {
+              "rps": 24737,
+              "cold": 0,
+              "p50": "2.56 ms",
+              "p99": "2.85 ms",
+              "memMb": 38,
+              "cores": 1
+            },
+            "echo": {
+              "rps": 24320,
+              "cold": 0,
+              "p50": "2.60 ms",
+              "p99": "2.87 ms",
+              "memMb": 38,
+              "cores": 1
+            },
+            "post": {
+              "rps": 8993,
+              "cold": 0,
+              "p50": "6.72 ms",
+              "p99": "16.36 ms",
+              "memMb": 167,
+              "cores": 1
+            },
+            "posts": {
+              "rps": 2586,
+              "cold": 0,
+              "p50": "22.44 ms",
+              "p99": "48.48 ms",
+              "memMb": 188,
+              "cores": 1
+            },
+            "comment": {
+              "rps": 2643,
+              "cold": 0,
+              "p50": "22.67 ms",
+              "p99": "40.96 ms",
+              "memMb": 192,
+              "cores": 1
+            }
+          }
+        }
+      ],
+      "2": [
+        {
+          "id": "tarva-default-jvm",
+          "name": "Tarva Java (Default JVM)",
+          "short": "Tarva Java JVM",
+          "family": "tarva-jvm",
+          "badge": "Java 27 G1GC",
+          "group": "tarva",
+          "startupMs": 722,
+          "idleMb": 152,
+          "peakMb": 359,
+          "metrics": {
+            "text": {
+              "rps": 108705,
+              "cold": 0,
+              "p50": "589 µs",
+              "p99": "1.59 ms",
+              "memMb": 324,
+              "cores": 2
+            },
+            "json": {
+              "rps": 104109,
+              "cold": 0,
+              "p50": "643 µs",
+              "p99": "1.23 ms",
+              "memMb": 310,
+              "cores": 2
+            },
+            "echo": {
+              "rps": 105665,
+              "cold": 0,
+              "p50": "630 µs",
+              "p99": "1.14 ms",
+              "memMb": 310,
+              "cores": 2
+            },
+            "post": {
+              "rps": 45467,
+              "cold": 0,
+              "p50": "1.39 ms",
+              "p99": "3.06 ms",
+              "memMb": 347,
+              "cores": 2
+            },
+            "posts": {
+              "rps": 11218,
+              "cold": 0,
+              "p50": "6.12 ms",
+              "p99": "12.68 ms",
+              "memMb": 356,
+              "cores": 2
+            },
+            "comment": {
+              "rps": 13672,
+              "cold": 0,
+              "p50": "5.12 ms",
+              "p99": "9.34 ms",
+              "memMb": 359,
+              "cores": 2
+            }
+          }
+        },
+        {
+          "id": "tarva-native-pgo",
+          "name": "Tarva Java (Native PGO)",
+          "short": "Tarva Native PGO",
+          "family": "tarva-native",
+          "badge": "GraalVM Native PGO",
+          "group": "tarva",
+          "startupMs": 54,
+          "idleMb": 7,
+          "peakMb": 28,
+          "metrics": {
+            "text": {
+              "rps": 106638,
+              "cold": 0,
+              "p50": "590 µs",
+              "p99": "1.49 ms",
+              "memMb": 15,
+              "cores": 2
+            },
+            "json": {
+              "rps": 102060,
+              "cold": 0,
+              "p50": "616 µs",
+              "p99": "1.83 ms",
+              "memMb": 15,
+              "cores": 1.9
+            },
+            "echo": {
+              "rps": 104740,
+              "cold": 0,
+              "p50": "598 µs",
+              "p99": "1.74 ms",
+              "memMb": 15,
+              "cores": 1.9
+            },
+            "post": {
+              "rps": 42510,
+              "cold": 0,
+              "p50": "1.44 ms",
+              "p99": "4.33 ms",
+              "memMb": 24,
+              "cores": 1.9
+            },
+            "posts": {
+              "rps": 8873,
+              "cold": 0,
+              "p50": "7.24 ms",
+              "p99": "15.01 ms",
+              "memMb": 28,
+              "cores": 1.8
+            },
+            "comment": {
+              "rps": 13371,
+              "cold": 0,
+              "p50": "4.88 ms",
+              "p99": "9.36 ms",
+              "memMb": 26,
+              "cores": 1.9
+            }
+          }
+        },
+        {
+          "id": "tarva-ts-bun",
+          "name": "Tarva TS (Bun AOT, multi-core SO_REUSEPORT)",
+          "short": "Tarva TS Bun AOT",
+          "family": "tarva-ts",
+          "badge": "Bun 1.4 AOT",
+          "group": "tarva",
+          "startupMs": 69,
+          "idleMb": 23,
+          "peakMb": 80,
+          "metrics": {
+            "text": {
+              "rps": 77273,
+              "cold": 0,
+              "p50": "801 µs",
+              "p99": "1.52 ms",
+              "memMb": 48,
+              "cores": 2
+            },
+            "json": {
+              "rps": 75474,
+              "cold": 0,
+              "p50": "845 µs",
+              "p99": "1.55 ms",
+              "memMb": 42,
+              "cores": 2
+            },
+            "echo": {
+              "rps": 73726,
+              "cold": 0,
+              "p50": "860 µs",
+              "p99": "1.60 ms",
+              "memMb": 42,
+              "cores": 2
+            },
+            "post": {
+              "rps": 34408,
+              "cold": 0,
+              "p50": "1.81 ms",
+              "p99": "2.96 ms",
+              "memMb": 51,
+              "cores": 2
+            },
+            "posts": {
+              "rps": 8167,
+              "cold": 0,
+              "p50": "7.39 ms",
+              "p99": "15.75 ms",
+              "memMb": 70,
+              "cores": 2
+            },
+            "comment": {
+              "rps": 8874,
+              "cold": 0,
+              "p50": "7.17 ms",
+              "p99": "10.26 ms",
+              "memMb": 80,
+              "cores": 2
+            }
+          }
+        },
+        {
+          "id": "tarva-ts-node",
+          "name": "Tarva TS (Node uWebSockets.js, multi-core)",
+          "short": "Tarva TS Node",
+          "family": "tarva-ts-node",
+          "badge": "Node 24 uWS",
+          "group": "tarva",
+          "startupMs": 166,
+          "idleMb": 54,
+          "peakMb": 392,
+          "metrics": {
+            "text": {
+              "rps": 83881,
+              "cold": 0,
+              "p50": "784 µs",
+              "p99": "1.06 ms",
+              "memMb": 66,
+              "cores": 2
+            },
+            "json": {
+              "rps": 81598,
+              "cold": 0,
+              "p50": "783 µs",
+              "p99": "1.05 ms",
+              "memMb": 67,
+              "cores": 2
+            },
+            "echo": {
+              "rps": 80807,
+              "cold": 0,
+              "p50": "795 µs",
+              "p99": "1.06 ms",
+              "memMb": 66,
+              "cores": 2
+            },
+            "post": {
+              "rps": 18606,
+              "cold": 0,
+              "p50": "3.71 ms",
+              "p99": "15.15 ms",
+              "memMb": 352,
+              "cores": 2
+            },
+            "posts": {
+              "rps": 5463,
+              "cold": 0,
+              "p50": "10.42 ms",
+              "p99": "35.85 ms",
+              "memMb": 380,
+              "cores": 2
+            },
+            "comment": {
+              "rps": 4248,
+              "cold": 0,
+              "p50": "13.77 ms",
+              "p99": "31.65 ms",
+              "memMb": 392,
+              "cores": 2
+            }
+          }
+        },
+        {
+          "id": "laravel-rust",
+          "name": "Laravel Rust",
+          "short": "Laravel Rust",
+          "family": "laravel-rust",
+          "badge": "Rust 1.100",
+          "group": "laravel",
+          "startupMs": 51,
+          "idleMb": 16,
+          "peakMb": 22,
+          "metrics": {
+            "text": {
+              "rps": 99584,
+              "cold": 0,
+              "p50": "648 µs",
+              "p99": "970 µs",
+              "memMb": 18,
+              "cores": 2
+            },
+            "json": {
+              "rps": 97838,
+              "cold": 0,
+              "p50": "661 µs",
+              "p99": "990 µs",
+              "memMb": 18,
+              "cores": 2
+            },
+            "echo": {
+              "rps": 92894,
+              "cold": 0,
+              "p50": "703 µs",
+              "p99": "1.04 ms",
+              "memMb": 17,
+              "cores": 2
+            },
+            "post": {
+              "rps": 31095,
+              "cold": 0,
+              "p50": "2.06 ms",
+              "p99": "2.52 ms",
+              "memMb": 19,
+              "cores": 2
+            },
+            "posts": {
+              "rps": 8782,
+              "cold": 0,
+              "p50": "7.28 ms",
+              "p99": "7.96 ms",
+              "memMb": 22,
+              "cores": 2
+            },
+            "comment": {
+              "rps": 7821,
+              "cold": 0,
+              "p50": "8.17 ms",
+              "p99": "8.95 ms",
+              "memMb": 22,
+              "cores": 2
+            }
+          }
+        },
+        {
+          "id": "laravel-go",
+          "name": "Laravel Go (GOGC=400)",
+          "short": "Laravel Go",
+          "family": "laravel-go",
+          "badge": "Go 1.27",
+          "group": "laravel",
+          "startupMs": 49,
+          "idleMb": 3,
+          "peakMb": 46,
+          "metrics": {
+            "text": {
+              "rps": 74470,
+              "cold": 0,
+              "p50": "823 µs",
+              "p99": "25.64 ms",
+              "memMb": 22,
+              "cores": 2
+            },
+            "json": {
+              "rps": 68563,
+              "cold": 0,
+              "p50": "900 µs",
+              "p99": "27.30 ms",
+              "memMb": 22,
+              "cores": 2
+            },
+            "echo": {
+              "rps": 73085,
+              "cold": 0,
+              "p50": "848 µs",
+              "p99": "26.66 ms",
+              "memMb": 22,
+              "cores": 2
+            },
+            "post": {
+              "rps": 28135,
+              "cold": 0,
+              "p50": "1.94 ms",
+              "p99": "8.45 ms",
+              "memMb": 34,
+              "cores": 1.8
+            },
+            "posts": {
+              "rps": 6363,
+              "cold": 0,
+              "p50": "9.37 ms",
+              "p99": "22.89 ms",
+              "memMb": 46,
+              "cores": 1.9
+            },
+            "comment": {
+              "rps": 7595,
+              "cold": 0,
+              "p50": "7.71 ms",
+              "p99": "22.19 ms",
+              "memMb": 39,
+              "cores": 1.6
+            }
+          }
+        },
+        {
+          "id": "seroni-java",
+          "name": "Seroni Java (Vert.x io_uring + VirtualConnectionPool)",
+          "short": "Seroni Java JVM",
+          "family": "seroni-java",
+          "badge": "Java 25 io_uring",
+          "group": "seroni",
+          "startupMs": 756,
+          "idleMb": 156,
+          "peakMb": 387,
+          "metrics": {
+            "text": {
+              "rps": 134083,
+              "cold": 0,
+              "p50": "417 µs",
+              "p99": "1.26 ms",
+              "memMb": 340,
+              "cores": 1.9
+            },
+            "json": {
+              "rps": 133701,
+              "cold": 0,
+              "p50": "426 µs",
+              "p99": "1.08 ms",
+              "memMb": 346,
+              "cores": 1.9
+            },
+            "echo": {
+              "rps": 136781,
+              "cold": 0,
+              "p50": "415 µs",
+              "p99": "860 µs",
+              "memMb": 346,
+              "cores": 1.9
+            },
+            "post": {
+              "rps": 41039,
+              "cold": 0,
+              "p50": "1.55 ms",
+              "p99": "3.67 ms",
+              "memMb": 369,
+              "cores": 2
+            },
+            "posts": {
+              "rps": 11897,
+              "cold": 0,
+              "p50": "6.02 ms",
+              "p99": "9.76 ms",
+              "memMb": 372,
+              "cores": 2
+            },
+            "comment": {
+              "rps": 12953,
+              "cold": 0,
+              "p50": "5.37 ms",
+              "p99": "7.62 ms",
+              "memMb": 387,
+              "cores": 2
+            }
+          }
+        },
+        {
+          "id": "seroni-java-native",
+          "name": "Seroni Java (GraalVM Native PGO)",
+          "short": "Seroni Native PGO",
+          "family": "seroni-java-native",
+          "badge": "GraalVM 25 PGO",
+          "group": "seroni",
+          "startupMs": 65,
+          "idleMb": 8,
+          "peakMb": 28,
+          "metrics": {
+            "text": {
+              "rps": 88592,
+              "cold": 0,
+              "p50": "719 µs",
+              "p99": "2.51 ms",
+              "memMb": 19,
+              "cores": 1.9
+            },
+            "json": {
+              "rps": 87047,
+              "cold": 0,
+              "p50": "739 µs",
+              "p99": "2.66 ms",
+              "memMb": 18,
+              "cores": 1.9
+            },
+            "echo": {
+              "rps": 87528,
+              "cold": 0,
+              "p50": "726 µs",
+              "p99": "2.64 ms",
+              "memMb": 19,
+              "cores": 1.9
+            },
+            "post": {
+              "rps": 33604,
+              "cold": 0,
+              "p50": "1.87 ms",
+              "p99": "5.05 ms",
+              "memMb": 26,
+              "cores": 1.9
+            },
+            "posts": {
+              "rps": 7366,
+              "cold": 0,
+              "p50": "9.31 ms",
+              "p99": "15.36 ms",
+              "memMb": 27,
+              "cores": 1.9
+            },
+            "comment": {
+              "rps": 12456,
+              "cold": 0,
+              "p50": "5.27 ms",
+              "p99": "9.21 ms",
+              "memMb": 28,
+              "cores": 1.9
+            }
+          }
+        },
+        {
+          "id": "seroni-go",
+          "name": "Seroni Go (net/http + pgxpool, GOGC=400)",
+          "short": "Seroni Go",
+          "family": "seroni-go",
+          "badge": "Go 1.27",
+          "group": "seroni",
+          "startupMs": 54,
+          "idleMb": 3,
+          "peakMb": 32,
+          "metrics": {
+            "text": {
+              "rps": 95012,
+              "cold": 0,
+              "p50": "652 µs",
+              "p99": "2.45 ms",
+              "memMb": 21,
+              "cores": 1.9
+            },
+            "json": {
+              "rps": 84116,
+              "cold": 0,
+              "p50": "745 µs",
+              "p99": "2.66 ms",
+              "memMb": 21,
+              "cores": 2
+            },
+            "echo": {
+              "rps": 93076,
+              "cold": 0,
+              "p50": "668 µs",
+              "p99": "2.63 ms",
+              "memMb": 21,
+              "cores": 1.9
+            },
+            "post": {
+              "rps": 33299,
+              "cold": 0,
+              "p50": "1.73 ms",
+              "p99": "5.63 ms",
+              "memMb": 26,
+              "cores": 1.8
+            },
+            "posts": {
+              "rps": 9220,
+              "cold": 0,
+              "p50": "6.21 ms",
+              "p99": "13.34 ms",
+              "memMb": 32,
+              "cores": 1.8
+            },
+            "comment": {
+              "rps": 9041,
+              "cold": 0,
+              "p50": "7.01 ms",
+              "p99": "11.84 ms",
+              "memMb": 30,
+              "cores": 1.3
+            }
+          }
+        },
+        {
+          "id": "seroni-rust",
+          "name": "Seroni Rust (hyper + sqlx)",
+          "short": "Seroni Rust",
+          "family": "seroni-rust",
+          "badge": "Rust 1.100",
+          "group": "seroni",
+          "startupMs": 48,
+          "idleMb": 1,
+          "peakMb": 5,
+          "metrics": {
+            "text": {
+              "rps": 144460,
+              "cold": 0,
+              "p50": "452 µs",
+              "p99": "676 µs",
+              "memMb": 3,
+              "cores": 2
+            },
+            "json": {
+              "rps": 144302,
+              "cold": 0,
+              "p50": "453 µs",
+              "p99": "677 µs",
+              "memMb": 3,
+              "cores": 2
+            },
+            "echo": {
+              "rps": 139236,
+              "cold": 0,
+              "p50": "469 µs",
+              "p99": "701 µs",
+              "memMb": 3,
+              "cores": 2
+            },
+            "post": {
+              "rps": 40552,
+              "cold": 0,
+              "p50": "1.58 ms",
+              "p99": "1.77 ms",
+              "memMb": 4,
+              "cores": 2
+            },
+            "posts": {
+              "rps": 11337,
+              "cold": 0,
+              "p50": "5.64 ms",
+              "p99": "6.31 ms",
+              "memMb": 5,
+              "cores": 1.9
+            },
+            "comment": {
+              "rps": 12934,
+              "cold": 0,
+              "p50": "4.91 ms",
+              "p99": "5.80 ms",
+              "memMb": 5,
+              "cores": 1.7
+            }
+          }
+        },
+        {
+          "id": "seroni-ts-bun",
+          "name": "Seroni TS (Bun AOT, multi-core SO_REUSEPORT)",
+          "short": "Seroni TS Bun AOT",
+          "family": "seroni-ts-bun",
+          "badge": "Bun 1.4 AOT",
+          "group": "seroni",
+          "startupMs": 64,
+          "idleMb": 19,
+          "peakMb": 62,
+          "metrics": {
+            "text": {
+              "rps": 69967,
+              "cold": 0,
+              "p50": "930 µs",
+              "p99": "1.58 ms",
+              "memMb": 47,
+              "cores": 2
+            },
+            "json": {
+              "rps": 69422,
+              "cold": 0,
+              "p50": "970 µs",
+              "p99": "1.63 ms",
+              "memMb": 40,
+              "cores": 2
+            },
+            "echo": {
+              "rps": 68323,
+              "cold": 0,
+              "p50": "910 µs",
+              "p99": "1.67 ms",
+              "memMb": 40,
+              "cores": 2
+            },
+            "post": {
+              "rps": 36579,
+              "cold": 0,
+              "p50": "1.69 ms",
+              "p99": "2.83 ms",
+              "memMb": 48,
+              "cores": 2
+            },
+            "posts": {
+              "rps": 10484,
+              "cold": 0,
+              "p50": "5.67 ms",
+              "p99": "13.02 ms",
+              "memMb": 62,
+              "cores": 2
+            },
+            "comment": {
+              "rps": 12346,
+              "cold": 0,
+              "p50": "5.09 ms",
+              "p99": "6.83 ms",
+              "memMb": 60,
+              "cores": 2
+            }
+          }
+        },
+        {
+          "id": "seroni-ts-node",
+          "name": "Seroni TS (Node uWebSockets.js, multi-core)",
+          "short": "Seroni TS Node",
+          "family": "seroni-ts-node",
+          "badge": "Node 24 uWS",
+          "group": "seroni",
+          "startupMs": 175,
+          "idleMb": 58,
+          "peakMb": 377,
+          "metrics": {
+            "text": {
+              "rps": 50501,
+              "cold": 0,
+              "p50": "1.24 ms",
+              "p99": "1.45 ms",
+              "memMb": 78,
+              "cores": 2
+            },
+            "json": {
+              "rps": 49767,
+              "cold": 0,
+              "p50": "1.30 ms",
+              "p99": "1.60 ms",
+              "memMb": 78,
+              "cores": 2
+            },
+            "echo": {
+              "rps": 49058,
+              "cold": 0,
+              "p50": "1.32 ms",
+              "p99": "1.58 ms",
+              "memMb": 85,
+              "cores": 2
+            },
+            "post": {
+              "rps": 17105,
+              "cold": 0,
+              "p50": "3.50 ms",
+              "p99": "10.24 ms",
+              "memMb": 347,
+              "cores": 2
+            },
+            "posts": {
+              "rps": 5100,
+              "cold": 0,
+              "p50": "11.50 ms",
+              "p99": "31.39 ms",
+              "memMb": 370,
+              "cores": 2
+            },
+            "comment": {
+              "rps": 5092,
+              "cold": 0,
+              "p50": "12.28 ms",
+              "p99": "24.23 ms",
+              "memMb": 377,
+              "cores": 2
+            }
+          }
+        }
+      ],
+      "4": [
+        {
+          "id": "tarva-default-jvm",
+          "name": "Tarva Java (Default JVM)",
+          "short": "Tarva Java JVM",
+          "family": "tarva-jvm",
+          "badge": "Java 27 G1GC",
+          "group": "tarva",
+          "startupMs": 658,
+          "idleMb": 164,
+          "peakMb": 392,
+          "metrics": {
+            "text": {
+              "rps": 254594,
+              "cold": 0,
+              "p50": "198 µs",
+              "p99": "1.29 ms",
+              "memMb": 341,
+              "cores": 4
+            },
+            "json": {
+              "rps": 242744,
+              "cold": 0,
+              "p50": "209 µs",
+              "p99": "850 µs",
+              "memMb": 336,
+              "cores": 4
+            },
+            "echo": {
+              "rps": 245292,
+              "cold": 0,
+              "p50": "204 µs",
+              "p99": "838 µs",
+              "memMb": 336,
+              "cores": 4
+            },
+            "post": {
+              "rps": 85689,
+              "cold": 0,
+              "p50": "692 µs",
+              "p99": "2.11 ms",
+              "memMb": 373,
+              "cores": 3.9
+            },
+            "posts": {
+              "rps": 15737,
+              "cold": 0,
+              "p50": "3.74 ms",
+              "p99": "8.90 ms",
+              "memMb": 383,
+              "cores": 3.5
+            },
+            "comment": {
+              "rps": 15198,
+              "cold": 0,
+              "p50": "4.04 ms",
+              "p99": "19.34 ms",
+              "memMb": 392,
+              "cores": 3.2
+            }
+          }
+        },
+        {
+          "id": "tarva-native-pgo",
+          "name": "Tarva Java (Native PGO)",
+          "short": "Tarva Native PGO",
+          "family": "tarva-native",
+          "badge": "GraalVM Native PGO",
+          "group": "tarva",
+          "startupMs": 61,
+          "idleMb": 7,
+          "peakMb": 38,
+          "metrics": {
+            "text": {
+              "rps": 214097,
+              "cold": 0,
+              "p50": "225 µs",
+              "p99": "2.14 ms",
+              "memMb": 26,
+              "cores": 3.7
+            },
+            "json": {
+              "rps": 206725,
+              "cold": 0,
+              "p50": "227 µs",
+              "p99": "2.12 ms",
+              "memMb": 29,
+              "cores": 3.8
+            },
+            "echo": {
+              "rps": 208431,
+              "cold": 0,
+              "p50": "229 µs",
+              "p99": "2.12 ms",
+              "memMb": 28,
+              "cores": 3.7
+            },
+            "post": {
+              "rps": 79414,
+              "cold": 0,
+              "p50": "753 µs",
+              "p99": "3.23 ms",
+              "memMb": 34,
+              "cores": 3.6
+            },
+            "posts": {
+              "rps": 12274,
+              "cold": 0,
+              "p50": "4.97 ms",
+              "p99": "11.61 ms",
+              "memMb": 38,
+              "cores": 3
+            },
+            "comment": {
+              "rps": 14479,
+              "cold": 0,
+              "p50": "4.00 ms",
+              "p99": "9.69 ms",
+              "memMb": 35,
+              "cores": 2.9
+            }
+          }
+        },
+        {
+          "id": "tarva-ts-bun",
+          "name": "Tarva TS (Bun AOT, multi-core SO_REUSEPORT)",
+          "short": "Tarva TS Bun AOT",
+          "family": "tarva-ts",
+          "badge": "Bun 1.4 AOT",
+          "group": "tarva",
+          "startupMs": 70,
+          "idleMb": 39,
+          "peakMb": 148,
+          "metrics": {
+            "text": {
+              "rps": 156655,
+              "cold": 0,
+              "p50": "367 µs",
+              "p99": "1.14 ms",
+              "memMb": 90,
+              "cores": 4
+            },
+            "json": {
+              "rps": 152956,
+              "cold": 0,
+              "p50": "410 µs",
+              "p99": "1.16 ms",
+              "memMb": 78,
+              "cores": 4
+            },
+            "echo": {
+              "rps": 148282,
+              "cold": 0,
+              "p50": "423 µs",
+              "p99": "1.22 ms",
+              "memMb": 80,
+              "cores": 4
+            },
+            "post": {
+              "rps": 68882,
+              "cold": 0,
+              "p50": "935 µs",
+              "p99": "2.23 ms",
+              "memMb": 98,
+              "cores": 4
+            },
+            "posts": {
+              "rps": 11985,
+              "cold": 0,
+              "p50": "5.16 ms",
+              "p99": "10.86 ms",
+              "memMb": 141,
+              "cores": 3
+            },
+            "comment": {
+              "rps": 12598,
+              "cold": 0,
+              "p50": "4.72 ms",
+              "p99": "20.52 ms",
+              "memMb": 148,
+              "cores": 3.1
+            }
+          }
+        },
+        {
+          "id": "tarva-ts-node",
+          "name": "Tarva TS (Node uWebSockets.js, multi-core)",
+          "short": "Tarva TS Node",
+          "family": "tarva-ts-node",
+          "badge": "Node 24 uWS",
+          "group": "tarva",
+          "startupMs": 169,
+          "idleMb": 90,
+          "peakMb": 766,
+          "metrics": {
+            "text": {
+              "rps": 176431,
+              "cold": 0,
+              "p50": "351 µs",
+              "p99": "736 µs",
+              "memMb": 108,
+              "cores": 4
+            },
+            "json": {
+              "rps": 170402,
+              "cold": 0,
+              "p50": "343 µs",
+              "p99": "777 µs",
+              "memMb": 108,
+              "cores": 4
+            },
+            "echo": {
+              "rps": 167220,
+              "cold": 0,
+              "p50": "351 µs",
+              "p99": "770 µs",
+              "memMb": 108,
+              "cores": 4
+            },
+            "post": {
+              "rps": 33178,
+              "cold": 0,
+              "p50": "1.82 ms",
+              "p99": "9.71 ms",
+              "memMb": 696,
+              "cores": 3.8
+            },
+            "posts": {
+              "rps": 8282,
+              "cold": 0,
+              "p50": "7.38 ms",
+              "p99": "20.28 ms",
+              "memMb": 740,
+              "cores": 3.4
+            },
+            "comment": {
+              "rps": 6200,
+              "cold": 0,
+              "p50": "9.80 ms",
+              "p99": "21.91 ms",
+              "memMb": 766,
+              "cores": 3.2
+            }
+          }
+        },
+        {
+          "id": "laravel-rust",
+          "name": "Laravel Rust",
+          "short": "Laravel Rust",
+          "family": "laravel-rust",
+          "badge": "Rust 1.100",
+          "group": "laravel",
+          "startupMs": 50,
+          "idleMb": 16,
+          "peakMb": 29,
+          "metrics": {
+            "text": {
+              "rps": 187632,
+              "cold": 0,
+              "p50": "339 µs",
+              "p99": "582 µs",
+              "memMb": 22,
+              "cores": 3.9
+            },
+            "json": {
+              "rps": 183650,
+              "cold": 0,
+              "p50": "347 µs",
+              "p99": "595 µs",
+              "memMb": 22,
+              "cores": 3.9
+            },
+            "echo": {
+              "rps": 173983,
+              "cold": 0,
+              "p50": "366 µs",
+              "p99": "629 µs",
+              "memMb": 21,
+              "cores": 3.9
+            },
+            "post": {
+              "rps": 57802,
+              "cold": 0,
+              "p50": "1.10 ms",
+              "p99": "1.38 ms",
+              "memMb": 22,
+              "cores": 3.9
+            },
+            "posts": {
+              "rps": 14985,
+              "cold": 0,
+              "p50": "4.24 ms",
+              "p99": "5.17 ms",
+              "memMb": 29,
+              "cores": 3.6
+            },
+            "comment": {
+              "rps": 13678,
+              "cold": 0,
+              "p50": "4.59 ms",
+              "p99": "17.82 ms",
+              "memMb": 26,
+              "cores": 3.8
+            }
+          }
+        },
+        {
+          "id": "laravel-go",
+          "name": "Laravel Go (GOGC=400)",
+          "short": "Laravel Go",
+          "family": "laravel-go",
+          "badge": "Go 1.27",
+          "group": "laravel",
+          "startupMs": 51,
+          "idleMb": 3,
+          "peakMb": 51,
+          "metrics": {
+            "text": {
+              "rps": 148828,
+              "cold": 0,
+              "p50": "373 µs",
+              "p99": "12.29 ms",
+              "memMb": 24,
+              "cores": 3.9
+            },
+            "json": {
+              "rps": 136774,
+              "cold": 0,
+              "p50": "414 µs",
+              "p99": "13.27 ms",
+              "memMb": 23,
+              "cores": 3.9
+            },
+            "echo": {
+              "rps": 146205,
+              "cold": 0,
+              "p50": "387 µs",
+              "p99": "12.49 ms",
+              "memMb": 23,
+              "cores": 3.9
+            },
+            "post": {
+              "rps": 56325,
+              "cold": 0,
+              "p50": "975 µs",
+              "p99": "4.10 ms",
+              "memMb": 38,
+              "cores": 3.9
+            },
+            "posts": {
+              "rps": 12088,
+              "cold": 0,
+              "p50": "4.93 ms",
+              "p99": "11.55 ms",
+              "memMb": 51,
+              "cores": 3.7
+            },
+            "comment": {
+              "rps": 13460,
+              "cold": 0,
+              "p50": "4.38 ms",
+              "p99": "20.78 ms",
+              "memMb": 45,
+              "cores": 3.2
+            }
+          }
+        },
+        {
+          "id": "seroni-java",
+          "name": "Seroni Java (Vert.x io_uring + VirtualConnectionPool)",
+          "short": "Seroni Java JVM",
+          "family": "seroni-java",
+          "badge": "Java 25 io_uring",
+          "group": "seroni",
+          "startupMs": 663,
+          "idleMb": 172,
+          "peakMb": 411,
+          "metrics": {
+            "text": {
+              "rps": 249208,
+              "cold": 0,
+              "p50": "240 µs",
+              "p99": "1.02 ms",
+              "memMb": 361,
+              "cores": 3.9
+            },
+            "json": {
+              "rps": 248779,
+              "cold": 0,
+              "p50": "242 µs",
+              "p99": "930 µs",
+              "memMb": 373,
+              "cores": 3.9
+            },
+            "echo": {
+              "rps": 249890,
+              "cold": 0,
+              "p50": "242 µs",
+              "p99": "837 µs",
+              "memMb": 378,
+              "cores": 3.9
+            },
+            "post": {
+              "rps": 77609,
+              "cold": 0,
+              "p50": "676 µs",
+              "p99": "3.28 ms",
+              "memMb": 397,
+              "cores": 4
+            },
+            "posts": {
+              "rps": 15902,
+              "cold": 0,
+              "p50": "4.34 ms",
+              "p99": "5.61 ms",
+              "memMb": 408,
+              "cores": 3.4
+            },
+            "comment": {
+              "rps": 15295,
+              "cold": 0,
+              "p50": "4.38 ms",
+              "p99": "18.36 ms",
+              "memMb": 411,
+              "cores": 3.3
+            }
+          }
+        },
+        {
+          "id": "seroni-java-native",
+          "name": "Seroni Java (GraalVM Native PGO)",
+          "short": "Seroni Native PGO",
+          "family": "seroni-java-native",
+          "badge": "GraalVM 25 PGO",
+          "group": "seroni",
+          "startupMs": 60,
+          "idleMb": 8,
+          "peakMb": 36,
+          "metrics": {
+            "text": {
+              "rps": 177707,
+              "cold": 0,
+              "p50": "247 µs",
+              "p99": "2.26 ms",
+              "memMb": 32,
+              "cores": 3.7
+            },
+            "json": {
+              "rps": 173021,
+              "cold": 0,
+              "p50": "247 µs",
+              "p99": "2.24 ms",
+              "memMb": 33,
+              "cores": 3.7
+            },
+            "echo": {
+              "rps": 174942,
+              "cold": 0,
+              "p50": "250 µs",
+              "p99": "2.25 ms",
+              "memMb": 33,
+              "cores": 3.7
+            },
+            "post": {
+              "rps": 62252,
+              "cold": 0,
+              "p50": "905 µs",
+              "p99": "4.08 ms",
+              "memMb": 34,
+              "cores": 3.6
+            },
+            "posts": {
+              "rps": 11178,
+              "cold": 0,
+              "p50": "5.98 ms",
+              "p99": "9.16 ms",
+              "memMb": 36,
+              "cores": 3.1
+            },
+            "comment": {
+              "rps": 13947,
+              "cold": 0,
+              "p50": "4.48 ms",
+              "p99": "8.22 ms",
+              "memMb": 35,
+              "cores": 3
+            }
+          }
+        },
+        {
+          "id": "seroni-go",
+          "name": "Seroni Go (net/http + pgxpool, GOGC=400)",
+          "short": "Seroni Go",
+          "family": "seroni-go",
+          "badge": "Go 1.27",
+          "group": "seroni",
+          "startupMs": 54,
+          "idleMb": 3,
+          "peakMb": 35,
+          "metrics": {
+            "text": {
+              "rps": 187716,
+              "cold": 0,
+              "p50": "317 µs",
+              "p99": "1.35 ms",
+              "memMb": 22,
+              "cores": 3.9
+            },
+            "json": {
+              "rps": 168804,
+              "cold": 0,
+              "p50": "353 µs",
+              "p99": "1.48 ms",
+              "memMb": 22,
+              "cores": 3.9
+            },
+            "echo": {
+              "rps": 188334,
+              "cold": 0,
+              "p50": "315 µs",
+              "p99": "1.40 ms",
+              "memMb": 22,
+              "cores": 3.9
+            },
+            "post": {
+              "rps": 67504,
+              "cold": 0,
+              "p50": "885 µs",
+              "p99": "2.06 ms",
+              "memMb": 28,
+              "cores": 3.9
+            },
+            "posts": {
+              "rps": 14771,
+              "cold": 0,
+              "p50": "4.17 ms",
+              "p99": "6.02 ms",
+              "memMb": 35,
+              "cores": 3.2
+            },
+            "comment": {
+              "rps": 14786,
+              "cold": 0,
+              "p50": "4.25 ms",
+              "p99": "5.67 ms",
+              "memMb": 32,
+              "cores": 2.6
+            }
+          }
+        },
+        {
+          "id": "seroni-rust",
+          "name": "Seroni Rust (hyper + sqlx)",
+          "short": "Seroni Rust",
+          "family": "seroni-rust",
+          "badge": "Rust 1.100",
+          "group": "seroni",
+          "startupMs": 53,
+          "idleMb": 1,
+          "peakMb": 6,
+          "metrics": {
+            "text": {
+              "rps": 282568,
+              "cold": 0,
+              "p50": "221 µs",
+              "p99": "393 µs",
+              "memMb": 3,
+              "cores": 3.8
+            },
+            "json": {
+              "rps": 280701,
+              "cold": 0,
+              "p50": "223 µs",
+              "p99": "396 µs",
+              "memMb": 4,
+              "cores": 3.8
+            },
+            "echo": {
+              "rps": 266602,
+              "cold": 0,
+              "p50": "235 µs",
+              "p99": "418 µs",
+              "memMb": 4,
+              "cores": 3.8
+            },
+            "post": {
+              "rps": 74900,
+              "cold": 0,
+              "p50": "845 µs",
+              "p99": "1.00 ms",
+              "memMb": 6,
+              "cores": 3.8
+            },
+            "posts": {
+              "rps": 14946,
+              "cold": 0,
+              "p50": "4.25 ms",
+              "p99": "5.09 ms",
+              "memMb": 6,
+              "cores": 2.9
+            },
+            "comment": {
+              "rps": 13382,
+              "cold": 0,
+              "p50": "4.72 ms",
+              "p99": "6.18 ms",
+              "memMb": 6,
+              "cores": 2.3
+            }
+          }
+        },
+        {
+          "id": "seroni-ts-bun",
+          "name": "Seroni TS (Bun AOT, multi-core SO_REUSEPORT)",
+          "short": "Seroni TS Bun AOT",
+          "family": "seroni-ts-bun",
+          "badge": "Bun 1.4 AOT",
+          "group": "seroni",
+          "startupMs": 71,
+          "idleMb": 35,
+          "peakMb": 124,
+          "metrics": {
+            "text": {
+              "rps": 142871,
+              "cold": 0,
+              "p50": "416 µs",
+              "p99": "1.21 ms",
+              "memMb": 83,
+              "cores": 4
+            },
+            "json": {
+              "rps": 140922,
+              "cold": 0,
+              "p50": "428 µs",
+              "p99": "1.22 ms",
+              "memMb": 76,
+              "cores": 4
+            },
+            "echo": {
+              "rps": 139525,
+              "cold": 0,
+              "p50": "498 µs",
+              "p99": "1.29 ms",
+              "memMb": 77,
+              "cores": 4
+            },
+            "post": {
+              "rps": 73327,
+              "cold": 0,
+              "p50": "849 µs",
+              "p99": "1.95 ms",
+              "memMb": 90,
+              "cores": 4
+            },
+            "posts": {
+              "rps": 14584,
+              "cold": 0,
+              "p50": "4.13 ms",
+              "p99": "9.30 ms",
+              "memMb": 124,
+              "cores": 3.1
+            },
+            "comment": {
+              "rps": 15143,
+              "cold": 0,
+              "p50": "4.21 ms",
+              "p99": "18.31 ms",
+              "memMb": 110,
+              "cores": 2.8
+            }
+          }
+        },
+        {
+          "id": "seroni-ts-node",
+          "name": "Seroni TS (Node uWebSockets.js, multi-core)",
+          "short": "Seroni TS Node",
+          "family": "seroni-ts-node",
+          "badge": "Node 24 uWS",
+          "group": "seroni",
+          "startupMs": 178,
+          "idleMb": 99,
+          "peakMb": 744,
+          "metrics": {
+            "text": {
+              "rps": 102981,
+              "cold": 0,
+              "p50": "678 µs",
+              "p99": "1.15 ms",
+              "memMb": 141,
+              "cores": 4
+            },
+            "json": {
+              "rps": 101667,
+              "cold": 0,
+              "p50": "600 µs",
+              "p99": "1.21 ms",
+              "memMb": 142,
+              "cores": 4
+            },
+            "echo": {
+              "rps": 100028,
+              "cold": 0,
+              "p50": "640 µs",
+              "p99": "1.27 ms",
+              "memMb": 142,
+              "cores": 4
+            },
+            "post": {
+              "rps": 31390,
+              "cold": 0,
+              "p50": "1.96 ms",
+              "p99": "7.51 ms",
+              "memMb": 677,
+              "cores": 3.9
+            },
+            "posts": {
+              "rps": 7502,
+              "cold": 0,
+              "p50": "8.21 ms",
+              "p99": "17.33 ms",
+              "memMb": 710,
+              "cores": 3.3
+            },
+            "comment": {
+              "rps": 7159,
+              "cold": 0,
+              "p50": "8.77 ms",
+              "p99": "18.20 ms",
+              "memMb": 744,
+              "cores": 3.2
+            }
+          }
+        }
+      ]
+    },
+    "amd64": {
+      "1": [
+        {
+          "id": "tarva-default-jvm",
+          "name": "Tarva Java (Default JVM)",
+          "short": "Tarva Java JVM",
+          "family": "tarva-jvm",
+          "badge": "Java 27 G1GC",
+          "group": "tarva",
+          "startupMs": 1555,
+          "idleMb": 94,
+          "peakMb": 739,
+          "metrics": {
+            "text": {
+              "rps": 71089,
+              "cold": 0,
+              "p50": "826 µs",
+              "p99": "4.51 ms",
+              "memMb": 736,
+              "cores": 1
+            },
+            "json": {
+              "rps": 77049,
+              "cold": 0,
+              "p50": "808 µs",
+              "p99": "1.53 ms",
+              "memMb": 739,
+              "cores": 1
+            },
+            "echo": {
+              "rps": 76619,
+              "cold": 0,
+              "p50": "815 µs",
+              "p99": "1.56 ms",
+              "memMb": 684,
+              "cores": 1
+            },
+            "post": {
+              "rps": 27103,
+              "cold": 0,
+              "p50": "2.34 ms",
+              "p99": "4.05 ms",
+              "memMb": 687,
+              "cores": 1
+            },
+            "posts": {
+              "rps": 5791,
+              "cold": 0,
+              "p50": "10.60 ms",
+              "p99": "21.00 ms",
+              "memMb": 675,
+              "cores": 1
+            },
+            "comment": {
+              "rps": 7334,
+              "cold": 0,
+              "p50": "8.28 ms",
+              "p99": "15.29 ms",
+              "memMb": 662,
+              "cores": 0.9
+            }
+          }
+        },
+        {
+          "id": "tarva-native-pgo",
+          "name": "Tarva Java (Native PGO)",
+          "short": "Tarva Native PGO",
+          "family": "tarva-native",
+          "badge": "GraalVM Native PGO",
+          "group": "tarva",
+          "startupMs": 72,
+          "idleMb": 7,
+          "peakMb": 24,
+          "metrics": {
+            "text": {
+              "rps": 67179,
+              "cold": 0,
+              "p50": "930 µs",
+              "p99": "2.08 ms",
+              "memMb": 11,
+              "cores": 1
+            },
+            "json": {
+              "rps": 65322,
+              "cold": 0,
+              "p50": "950 µs",
+              "p99": "2.20 ms",
+              "memMb": 11,
+              "cores": 1
+            },
+            "echo": {
+              "rps": 65703,
+              "cold": 0,
+              "p50": "950 µs",
+              "p99": "2.14 ms",
+              "memMb": 11,
+              "cores": 1
+            },
+            "post": {
+              "rps": 24170,
+              "cold": 0,
+              "p50": "2.52 ms",
+              "p99": "5.47 ms",
+              "memMb": 15,
+              "cores": 1
+            },
+            "posts": {
+              "rps": 4789,
+              "cold": 0,
+              "p50": "13.07 ms",
+              "p99": "17.65 ms",
+              "memMb": 24,
+              "cores": 1
+            },
+            "comment": {
+              "rps": 6546,
+              "cold": 0,
+              "p50": "9.34 ms",
+              "p99": "14.82 ms",
+              "memMb": 16,
+              "cores": 1
+            }
+          }
+        },
+        {
+          "id": "tarva-ts-bun",
+          "name": "Tarva TS (Bun AOT, multi-core SO_REUSEPORT)",
+          "short": "Tarva TS Bun AOT",
+          "family": "tarva-ts",
+          "badge": "Bun 1.4 AOT",
+          "group": "tarva",
+          "startupMs": 77,
+          "idleMb": 5,
+          "peakMb": 38,
+          "metrics": {
+            "text": {
+              "rps": 86544,
+              "cold": 0,
+              "p50": "719 µs",
+              "p99": "1.05 ms",
+              "memMb": 16,
+              "cores": 1
+            },
+            "json": {
+              "rps": 85054,
+              "cold": 0,
+              "p50": "734 µs",
+              "p99": "1.02 ms",
+              "memMb": 16,
+              "cores": 1
+            },
+            "echo": {
+              "rps": 82489,
+              "cold": 0,
+              "p50": "755 µs",
+              "p99": "1.09 ms",
+              "memMb": 16,
+              "cores": 1
+            },
+            "post": {
+              "rps": 28188,
+              "cold": 0,
+              "p50": "2.21 ms",
+              "p99": "3.67 ms",
+              "memMb": 23,
+              "cores": 1
+            },
+            "posts": {
+              "rps": 4520,
+              "cold": 0,
+              "p50": "13.78 ms",
+              "p99": "24.11 ms",
+              "memMb": 33,
+              "cores": 1
+            },
+            "comment": {
+              "rps": 4953,
+              "cold": 0,
+              "p50": "12.70 ms",
+              "p99": "18.07 ms",
+              "memMb": 38,
+              "cores": 1
+            }
+          }
+        },
+        {
+          "id": "tarva-ts-node",
+          "name": "Tarva TS (Node uWebSockets.js, multi-core)",
+          "short": "Tarva TS Node",
+          "family": "tarva-ts-node",
+          "badge": "Node 24 uWS",
+          "group": "tarva",
+          "startupMs": 144,
+          "idleMb": 18,
+          "peakMb": 200,
+          "metrics": {
+            "text": {
+              "rps": 83644,
+              "cold": 0,
+              "p50": "743 µs",
+              "p99": "940 µs",
+              "memMb": 27,
+              "cores": 1
+            },
+            "json": {
+              "rps": 80647,
+              "cold": 0,
+              "p50": "770 µs",
+              "p99": "990 µs",
+              "memMb": 28,
+              "cores": 1
+            },
+            "echo": {
+              "rps": 80734,
+              "cold": 0,
+              "p50": "769 µs",
+              "p99": "1.04 ms",
+              "memMb": 34,
+              "cores": 1
+            },
+            "post": {
+              "rps": 10572,
+              "cold": 0,
+              "p50": "5.48 ms",
+              "p99": "24.38 ms",
+              "memMb": 173,
+              "cores": 1
+            },
+            "posts": {
+              "rps": 2333,
+              "cold": 0,
+              "p50": "23.83 ms",
+              "p99": "61.78 ms",
+              "memMb": 197,
+              "cores": 1
+            },
+            "comment": {
+              "rps": 1960,
+              "cold": 0,
+              "p50": "29.47 ms",
+              "p99": "66.00 ms",
+              "memMb": 200,
+              "cores": 1
+            }
+          }
+        },
+        {
+          "id": "laravel-rust",
+          "name": "Laravel Rust",
+          "short": "Laravel Rust",
+          "family": "laravel-rust",
+          "badge": "Rust 1.100",
+          "group": "laravel",
+          "startupMs": 67,
+          "idleMb": 14,
+          "peakMb": 21,
+          "metrics": {
+            "text": {
+              "rps": 82071,
+              "cold": 0,
+              "p50": "787 µs",
+              "p99": "843 µs",
+              "memMb": 16,
+              "cores": 1
+            },
+            "json": {
+              "rps": 79339,
+              "cold": 0,
+              "p50": "816 µs",
+              "p99": "860 µs",
+              "memMb": 16,
+              "cores": 1
+            },
+            "echo": {
+              "rps": 74553,
+              "cold": 0,
+              "p50": "870 µs",
+              "p99": "940 µs",
+              "memMb": 16,
+              "cores": 1
+            },
+            "post": {
+              "rps": 24134,
+              "cold": 0,
+              "p50": "2.67 ms",
+              "p99": "3.11 ms",
+              "memMb": 18,
+              "cores": 1
+            },
+            "posts": {
+              "rps": 5293,
+              "cold": 0,
+              "p50": "11.90 ms",
+              "p99": "14.44 ms",
+              "memMb": 21,
+              "cores": 1
+            },
+            "comment": {
+              "rps": 4230,
+              "cold": 0,
+              "p50": "14.99 ms",
+              "p99": "17.59 ms",
+              "memMb": 19,
+              "cores": 1
+            }
+          }
+        },
+        {
+          "id": "laravel-go",
+          "name": "Laravel Go (GOGC=400)",
+          "short": "Laravel Go",
+          "family": "laravel-go",
+          "badge": "Go 1.27",
+          "group": "laravel",
+          "startupMs": 68,
+          "idleMb": 3,
+          "peakMb": 41,
+          "metrics": {
+            "text": {
+              "rps": 49247,
+              "cold": 0,
+              "p50": "1.22 ms",
+              "p99": "3.16 ms",
+              "memMb": 21,
+              "cores": 1
+            },
+            "json": {
+              "rps": 43626,
+              "cold": 0,
+              "p50": "1.38 ms",
+              "p99": "3.38 ms",
+              "memMb": 21,
+              "cores": 1
+            },
+            "echo": {
+              "rps": 48044,
+              "cold": 0,
+              "p50": "1.25 ms",
+              "p99": "3.22 ms",
+              "memMb": 21,
+              "cores": 1
+            },
+            "post": {
+              "rps": 18633,
+              "cold": 0,
+              "p50": "2.94 ms",
+              "p99": "10.70 ms",
+              "memMb": 30,
+              "cores": 1
+            },
+            "posts": {
+              "rps": 3031,
+              "cold": 0,
+              "p50": "19.99 ms",
+              "p99": "44.52 ms",
+              "memMb": 41,
+              "cores": 1
+            },
+            "comment": {
+              "rps": 3984,
+              "cold": 0,
+              "p50": "14.93 ms",
+              "p99": "38.59 ms",
+              "memMb": 40,
+              "cores": 1
+            }
+          }
+        },
+        {
+          "id": "seroni-java",
+          "name": "Seroni Java (Vert.x io_uring + VirtualConnectionPool)",
+          "short": "Seroni Java JVM",
+          "family": "seroni-java",
+          "badge": "Java 25 io_uring",
+          "group": "seroni",
+          "startupMs": 1653,
+          "idleMb": 98,
+          "peakMb": 1100,
+          "metrics": {
+            "text": {
+              "rps": 69182,
+              "cold": 0,
+              "p50": "804 µs",
+              "p99": "4.62 ms",
+              "memMb": 1100,
+              "cores": 1
+            },
+            "json": {
+              "rps": 76639,
+              "cold": 0,
+              "p50": "771 µs",
+              "p99": "2.27 ms",
+              "memMb": 1083,
+              "cores": 1
+            },
+            "echo": {
+              "rps": 76692,
+              "cold": 0,
+              "p50": "773 µs",
+              "p99": "1.41 ms",
+              "memMb": 979,
+              "cores": 1
+            },
+            "post": {
+              "rps": 25968,
+              "cold": 0,
+              "p50": "2.46 ms",
+              "p99": "2.98 ms",
+              "memMb": 942,
+              "cores": 1
+            },
+            "posts": {
+              "rps": 6284,
+              "cold": 0,
+              "p50": "9.94 ms",
+              "p99": "18.82 ms",
+              "memMb": 885,
+              "cores": 1
+            },
+            "comment": {
+              "rps": 7547,
+              "cold": 0,
+              "p50": "8.16 ms",
+              "p99": "16.48 ms",
+              "memMb": 873,
+              "cores": 0.9
+            }
+          }
+        },
+        {
+          "id": "seroni-java-native",
+          "name": "Seroni Java (GraalVM Native PGO)",
+          "short": "Seroni Native PGO",
+          "family": "seroni-java-native",
+          "badge": "GraalVM 25 PGO",
+          "group": "seroni",
+          "startupMs": 71,
+          "idleMb": 8,
+          "peakMb": 23,
+          "metrics": {
+            "text": {
+              "rps": 56414,
+              "cold": 0,
+              "p50": "1.07 ms",
+              "p99": "2.95 ms",
+              "memMb": 14,
+              "cores": 1
+            },
+            "json": {
+              "rps": 56292,
+              "cold": 0,
+              "p50": "1.08 ms",
+              "p99": "2.94 ms",
+              "memMb": 14,
+              "cores": 1
+            },
+            "echo": {
+              "rps": 55796,
+              "cold": 0,
+              "p50": "1.09 ms",
+              "p99": "2.89 ms",
+              "memMb": 14,
+              "cores": 1
+            },
+            "post": {
+              "rps": 20624,
+              "cold": 0,
+              "p50": "2.95 ms",
+              "p99": "6.29 ms",
+              "memMb": 18,
+              "cores": 1
+            },
+            "posts": {
+              "rps": 3874,
+              "cold": 0,
+              "p50": "16.34 ms",
+              "p99": "20.93 ms",
+              "memMb": 23,
+              "cores": 1
+            },
+            "comment": {
+              "rps": 6257,
+              "cold": 0,
+              "p50": "9.91 ms",
+              "p99": "15.70 ms",
+              "memMb": 22,
+              "cores": 1
+            }
+          }
+        },
+        {
+          "id": "seroni-go",
+          "name": "Seroni Go (net/http + pgxpool, GOGC=400)",
+          "short": "Seroni Go",
+          "family": "seroni-go",
+          "badge": "Go 1.27",
+          "group": "seroni",
+          "startupMs": 76,
+          "idleMb": 2,
+          "peakMb": 31,
+          "metrics": {
+            "text": {
+              "rps": 65780,
+              "cold": 0,
+              "p50": "970 µs",
+              "p99": "2.28 ms",
+              "memMb": 20,
+              "cores": 1
+            },
+            "json": {
+              "rps": 58289,
+              "cold": 0,
+              "p50": "1.10 ms",
+              "p99": "2.58 ms",
+              "memMb": 20,
+              "cores": 1
+            },
+            "echo": {
+              "rps": 63260,
+              "cold": 0,
+              "p50": "1.01 ms",
+              "p99": "2.38 ms",
+              "memMb": 20,
+              "cores": 1
+            },
+            "post": {
+              "rps": 22330,
+              "cold": 0,
+              "p50": "2.75 ms",
+              "p99": "5.84 ms",
+              "memMb": 25,
+              "cores": 1
+            },
+            "posts": {
+              "rps": 4705,
+              "cold": 0,
+              "p50": "13.21 ms",
+              "p99": "18.55 ms",
+              "memMb": 31,
+              "cores": 1
+            },
+            "comment": {
+              "rps": 6203,
+              "cold": 0,
+              "p50": "9.78 ms",
+              "p99": "15.38 ms",
+              "memMb": 29,
+              "cores": 1
+            }
+          }
+        },
+        {
+          "id": "seroni-rust",
+          "name": "Seroni Rust (hyper + sqlx)",
+          "short": "Seroni Rust",
+          "family": "seroni-rust",
+          "badge": "Rust 1.100",
+          "group": "seroni",
+          "startupMs": 67,
+          "idleMb": 1,
+          "peakMb": 4,
+          "metrics": {
+            "text": {
+              "rps": 101880,
+              "cold": 0,
+              "p50": "636 µs",
+              "p99": "676 µs",
+              "memMb": 3,
+              "cores": 1
+            },
+            "json": {
+              "rps": 101388,
+              "cold": 0,
+              "p50": "637 µs",
+              "p99": "703 µs",
+              "memMb": 3,
+              "cores": 1
+            },
+            "echo": {
+              "rps": 96495,
+              "cold": 0,
+              "p50": "669 µs",
+              "p99": "734 µs",
+              "memMb": 3,
+              "cores": 1
+            },
+            "post": {
+              "rps": 27965,
+              "cold": 0,
+              "p50": "2.25 ms",
+              "p99": "2.70 ms",
+              "memMb": 4,
+              "cores": 1
+            },
+            "posts": {
+              "rps": 6313,
+              "cold": 0,
+              "p50": "10.15 ms",
+              "p99": "11.04 ms",
+              "memMb": 4,
+              "cores": 1
+            },
+            "comment": {
+              "rps": 6959,
+              "cold": 0,
+              "p50": "8.81 ms",
+              "p99": "13.72 ms",
+              "memMb": 4,
+              "cores": 0.9
+            }
+          }
+        },
+        {
+          "id": "seroni-ts-bun",
+          "name": "Seroni TS (Bun AOT, multi-core SO_REUSEPORT)",
+          "short": "Seroni TS Bun AOT",
+          "family": "seroni-ts-bun",
+          "badge": "Bun 1.4 AOT",
+          "group": "seroni",
+          "startupMs": 79,
+          "idleMb": 5,
+          "peakMb": 28,
+          "metrics": {
+            "text": {
+              "rps": 72404,
+              "cold": 0,
+              "p50": "860 µs",
+              "p99": "1.19 ms",
+              "memMb": 19,
+              "cores": 1
+            },
+            "json": {
+              "rps": 71822,
+              "cold": 0,
+              "p50": "870 µs",
+              "p99": "1.15 ms",
+              "memMb": 15,
+              "cores": 1
+            },
+            "echo": {
+              "rps": 71048,
+              "cold": 0,
+              "p50": "880 µs",
+              "p99": "1.16 ms",
+              "memMb": 16,
+              "cores": 1
+            },
+            "post": {
+              "rps": 30553,
+              "cold": 0,
+              "p50": "2.04 ms",
+              "p99": "2.83 ms",
+              "memMb": 20,
+              "cores": 1
+            },
+            "posts": {
+              "rps": 5398,
+              "cold": 0,
+              "p50": "11.26 ms",
+              "p99": "22.89 ms",
+              "memMb": 28,
+              "cores": 1
+            },
+            "comment": {
+              "rps": 7211,
+              "cold": 0,
+              "p50": "8.46 ms",
+              "p99": "14.54 ms",
+              "memMb": 26,
+              "cores": 0.9
+            }
+          }
+        },
+        {
+          "id": "seroni-ts-node",
+          "name": "Seroni TS (Node uWebSockets.js, multi-core)",
+          "short": "Seroni TS Node",
+          "family": "seroni-ts-node",
+          "badge": "Node 24 uWS",
+          "group": "seroni",
+          "startupMs": 155,
+          "idleMb": 20,
+          "peakMb": 192,
+          "metrics": {
+            "text": {
+              "rps": 47130,
+              "cold": 0,
+              "p50": "1.32 ms",
+              "p99": "1.89 ms",
+              "memMb": 44,
+              "cores": 1
+            },
+            "json": {
+              "rps": 46846,
+              "cold": 0,
+              "p50": "1.34 ms",
+              "p99": "1.55 ms",
+              "memMb": 44,
+              "cores": 1
+            },
+            "echo": {
+              "rps": 45642,
+              "cold": 0,
+              "p50": "1.38 ms",
+              "p99": "1.62 ms",
+              "memMb": 44,
+              "cores": 1
+            },
+            "post": {
+              "rps": 9917,
+              "cold": 0,
+              "p50": "6.05 ms",
+              "p99": "15.99 ms",
+              "memMb": 171,
+              "cores": 1
+            },
+            "posts": {
+              "rps": 2255,
+              "cold": 0,
+              "p50": "25.92 ms",
+              "p99": "52.78 ms",
+              "memMb": 188,
+              "cores": 1
+            },
+            "comment": {
+              "rps": 2376,
+              "cold": 0,
+              "p50": "25.34 ms",
+              "p99": "53.55 ms",
+              "memMb": 192,
+              "cores": 1
+            }
+          }
+        }
+      ],
+      "2": [
+        {
+          "id": "tarva-default-jvm",
+          "name": "Tarva Java (Default JVM)",
+          "short": "Tarva Java JVM",
+          "family": "tarva-jvm",
+          "badge": "Java 27 G1GC",
+          "group": "tarva",
+          "startupMs": 823,
+          "idleMb": 96,
+          "peakMb": 473,
+          "metrics": {
+            "text": {
+              "rps": 133937,
+              "cold": 0,
+              "p50": "472 µs",
+              "p99": "2.78 ms",
+              "memMb": 473,
+              "cores": 2
+            },
+            "json": {
+              "rps": 139621,
+              "cold": 0,
+              "p50": "440 µs",
+              "p99": "1.93 ms",
+              "memMb": 435,
+              "cores": 2
+            },
+            "echo": {
+              "rps": 140676,
+              "cold": 0,
+              "p50": "450 µs",
+              "p99": "1.18 ms",
+              "memMb": 427,
+              "cores": 2
+            },
+            "post": {
+              "rps": 46387,
+              "cold": 0,
+              "p50": "1.36 ms",
+              "p99": "3.32 ms",
+              "memMb": 432,
+              "cores": 2
+            },
+            "posts": {
+              "rps": 9895,
+              "cold": 0,
+              "p50": "6.77 ms",
+              "p99": "14.60 ms",
+              "memMb": 450,
+              "cores": 2
+            },
+            "comment": {
+              "rps": 11102,
+              "cold": 0,
+              "p50": "5.79 ms",
+              "p99": "14.01 ms",
+              "memMb": 454,
+              "cores": 1.8
+            }
+          }
+        },
+        {
+          "id": "tarva-native-pgo",
+          "name": "Tarva Java (Native PGO)",
+          "short": "Tarva Native PGO",
+          "family": "tarva-native",
+          "badge": "GraalVM Native PGO",
+          "group": "tarva",
+          "startupMs": 69,
+          "idleMb": 7,
+          "peakMb": 29,
+          "metrics": {
+            "text": {
+              "rps": 117694,
+              "cold": 0,
+              "p50": "477 µs",
+              "p99": "2.62 ms",
+              "memMb": 15,
+              "cores": 1.9
+            },
+            "json": {
+              "rps": 115701,
+              "cold": 0,
+              "p50": "476 µs",
+              "p99": "2.90 ms",
+              "memMb": 19,
+              "cores": 1.9
+            },
+            "echo": {
+              "rps": 117195,
+              "cold": 0,
+              "p50": "463 µs",
+              "p99": "2.72 ms",
+              "memMb": 16,
+              "cores": 1.9
+            },
+            "post": {
+              "rps": 40763,
+              "cold": 0,
+              "p50": "1.50 ms",
+              "p99": "5.33 ms",
+              "memMb": 26,
+              "cores": 1.9
+            },
+            "posts": {
+              "rps": 7473,
+              "cold": 0,
+              "p50": "8.60 ms",
+              "p99": "18.44 ms",
+              "memMb": 29,
+              "cores": 1.9
+            },
+            "comment": {
+              "rps": 10288,
+              "cold": 0,
+              "p50": "6.17 ms",
+              "p99": "13.80 ms",
+              "memMb": 26,
+              "cores": 1.8
+            }
+          }
+        },
+        {
+          "id": "tarva-ts-bun",
+          "name": "Tarva TS (Bun AOT, multi-core SO_REUSEPORT)",
+          "short": "Tarva TS Bun AOT",
+          "family": "tarva-ts",
+          "badge": "Bun 1.4 AOT",
+          "group": "tarva",
+          "startupMs": 90,
+          "idleMb": 16,
+          "peakMb": 75,
+          "metrics": {
+            "text": {
+              "rps": 174854,
+              "cold": 0,
+              "p50": "370 µs",
+              "p99": "790 µs",
+              "memMb": 39,
+              "cores": 2
+            },
+            "json": {
+              "rps": 171767,
+              "cold": 0,
+              "p50": "356 µs",
+              "p99": "753 µs",
+              "memMb": 35,
+              "cores": 2
+            },
+            "echo": {
+              "rps": 167553,
+              "cold": 0,
+              "p50": "363 µs",
+              "p99": "745 µs",
+              "memMb": 35,
+              "cores": 2
+            },
+            "post": {
+              "rps": 50611,
+              "cold": 0,
+              "p50": "1.21 ms",
+              "p99": "2.10 ms",
+              "memMb": 45,
+              "cores": 2
+            },
+            "posts": {
+              "rps": 7850,
+              "cold": 0,
+              "p50": "7.77 ms",
+              "p99": "15.75 ms",
+              "memMb": 67,
+              "cores": 2
+            },
+            "comment": {
+              "rps": 7801,
+              "cold": 0,
+              "p50": "7.76 ms",
+              "p99": "14.32 ms",
+              "memMb": 75,
+              "cores": 1.8
+            }
+          }
+        },
+        {
+          "id": "tarva-ts-node",
+          "name": "Tarva TS (Node uWebSockets.js, multi-core)",
+          "short": "Tarva TS Node",
+          "family": "tarva-ts-node",
+          "badge": "Node 24 uWS",
+          "group": "tarva",
+          "startupMs": 208,
+          "idleMb": 53,
+          "peakMb": 394,
+          "metrics": {
+            "text": {
+              "rps": 165609,
+              "cold": 0,
+              "p50": "364 µs",
+              "p99": "723 µs",
+              "memMb": 64,
+              "cores": 2
+            },
+            "json": {
+              "rps": 161564,
+              "cold": 0,
+              "p50": "416 µs",
+              "p99": "756 µs",
+              "memMb": 64,
+              "cores": 2
+            },
+            "echo": {
+              "rps": 158245,
+              "cold": 0,
+              "p50": "404 µs",
+              "p99": "822 µs",
+              "memMb": 67,
+              "cores": 2
+            },
+            "post": {
+              "rps": 17967,
+              "cold": 0,
+              "p50": "3.26 ms",
+              "p99": "22.55 ms",
+              "memMb": 357,
+              "cores": 2
+            },
+            "posts": {
+              "rps": 3806,
+              "cold": 0,
+              "p50": "14.70 ms",
+              "p99": "50.08 ms",
+              "memMb": 384,
+              "cores": 2
+            },
+            "comment": {
+              "rps": 3489,
+              "cold": 0,
+              "p50": "16.55 ms",
+              "p99": "42.50 ms",
+              "memMb": 394,
+              "cores": 2
+            }
+          }
+        },
+        {
+          "id": "laravel-rust",
+          "name": "Laravel Rust",
+          "short": "Laravel Rust",
+          "family": "laravel-rust",
+          "badge": "Rust 1.100",
+          "group": "laravel",
+          "startupMs": 69,
+          "idleMb": 14,
+          "peakMb": 23,
+          "metrics": {
+            "text": {
+              "rps": 140227,
+              "cold": 0,
+              "p50": "465 µs",
+              "p99": "708 µs",
+              "memMb": 18,
+              "cores": 2
+            },
+            "json": {
+              "rps": 138644,
+              "cold": 0,
+              "p50": "470 µs",
+              "p99": "706 µs",
+              "memMb": 17,
+              "cores": 2
+            },
+            "echo": {
+              "rps": 132488,
+              "cold": 0,
+              "p50": "487 µs",
+              "p99": "731 µs",
+              "memMb": 17,
+              "cores": 2
+            },
+            "post": {
+              "rps": 37939,
+              "cold": 0,
+              "p50": "1.69 ms",
+              "p99": "2.11 ms",
+              "memMb": 19,
+              "cores": 2
+            },
+            "posts": {
+              "rps": 7878,
+              "cold": 0,
+              "p50": "8.11 ms",
+              "p99": "8.98 ms",
+              "memMb": 23,
+              "cores": 2
+            },
+            "comment": {
+              "rps": 6478,
+              "cold": 0,
+              "p50": "9.62 ms",
+              "p99": "14.24 ms",
+              "memMb": 22,
+              "cores": 1.9
+            }
+          }
+        },
+        {
+          "id": "laravel-go",
+          "name": "Laravel Go (GOGC=400)",
+          "short": "Laravel Go",
+          "family": "laravel-go",
+          "badge": "Go 1.27",
+          "group": "laravel",
+          "startupMs": 63,
+          "idleMb": 3,
+          "peakMb": 46,
+          "metrics": {
+            "text": {
+              "rps": 95058,
+              "cold": 0,
+              "p50": "634 µs",
+              "p99": "17.37 ms",
+              "memMb": 22,
+              "cores": 2
+            },
+            "json": {
+              "rps": 83756,
+              "cold": 0,
+              "p50": "736 µs",
+              "p99": "19.49 ms",
+              "memMb": 22,
+              "cores": 2
+            },
+            "echo": {
+              "rps": 92832,
+              "cold": 0,
+              "p50": "649 µs",
+              "p99": "17.69 ms",
+              "memMb": 22,
+              "cores": 2
+            },
+            "post": {
+              "rps": 26798,
+              "cold": 0,
+              "p50": "2.02 ms",
+              "p99": "9.12 ms",
+              "memMb": 33,
+              "cores": 1.7
+            },
+            "posts": {
+              "rps": 4987,
+              "cold": 0,
+              "p50": "12.00 ms",
+              "p99": "28.95 ms",
+              "memMb": 46,
+              "cores": 1.9
+            },
+            "comment": {
+              "rps": 5941,
+              "cold": 0,
+              "p50": "9.90 ms",
+              "p99": "26.69 ms",
+              "memMb": 39,
+              "cores": 1.7
+            }
+          }
+        },
+        {
+          "id": "seroni-java",
+          "name": "Seroni Java (Vert.x io_uring + VirtualConnectionPool)",
+          "short": "Seroni Java JVM",
+          "family": "seroni-java",
+          "badge": "Java 25 io_uring",
+          "group": "seroni",
+          "startupMs": 902,
+          "idleMb": 104,
+          "peakMb": 688,
+          "metrics": {
+            "text": {
+              "rps": 125720,
+              "cold": 0,
+              "p50": "406 µs",
+              "p99": "3.75 ms",
+              "memMb": 688,
+              "cores": 1.9
+            },
+            "json": {
+              "rps": 135439,
+              "cold": 0,
+              "p50": "404 µs",
+              "p99": "2.95 ms",
+              "memMb": 580,
+              "cores": 1.9
+            },
+            "echo": {
+              "rps": 137935,
+              "cold": 0,
+              "p50": "402 µs",
+              "p99": "2.50 ms",
+              "memMb": 580,
+              "cores": 1.9
+            },
+            "post": {
+              "rps": 41133,
+              "cold": 0,
+              "p50": "1.55 ms",
+              "p99": "3.64 ms",
+              "memMb": 568,
+              "cores": 2
+            },
+            "posts": {
+              "rps": 10381,
+              "cold": 0,
+              "p50": "6.81 ms",
+              "p99": "11.59 ms",
+              "memMb": 574,
+              "cores": 2
+            },
+            "comment": {
+              "rps": 11060,
+              "cold": 0,
+              "p50": "5.93 ms",
+              "p99": "12.00 ms",
+              "memMb": 594,
+              "cores": 1.8
+            }
+          }
+        },
+        {
+          "id": "seroni-java-native",
+          "name": "Seroni Java (GraalVM Native PGO)",
+          "short": "Seroni Native PGO",
+          "family": "seroni-java-native",
+          "badge": "GraalVM 25 PGO",
+          "group": "seroni",
+          "startupMs": 77,
+          "idleMb": 8,
+          "peakMb": 28,
+          "metrics": {
+            "text": {
+              "rps": 104331,
+              "cold": 0,
+              "p50": "574 µs",
+              "p99": "3.15 ms",
+              "memMb": 20,
+              "cores": 1.9
+            },
+            "json": {
+              "rps": 104806,
+              "cold": 0,
+              "p50": "516 µs",
+              "p99": "3.37 ms",
+              "memMb": 21,
+              "cores": 1.9
+            },
+            "echo": {
+              "rps": 104505,
+              "cold": 0,
+              "p50": "544 µs",
+              "p99": "3.03 ms",
+              "memMb": 24,
+              "cores": 1.9
+            },
+            "post": {
+              "rps": 34262,
+              "cold": 0,
+              "p50": "1.82 ms",
+              "p99": "5.54 ms",
+              "memMb": 26,
+              "cores": 1.9
+            },
+            "posts": {
+              "rps": 6170,
+              "cold": 0,
+              "p50": "11.03 ms",
+              "p99": "20.24 ms",
+              "memMb": 27,
+              "cores": 1.9
+            },
+            "comment": {
+              "rps": 9558,
+              "cold": 0,
+              "p50": "6.72 ms",
+              "p99": "13.85 ms",
+              "memMb": 28,
+              "cores": 1.8
+            }
+          }
+        },
+        {
+          "id": "seroni-go",
+          "name": "Seroni Go (net/http + pgxpool, GOGC=400)",
+          "short": "Seroni Go",
+          "family": "seroni-go",
+          "badge": "Go 1.27",
+          "group": "seroni",
+          "startupMs": 75,
+          "idleMb": 3,
+          "peakMb": 32,
+          "metrics": {
+            "text": {
+              "rps": 116253,
+              "cold": 0,
+              "p50": "530 µs",
+              "p99": "2.23 ms",
+              "memMb": 21,
+              "cores": 1.9
+            },
+            "json": {
+              "rps": 105498,
+              "cold": 0,
+              "p50": "585 µs",
+              "p99": "2.23 ms",
+              "memMb": 21,
+              "cores": 2
+            },
+            "echo": {
+              "rps": 113077,
+              "cold": 0,
+              "p50": "545 µs",
+              "p99": "2.26 ms",
+              "memMb": 21,
+              "cores": 1.9
+            },
+            "post": {
+              "rps": 31522,
+              "cold": 0,
+              "p50": "1.80 ms",
+              "p99": "5.74 ms",
+              "memMb": 26,
+              "cores": 1.7
+            },
+            "posts": {
+              "rps": 7222,
+              "cold": 0,
+              "p50": "8.13 ms",
+              "p99": "16.15 ms",
+              "memMb": 32,
+              "cores": 1.8
+            },
+            "comment": {
+              "rps": 7716,
+              "cold": 0,
+              "p50": "8.29 ms",
+              "p99": "13.97 ms",
+              "memMb": 30,
+              "cores": 1.4
+            }
+          }
+        },
+        {
+          "id": "seroni-rust",
+          "name": "Seroni Rust (hyper + sqlx)",
+          "short": "Seroni Rust",
+          "family": "seroni-rust",
+          "badge": "Rust 1.100",
+          "group": "seroni",
+          "startupMs": 66,
+          "idleMb": 1,
+          "peakMb": 5,
+          "metrics": {
+            "text": {
+              "rps": 172329,
+              "cold": 0,
+              "p50": "370 µs",
+              "p99": "561 µs",
+              "memMb": 3,
+              "cores": 2
+            },
+            "json": {
+              "rps": 171489,
+              "cold": 0,
+              "p50": "373 µs",
+              "p99": "565 µs",
+              "memMb": 3,
+              "cores": 2
+            },
+            "echo": {
+              "rps": 161947,
+              "cold": 0,
+              "p50": "404 µs",
+              "p99": "603 µs",
+              "memMb": 3,
+              "cores": 2
+            },
+            "post": {
+              "rps": 38270,
+              "cold": 0,
+              "p50": "1.67 ms",
+              "p99": "1.89 ms",
+              "memMb": 5,
+              "cores": 2
+            },
+            "posts": {
+              "rps": 8912,
+              "cold": 0,
+              "p50": "7.15 ms",
+              "p99": "8.03 ms",
+              "memMb": 5,
+              "cores": 1.9
+            },
+            "comment": {
+              "rps": 9982,
+              "cold": 0,
+              "p50": "5.88 ms",
+              "p99": "11.68 ms",
+              "memMb": 5,
+              "cores": 1.8
+            }
+          }
+        },
+        {
+          "id": "seroni-ts-bun",
+          "name": "Seroni TS (Bun AOT, multi-core SO_REUSEPORT)",
+          "short": "Seroni TS Bun AOT",
+          "family": "seroni-ts-bun",
+          "badge": "Bun 1.4 AOT",
+          "group": "seroni",
+          "startupMs": 87,
+          "idleMb": 15,
+          "peakMb": 57,
+          "metrics": {
+            "text": {
+              "rps": 148022,
+              "cold": 0,
+              "p50": "411 µs",
+              "p99": "850 µs",
+              "memMb": 36,
+              "cores": 2
+            },
+            "json": {
+              "rps": 146768,
+              "cold": 0,
+              "p50": "423 µs",
+              "p99": "890 µs",
+              "memMb": 34,
+              "cores": 2
+            },
+            "echo": {
+              "rps": 143901,
+              "cold": 0,
+              "p50": "422 µs",
+              "p99": "870 µs",
+              "memMb": 35,
+              "cores": 2
+            },
+            "post": {
+              "rps": 53864,
+              "cold": 0,
+              "p50": "1.14 ms",
+              "p99": "1.89 ms",
+              "memMb": 40,
+              "cores": 2
+            },
+            "posts": {
+              "rps": 9162,
+              "cold": 0,
+              "p50": "6.48 ms",
+              "p99": "15.34 ms",
+              "memMb": 57,
+              "cores": 2
+            },
+            "comment": {
+              "rps": 11165,
+              "cold": 0,
+              "p50": "5.21 ms",
+              "p99": "10.92 ms",
+              "memMb": 54,
+              "cores": 1.8
+            }
+          }
+        },
+        {
+          "id": "seroni-ts-node",
+          "name": "Seroni TS (Node uWebSockets.js, multi-core)",
+          "short": "Seroni TS Node",
+          "family": "seroni-ts-node",
+          "badge": "Node 24 uWS",
+          "group": "seroni",
+          "startupMs": 230,
+          "idleMb": 58,
+          "peakMb": 374,
+          "metrics": {
+            "text": {
+              "rps": 94783,
+              "cold": 0,
+              "p50": "736 µs",
+              "p99": "1.49 ms",
+              "memMb": 78,
+              "cores": 2
+            },
+            "json": {
+              "rps": 93389,
+              "cold": 0,
+              "p50": "850 µs",
+              "p99": "1.10 ms",
+              "memMb": 92,
+              "cores": 2
+            },
+            "echo": {
+              "rps": 92941,
+              "cold": 0,
+              "p50": "656 µs",
+              "p99": "1.32 ms",
+              "memMb": 92,
+              "cores": 2
+            },
+            "post": {
+              "rps": 16002,
+              "cold": 0,
+              "p50": "3.74 ms",
+              "p99": "13.59 ms",
+              "memMb": 350,
+              "cores": 2
+            },
+            "posts": {
+              "rps": 3805,
+              "cold": 0,
+              "p50": "15.42 ms",
+              "p99": "42.10 ms",
+              "memMb": 363,
+              "cores": 2
+            },
+            "comment": {
+              "rps": 4210,
+              "cold": 0,
+              "p50": "14.35 ms",
+              "p99": "32.66 ms",
+              "memMb": 374,
+              "cores": 2
+            }
+          }
+        }
+      ],
+      "4": [
+        {
+          "id": "tarva-default-jvm",
+          "name": "Tarva Java (Default JVM)",
+          "short": "Tarva Java JVM",
+          "family": "tarva-jvm",
+          "badge": "Java 27 G1GC",
+          "group": "tarva",
+          "startupMs": 741,
+          "idleMb": 104,
+          "peakMb": 997,
+          "metrics": {
+            "text": {
+              "rps": 256362,
+              "cold": 0,
+              "p50": "223 µs",
+              "p99": "2.48 ms",
+              "memMb": 997,
+              "cores": 4
+            },
+            "json": {
+              "rps": 255988,
+              "cold": 0,
+              "p50": "232 µs",
+              "p99": "1.64 ms",
+              "memMb": 925,
+              "cores": 3.9
+            },
+            "echo": {
+              "rps": 261940,
+              "cold": 0,
+              "p50": "224 µs",
+              "p99": "1.46 ms",
+              "memMb": 792,
+              "cores": 4
+            },
+            "post": {
+              "rps": 93660,
+              "cold": 0,
+              "p50": "611 µs",
+              "p99": "2.44 ms",
+              "memMb": 707,
+              "cores": 3.9
+            },
+            "posts": {
+              "rps": 16715,
+              "cold": 0,
+              "p50": "3.56 ms",
+              "p99": "8.68 ms",
+              "memMb": 702,
+              "cores": 3.6
+            },
+            "comment": {
+              "rps": 13376,
+              "cold": 0,
+              "p50": "4.01 ms",
+              "p99": "16.09 ms",
+              "memMb": 708,
+              "cores": 2.7
+            }
+          }
+        },
+        {
+          "id": "tarva-native-pgo",
+          "name": "Tarva Java (Native PGO)",
+          "short": "Tarva Native PGO",
+          "family": "tarva-native",
+          "badge": "GraalVM Native PGO",
+          "group": "tarva",
+          "startupMs": 71,
+          "idleMb": 7,
+          "peakMb": 38,
+          "metrics": {
+            "text": {
+              "rps": 218102,
+              "cold": 0,
+              "p50": "212 µs",
+              "p99": "2.60 ms",
+              "memMb": 30,
+              "cores": 3.8
+            },
+            "json": {
+              "rps": 225492,
+              "cold": 0,
+              "p50": "198 µs",
+              "p99": "2.75 ms",
+              "memMb": 32,
+              "cores": 3.8
+            },
+            "echo": {
+              "rps": 222492,
+              "cold": 0,
+              "p50": "201 µs",
+              "p99": "2.94 ms",
+              "memMb": 31,
+              "cores": 3.8
+            },
+            "post": {
+              "rps": 78518,
+              "cold": 0,
+              "p50": "730 µs",
+              "p99": "3.73 ms",
+              "memMb": 34,
+              "cores": 3.7
+            },
+            "posts": {
+              "rps": 12191,
+              "cold": 0,
+              "p50": "5.13 ms",
+              "p99": "12.45 ms",
+              "memMb": 38,
+              "cores": 3.1
+            },
+            "comment": {
+              "rps": 12628,
+              "cold": 0,
+              "p50": "4.28 ms",
+              "p99": "14.38 ms",
+              "memMb": 35,
+              "cores": 2.7
+            }
+          }
+        },
+        {
+          "id": "tarva-ts-bun",
+          "name": "Tarva TS (Bun AOT, multi-core SO_REUSEPORT)",
+          "short": "Tarva TS Bun AOT",
+          "family": "tarva-ts",
+          "badge": "Bun 1.4 AOT",
+          "group": "tarva",
+          "startupMs": 89,
+          "idleMb": 28,
+          "peakMb": 139,
+          "metrics": {
+            "text": {
+              "rps": 335601,
+              "cold": 0,
+              "p50": "173 µs",
+              "p99": "828 µs",
+              "memMb": 73,
+              "cores": 4
+            },
+            "json": {
+              "rps": 332300,
+              "cold": 0,
+              "p50": "185 µs",
+              "p99": "676 µs",
+              "memMb": 69,
+              "cores": 4
+            },
+            "echo": {
+              "rps": 322991,
+              "cold": 0,
+              "p50": "185 µs",
+              "p99": "687 µs",
+              "memMb": 70,
+              "cores": 4
+            },
+            "post": {
+              "rps": 104750,
+              "cold": 0,
+              "p50": "543 µs",
+              "p99": "1.89 ms",
+              "memMb": 87,
+              "cores": 4
+            },
+            "posts": {
+              "rps": 12276,
+              "cold": 0,
+              "p50": "4.91 ms",
+              "p99": "11.07 ms",
+              "memMb": 132,
+              "cores": 3.1
+            },
+            "comment": {
+              "rps": 11564,
+              "cold": 0,
+              "p50": "5.16 ms",
+              "p99": "13.29 ms",
+              "memMb": 139,
+              "cores": 2.7
+            }
+          }
+        },
+        {
+          "id": "tarva-ts-node",
+          "name": "Tarva TS (Node uWebSockets.js, multi-core)",
+          "short": "Tarva TS Node",
+          "family": "tarva-ts-node",
+          "badge": "Node 24 uWS",
+          "group": "tarva",
+          "startupMs": 216,
+          "idleMb": 89,
+          "peakMb": 775,
+          "metrics": {
+            "text": {
+              "rps": 318143,
+              "cold": 0,
+              "p50": "185 µs",
+              "p99": "695 µs",
+              "memMb": 108,
+              "cores": 3.9
+            },
+            "json": {
+              "rps": 312982,
+              "cold": 0,
+              "p50": "193 µs",
+              "p99": "493 µs",
+              "memMb": 108,
+              "cores": 4
+            },
+            "echo": {
+              "rps": 309284,
+              "cold": 0,
+              "p50": "186 µs",
+              "p99": "462 µs",
+              "memMb": 109,
+              "cores": 4
+            },
+            "post": {
+              "rps": 37326,
+              "cold": 0,
+              "p50": "1.55 ms",
+              "p99": "11.76 ms",
+              "memMb": 703,
+              "cores": 3.8
+            },
+            "posts": {
+              "rps": 7221,
+              "cold": 0,
+              "p50": "8.04 ms",
+              "p99": "26.89 ms",
+              "memMb": 747,
+              "cores": 3.5
+            },
+            "comment": {
+              "rps": 5624,
+              "cold": 0,
+              "p50": "10.86 ms",
+              "p99": "24.98 ms",
+              "memMb": 775,
+              "cores": 3
+            }
+          }
+        },
+        {
+          "id": "laravel-rust",
+          "name": "Laravel Rust",
+          "short": "Laravel Rust",
+          "family": "laravel-rust",
+          "badge": "Rust 1.100",
+          "group": "laravel",
+          "startupMs": 68,
+          "idleMb": 16,
+          "peakMb": 26,
+          "metrics": {
+            "text": {
+              "rps": 260093,
+              "cold": 0,
+              "p50": "243 µs",
+              "p99": "424 µs",
+              "memMb": 20,
+              "cores": 3.9
+            },
+            "json": {
+              "rps": 256558,
+              "cold": 0,
+              "p50": "246 µs",
+              "p99": "432 µs",
+              "memMb": 19,
+              "cores": 3.9
+            },
+            "echo": {
+              "rps": 242718,
+              "cold": 0,
+              "p50": "260 µs",
+              "p99": "459 µs",
+              "memMb": 19,
+              "cores": 3.9
+            },
+            "post": {
+              "rps": 66062,
+              "cold": 0,
+              "p50": "965 µs",
+              "p99": "1.23 ms",
+              "memMb": 22,
+              "cores": 3.9
+            },
+            "posts": {
+              "rps": 14963,
+              "cold": 0,
+              "p50": "4.22 ms",
+              "p99": "5.25 ms",
+              "memMb": 26,
+              "cores": 3.8
+            },
+            "comment": {
+              "rps": 11598,
+              "cold": 0,
+              "p50": "4.93 ms",
+              "p99": "13.96 ms",
+              "memMb": 25,
+              "cores": 3.3
+            }
+          }
+        },
+        {
+          "id": "laravel-go",
+          "name": "Laravel Go (GOGC=400)",
+          "short": "Laravel Go",
+          "family": "laravel-go",
+          "badge": "Go 1.27",
+          "group": "laravel",
+          "startupMs": 66,
+          "idleMb": 3,
+          "peakMb": 49,
+          "metrics": {
+            "text": {
+              "rps": 181376,
+              "cold": 0,
+              "p50": "308 µs",
+              "p99": "10.22 ms",
+              "memMb": 24,
+              "cores": 3.9
+            },
+            "json": {
+              "rps": 161152,
+              "cold": 0,
+              "p50": "347 µs",
+              "p99": "11.40 ms",
+              "memMb": 23,
+              "cores": 3.9
+            },
+            "echo": {
+              "rps": 177408,
+              "cold": 0,
+              "p50": "315 µs",
+              "p99": "10.21 ms",
+              "memMb": 23,
+              "cores": 3.9
+            },
+            "post": {
+              "rps": 59971,
+              "cold": 0,
+              "p50": "915 µs",
+              "p99": "3.95 ms",
+              "memMb": 38,
+              "cores": 3.9
+            },
+            "posts": {
+              "rps": 11041,
+              "cold": 0,
+              "p50": "5.42 ms",
+              "p99": "12.71 ms",
+              "memMb": 49,
+              "cores": 3.8
+            },
+            "comment": {
+              "rps": 11115,
+              "cold": 0,
+              "p50": "5.25 ms",
+              "p99": "16.86 ms",
+              "memMb": 44,
+              "cores": 3.1
+            }
+          }
+        },
+        {
+          "id": "seroni-java",
+          "name": "Seroni Java (Vert.x io_uring + VirtualConnectionPool)",
+          "short": "Seroni Java JVM",
+          "family": "seroni-java",
+          "badge": "Java 25 io_uring",
+          "group": "seroni",
+          "startupMs": 757,
+          "idleMb": 106,
+          "peakMb": 1034,
+          "metrics": {
+            "text": {
+              "rps": 254692,
+              "cold": 0,
+              "p50": "223 µs",
+              "p99": "2.90 ms",
+              "memMb": 1034,
+              "cores": 3.9
+            },
+            "json": {
+              "rps": 247391,
+              "cold": 0,
+              "p50": "231 µs",
+              "p99": "2.09 ms",
+              "memMb": 865,
+              "cores": 3.9
+            },
+            "echo": {
+              "rps": 250417,
+              "cold": 0,
+              "p50": "230 µs",
+              "p99": "2.27 ms",
+              "memMb": 756,
+              "cores": 3.9
+            },
+            "post": {
+              "rps": 82361,
+              "cold": 0,
+              "p50": "675 µs",
+              "p99": "3.12 ms",
+              "memMb": 757,
+              "cores": 3.9
+            },
+            "posts": {
+              "rps": 16874,
+              "cold": 0,
+              "p50": "4.06 ms",
+              "p99": "5.59 ms",
+              "memMb": 760,
+              "cores": 3.5
+            },
+            "comment": {
+              "rps": 13373,
+              "cold": 0,
+              "p50": "4.40 ms",
+              "p99": "14.90 ms",
+              "memMb": 781,
+              "cores": 2.8
+            }
+          }
+        },
+        {
+          "id": "seroni-java-native",
+          "name": "Seroni Java (GraalVM Native PGO)",
+          "short": "Seroni Native PGO",
+          "family": "seroni-java-native",
+          "badge": "GraalVM 25 PGO",
+          "group": "seroni",
+          "startupMs": 74,
+          "idleMb": 8,
+          "peakMb": 36,
+          "metrics": {
+            "text": {
+              "rps": 201509,
+              "cold": 0,
+              "p50": "205 µs",
+              "p99": "3.21 ms",
+              "memMb": 32,
+              "cores": 3.7
+            },
+            "json": {
+              "rps": 199878,
+              "cold": 0,
+              "p50": "201 µs",
+              "p99": "3.27 ms",
+              "memMb": 33,
+              "cores": 3.7
+            },
+            "echo": {
+              "rps": 197607,
+              "cold": 0,
+              "p50": "206 µs",
+              "p99": "3.10 ms",
+              "memMb": 33,
+              "cores": 3.7
+            },
+            "post": {
+              "rps": 64491,
+              "cold": 0,
+              "p50": "870 µs",
+              "p99": "4.58 ms",
+              "memMb": 34,
+              "cores": 3.6
+            },
+            "posts": {
+              "rps": 10529,
+              "cold": 0,
+              "p50": "6.33 ms",
+              "p99": "10.88 ms",
+              "memMb": 36,
+              "cores": 3.1
+            },
+            "comment": {
+              "rps": 12235,
+              "cold": 0,
+              "p50": "4.69 ms",
+              "p99": "11.67 ms",
+              "memMb": 36,
+              "cores": 2.8
+            }
+          }
+        },
+        {
+          "id": "seroni-go",
+          "name": "Seroni Go (net/http + pgxpool, GOGC=400)",
+          "short": "Seroni Go",
+          "family": "seroni-go",
+          "badge": "Go 1.27",
+          "group": "seroni",
+          "startupMs": 76,
+          "idleMb": 3,
+          "peakMb": 34,
+          "metrics": {
+            "text": {
+              "rps": 224076,
+              "cold": 0,
+              "p50": "264 µs",
+              "p99": "1.18 ms",
+              "memMb": 21,
+              "cores": 3.9
+            },
+            "json": {
+              "rps": 201443,
+              "cold": 0,
+              "p50": "295 µs",
+              "p99": "1.23 ms",
+              "memMb": 22,
+              "cores": 3.9
+            },
+            "echo": {
+              "rps": 217736,
+              "cold": 0,
+              "p50": "272 µs",
+              "p99": "1.18 ms",
+              "memMb": 22,
+              "cores": 3.9
+            },
+            "post": {
+              "rps": 67682,
+              "cold": 0,
+              "p50": "880 µs",
+              "p99": "2.15 ms",
+              "memMb": 28,
+              "cores": 3.9
+            },
+            "posts": {
+              "rps": 14043,
+              "cold": 0,
+              "p50": "4.39 ms",
+              "p99": "6.78 ms",
+              "memMb": 34,
+              "cores": 3.3
+            },
+            "comment": {
+              "rps": 12898,
+              "cold": 0,
+              "p50": "4.34 ms",
+              "p99": "10.74 ms",
+              "memMb": 32,
+              "cores": 2.5
+            }
+          }
+        },
+        {
+          "id": "seroni-rust",
+          "name": "Seroni Rust (hyper + sqlx)",
+          "short": "Seroni Rust",
+          "family": "seroni-rust",
+          "badge": "Rust 1.100",
+          "group": "seroni",
+          "startupMs": 68,
+          "idleMb": 1,
+          "peakMb": 6,
+          "metrics": {
+            "text": {
+              "rps": 311880,
+              "cold": 0,
+              "p50": "200 µs",
+              "p99": "358 µs",
+              "memMb": 3,
+              "cores": 3.8
+            },
+            "json": {
+              "rps": 308961,
+              "cold": 0,
+              "p50": "203 µs",
+              "p99": "365 µs",
+              "memMb": 3,
+              "cores": 3.8
+            },
+            "echo": {
+              "rps": 292200,
+              "cold": 0,
+              "p50": "215 µs",
+              "p99": "379 µs",
+              "memMb": 3,
+              "cores": 3.9
+            },
+            "post": {
+              "rps": 69384,
+              "cold": 0,
+              "p50": "915 µs",
+              "p99": "1.05 ms",
+              "memMb": 6,
+              "cores": 3.8
+            },
+            "posts": {
+              "rps": 15125,
+              "cold": 0,
+              "p50": "4.18 ms",
+              "p99": "5.07 ms",
+              "memMb": 6,
+              "cores": 3.5
+            },
+            "comment": {
+              "rps": 12515,
+              "cold": 0,
+              "p50": "4.54 ms",
+              "p99": "10.46 ms",
+              "memMb": 6,
+              "cores": 2.5
+            }
+          }
+        },
+        {
+          "id": "seroni-ts-bun",
+          "name": "Seroni TS (Bun AOT, multi-core SO_REUSEPORT)",
+          "short": "Seroni TS Bun AOT",
+          "family": "seroni-ts-bun",
+          "badge": "Bun 1.4 AOT",
+          "group": "seroni",
+          "startupMs": 89,
+          "idleMb": 27,
+          "peakMb": 117,
+          "metrics": {
+            "text": {
+              "rps": 288254,
+              "cold": 0,
+              "p50": "199 µs",
+              "p99": "673 µs",
+              "memMb": 72,
+              "cores": 4
+            },
+            "json": {
+              "rps": 284718,
+              "cold": 0,
+              "p50": "218 µs",
+              "p99": "702 µs",
+              "memMb": 68,
+              "cores": 4
+            },
+            "echo": {
+              "rps": 280227,
+              "cold": 0,
+              "p50": "209 µs",
+              "p99": "672 µs",
+              "memMb": 69,
+              "cores": 4
+            },
+            "post": {
+              "rps": 112674,
+              "cold": 0,
+              "p50": "499 µs",
+              "p99": "1.61 ms",
+              "memMb": 79,
+              "cores": 4
+            },
+            "posts": {
+              "rps": 14645,
+              "cold": 0,
+              "p50": "4.08 ms",
+              "p99": "10.23 ms",
+              "memMb": 117,
+              "cores": 3.1
+            },
+            "comment": {
+              "rps": 12991,
+              "cold": 0,
+              "p50": "4.45 ms",
+              "p99": "15.40 ms",
+              "memMb": 99,
+              "cores": 2.1
+            }
+          }
+        },
+        {
+          "id": "seroni-ts-node",
+          "name": "Seroni TS (Node uWebSockets.js, multi-core)",
+          "short": "Seroni TS Node",
+          "family": "seroni-ts-node",
+          "badge": "Node 24 uWS",
+          "group": "seroni",
+          "startupMs": 220,
+          "idleMb": 98,
+          "peakMb": 742,
+          "metrics": {
+            "text": {
+              "rps": 190381,
+              "cold": 0,
+              "p50": "326 µs",
+              "p99": "723 µs",
+              "memMb": 144,
+              "cores": 4
+            },
+            "json": {
+              "rps": 187222,
+              "cold": 0,
+              "p50": "318 µs",
+              "p99": "756 µs",
+              "memMb": 144,
+              "cores": 4
+            },
+            "echo": {
+              "rps": 183199,
+              "cold": 0,
+              "p50": "348 µs",
+              "p99": "742 µs",
+              "memMb": 145,
+              "cores": 4
+            },
+            "post": {
+              "rps": 35404,
+              "cold": 0,
+              "p50": "1.55 ms",
+              "p99": "8.20 ms",
+              "memMb": 681,
+              "cores": 3.8
+            },
+            "posts": {
+              "rps": 6994,
+              "cold": 0,
+              "p50": "8.70 ms",
+              "p99": "20.36 ms",
+              "memMb": 714,
+              "cores": 3.4
+            },
+            "comment": {
+              "rps": 6496,
+              "cold": 0,
+              "p50": "9.31 ms",
+              "p99": "20.21 ms",
+              "memMb": 742,
+              "cores": 2.9
+            }
+          }
+        }
+      ]
+    }
+  },
   "byTier": {
     "1": [
       {
@@ -68,57 +4495,57 @@
         "family": "tarva-jvm",
         "badge": "Java 27 G1GC",
         "group": "tarva",
-        "startupMs": 1555,
-        "idleMb": 94,
-        "peakMb": 739,
+        "startupMs": 1243,
+        "idleMb": 148,
+        "peakMb": 345,
         "metrics": {
           "text": {
-            "rps": 71089,
+            "rps": 55913,
             "cold": 0,
-            "p50": "826 µs",
-            "p99": "4.51 ms",
-            "memMb": 736,
+            "p50": "1.10 ms",
+            "p99": "4.63 ms",
+            "memMb": 322,
             "cores": 1
           },
           "json": {
-            "rps": 77049,
+            "rps": 57596,
             "cold": 0,
-            "p50": "808 µs",
-            "p99": "1.53 ms",
-            "memMb": 739,
+            "p50": "1.09 ms",
+            "p99": "1.87 ms",
+            "memMb": 313,
             "cores": 1
           },
           "echo": {
-            "rps": 76619,
+            "rps": 56566,
             "cold": 0,
-            "p50": "815 µs",
-            "p99": "1.56 ms",
-            "memMb": 684,
+            "p50": "1.13 ms",
+            "p99": "1.85 ms",
+            "memMb": 301,
             "cores": 1
           },
           "post": {
-            "rps": 27103,
+            "rps": 23879,
             "cold": 0,
-            "p50": "2.34 ms",
-            "p99": "4.05 ms",
-            "memMb": 687,
+            "p50": "2.67 ms",
+            "p99": "3.82 ms",
+            "memMb": 327,
             "cores": 1
           },
           "posts": {
-            "rps": 5791,
+            "rps": 6045,
             "cold": 0,
-            "p50": "10.60 ms",
-            "p99": "21.00 ms",
-            "memMb": 675,
+            "p50": "10.46 ms",
+            "p99": "15.87 ms",
+            "memMb": 340,
             "cores": 1
           },
           "comment": {
-            "rps": 7334,
+            "rps": 7805,
             "cold": 0,
-            "p50": "8.28 ms",
-            "p99": "15.29 ms",
-            "memMb": 662,
-            "cores": 0.9
+            "p50": "8.25 ms",
+            "p99": "10.60 ms",
+            "memMb": 345,
+            "cores": 1
           }
         }
       },
@@ -129,56 +4556,56 @@
         "family": "tarva-native",
         "badge": "GraalVM Native PGO",
         "group": "tarva",
-        "startupMs": 72,
+        "startupMs": 57,
         "idleMb": 7,
-        "peakMb": 24,
+        "peakMb": 23,
         "metrics": {
           "text": {
-            "rps": 67179,
+            "rps": 55916,
             "cold": 0,
-            "p50": "930 µs",
-            "p99": "2.08 ms",
+            "p50": "1.11 ms",
+            "p99": "2.16 ms",
             "memMb": 11,
             "cores": 1
           },
           "json": {
-            "rps": 65322,
+            "rps": 53976,
             "cold": 0,
-            "p50": "950 µs",
-            "p99": "2.20 ms",
+            "p50": "1.15 ms",
+            "p99": "2.23 ms",
             "memMb": 11,
             "cores": 1
           },
           "echo": {
-            "rps": 65703,
+            "rps": 55525,
             "cold": 0,
-            "p50": "950 µs",
-            "p99": "2.14 ms",
+            "p50": "1.12 ms",
+            "p99": "2.15 ms",
             "memMb": 11,
             "cores": 1
           },
           "post": {
-            "rps": 24170,
+            "rps": 21564,
             "cold": 0,
-            "p50": "2.52 ms",
-            "p99": "5.47 ms",
-            "memMb": 15,
+            "p50": "2.85 ms",
+            "p99": "5.27 ms",
+            "memMb": 13,
             "cores": 1
           },
           "posts": {
-            "rps": 4789,
+            "rps": 5007,
             "cold": 0,
-            "p50": "13.07 ms",
-            "p99": "17.65 ms",
-            "memMb": 24,
+            "p50": "12.53 ms",
+            "p99": "17.02 ms",
+            "memMb": 23,
             "cores": 1
           },
           "comment": {
-            "rps": 6546,
+            "rps": 7319,
             "cold": 0,
-            "p50": "9.34 ms",
-            "p99": "14.82 ms",
-            "memMb": 16,
+            "p50": "8.61 ms",
+            "p99": "12.16 ms",
+            "memMb": 15,
             "cores": 1
           }
         }
@@ -190,56 +4617,56 @@
         "family": "tarva-ts",
         "badge": "Bun 1.4 AOT",
         "group": "tarva",
-        "startupMs": 77,
-        "idleMb": 5,
-        "peakMb": 38,
+        "startupMs": 57,
+        "idleMb": 7,
+        "peakMb": 40,
         "metrics": {
           "text": {
-            "rps": 86544,
+            "rps": 38446,
             "cold": 0,
-            "p50": "719 µs",
-            "p99": "1.05 ms",
-            "memMb": 16,
+            "p50": "1.62 ms",
+            "p99": "2.24 ms",
+            "memMb": 21,
             "cores": 1
           },
           "json": {
-            "rps": 85054,
+            "rps": 37783,
             "cold": 0,
-            "p50": "734 µs",
-            "p99": "1.02 ms",
-            "memMb": 16,
+            "p50": "1.65 ms",
+            "p99": "2.27 ms",
+            "memMb": 18,
             "cores": 1
           },
           "echo": {
-            "rps": 82489,
+            "rps": 36855,
             "cold": 0,
-            "p50": "755 µs",
-            "p99": "1.09 ms",
-            "memMb": 16,
+            "p50": "1.69 ms",
+            "p99": "2.35 ms",
+            "memMb": 18,
             "cores": 1
           },
           "post": {
-            "rps": 28188,
+            "rps": 17162,
             "cold": 0,
-            "p50": "2.21 ms",
-            "p99": "3.67 ms",
-            "memMb": 23,
+            "p50": "3.62 ms",
+            "p99": "5.50 ms",
+            "memMb": 25,
             "cores": 1
           },
           "posts": {
-            "rps": 4520,
+            "rps": 4104,
             "cold": 0,
-            "p50": "13.78 ms",
-            "p99": "24.11 ms",
-            "memMb": 33,
+            "p50": "15.30 ms",
+            "p99": "25.51 ms",
+            "memMb": 36,
             "cores": 1
           },
           "comment": {
-            "rps": 4953,
+            "rps": 4369,
             "cold": 0,
-            "p50": "12.70 ms",
-            "p99": "18.07 ms",
-            "memMb": 38,
+            "p50": "14.32 ms",
+            "p99": "19.38 ms",
+            "memMb": 40,
             "cores": 1
           }
         }
@@ -251,56 +4678,56 @@
         "family": "tarva-ts-node",
         "badge": "Node 24 uWS",
         "group": "tarva",
-        "startupMs": 144,
+        "startupMs": 112,
         "idleMb": 18,
-        "peakMb": 200,
+        "peakMb": 202,
         "metrics": {
           "text": {
-            "rps": 83644,
+            "rps": 41013,
             "cold": 0,
-            "p50": "743 µs",
-            "p99": "940 µs",
-            "memMb": 27,
+            "p50": "1.53 ms",
+            "p99": "1.83 ms",
+            "memMb": 28,
             "cores": 1
           },
           "json": {
-            "rps": 80647,
+            "rps": 39816,
             "cold": 0,
-            "p50": "770 µs",
-            "p99": "990 µs",
+            "p50": "1.58 ms",
+            "p99": "1.88 ms",
             "memMb": 28,
             "cores": 1
           },
           "echo": {
-            "rps": 80734,
+            "rps": 39652,
             "cold": 0,
-            "p50": "769 µs",
-            "p99": "1.04 ms",
-            "memMb": 34,
+            "p50": "1.59 ms",
+            "p99": "1.88 ms",
+            "memMb": 28,
             "cores": 1
           },
           "post": {
-            "rps": 10572,
+            "rps": 9723,
             "cold": 0,
-            "p50": "5.48 ms",
-            "p99": "24.38 ms",
-            "memMb": 173,
+            "p50": "6.10 ms",
+            "p99": "20.91 ms",
+            "memMb": 172,
             "cores": 1
           },
           "posts": {
-            "rps": 2333,
+            "rps": 2798,
             "cold": 0,
-            "p50": "23.83 ms",
-            "p99": "61.78 ms",
-            "memMb": 197,
+            "p50": "19.83 ms",
+            "p99": "50.87 ms",
+            "memMb": 202,
             "cores": 1
           },
           "comment": {
-            "rps": 1960,
+            "rps": 2278,
             "cold": 0,
-            "p50": "29.47 ms",
-            "p99": "66.00 ms",
-            "memMb": 200,
+            "p50": "25.57 ms",
+            "p99": "54.81 ms",
+            "memMb": 202,
             "cores": 1
           }
         }
@@ -312,56 +4739,56 @@
         "family": "laravel-rust",
         "badge": "Rust 1.100",
         "group": "laravel",
-        "startupMs": 67,
-        "idleMb": 14,
+        "startupMs": 50,
+        "idleMb": 16,
         "peakMb": 21,
         "metrics": {
           "text": {
-            "rps": 82071,
+            "rps": 54122,
             "cold": 0,
-            "p50": "787 µs",
-            "p99": "843 µs",
+            "p50": "1.20 ms",
+            "p99": "1.27 ms",
             "memMb": 16,
             "cores": 1
           },
           "json": {
-            "rps": 79339,
+            "rps": 51814,
             "cold": 0,
-            "p50": "816 µs",
-            "p99": "860 µs",
+            "p50": "1.25 ms",
+            "p99": "1.32 ms",
             "memMb": 16,
             "cores": 1
           },
           "echo": {
-            "rps": 74553,
+            "rps": 50398,
             "cold": 0,
-            "p50": "870 µs",
-            "p99": "940 µs",
+            "p50": "1.29 ms",
+            "p99": "1.36 ms",
             "memMb": 16,
             "cores": 1
           },
           "post": {
-            "rps": 24134,
+            "rps": 18917,
             "cold": 0,
-            "p50": "2.67 ms",
-            "p99": "3.11 ms",
+            "p50": "3.44 ms",
+            "p99": "3.60 ms",
             "memMb": 18,
             "cores": 1
           },
           "posts": {
-            "rps": 5293,
+            "rps": 4927,
             "cold": 0,
-            "p50": "11.90 ms",
-            "p99": "14.44 ms",
+            "p50": "13.09 ms",
+            "p99": "13.82 ms",
             "memMb": 21,
             "cores": 1
           },
           "comment": {
-            "rps": 4230,
+            "rps": 4499,
             "cold": 0,
-            "p50": "14.99 ms",
-            "p99": "17.59 ms",
-            "memMb": 19,
+            "p50": "14.21 ms",
+            "p99": "15.29 ms",
+            "memMb": 20,
             "cores": 1
           }
         }
@@ -373,56 +4800,56 @@
         "family": "laravel-go",
         "badge": "Go 1.27",
         "group": "laravel",
-        "startupMs": 68,
+        "startupMs": 48,
         "idleMb": 3,
         "peakMb": 41,
         "metrics": {
           "text": {
-            "rps": 49247,
+            "rps": 37570,
             "cold": 0,
-            "p50": "1.22 ms",
-            "p99": "3.16 ms",
+            "p50": "1.65 ms",
+            "p99": "3.28 ms",
             "memMb": 21,
             "cores": 1
           },
           "json": {
-            "rps": 43626,
+            "rps": 35302,
             "cold": 0,
-            "p50": "1.38 ms",
-            "p99": "3.38 ms",
+            "p50": "1.75 ms",
+            "p99": "3.48 ms",
             "memMb": 21,
             "cores": 1
           },
           "echo": {
-            "rps": 48044,
+            "rps": 37152,
             "cold": 0,
-            "p50": "1.25 ms",
-            "p99": "3.22 ms",
+            "p50": "1.66 ms",
+            "p99": "3.35 ms",
             "memMb": 21,
             "cores": 1
           },
           "post": {
-            "rps": 18633,
+            "rps": 17080,
             "cold": 0,
-            "p50": "2.94 ms",
-            "p99": "10.70 ms",
+            "p50": "3.24 ms",
+            "p99": "11.44 ms",
             "memMb": 30,
             "cores": 1
           },
           "posts": {
-            "rps": 3031,
+            "rps": 3495,
             "cold": 0,
-            "p50": "19.99 ms",
-            "p99": "44.52 ms",
+            "p50": "17.30 ms",
+            "p99": "39.26 ms",
             "memMb": 41,
             "cores": 1
           },
           "comment": {
-            "rps": 3984,
+            "rps": 4792,
             "cold": 0,
-            "p50": "14.93 ms",
-            "p99": "38.59 ms",
-            "memMb": 40,
+            "p50": "12.38 ms",
+            "p99": "30.95 ms",
+            "memMb": 39,
             "cores": 1
           }
         }
@@ -434,57 +4861,57 @@
         "family": "seroni-java",
         "badge": "Java 25 io_uring",
         "group": "seroni",
-        "startupMs": 1653,
-        "idleMb": 98,
-        "peakMb": 1100,
+        "startupMs": 1346,
+        "idleMb": 139,
+        "peakMb": 586,
         "metrics": {
           "text": {
-            "rps": 69182,
+            "rps": 67420,
             "cold": 0,
-            "p50": "804 µs",
-            "p99": "4.62 ms",
-            "memMb": 1100,
+            "p50": "860 µs",
+            "p99": "4.39 ms",
+            "memMb": 586,
             "cores": 1
           },
           "json": {
-            "rps": 76639,
+            "rps": 71519,
             "cold": 0,
-            "p50": "771 µs",
-            "p99": "2.27 ms",
-            "memMb": 1083,
+            "p50": "842 µs",
+            "p99": "1.97 ms",
+            "memMb": 521,
             "cores": 1
           },
           "echo": {
-            "rps": 76692,
+            "rps": 71356,
             "cold": 0,
-            "p50": "773 µs",
-            "p99": "1.41 ms",
-            "memMb": 979,
+            "p50": "850 µs",
+            "p99": "1.51 ms",
+            "memMb": 485,
             "cores": 1
           },
           "post": {
-            "rps": 25968,
+            "rps": 23583,
             "cold": 0,
-            "p50": "2.46 ms",
-            "p99": "2.98 ms",
-            "memMb": 942,
+            "p50": "2.67 ms",
+            "p99": "3.42 ms",
+            "memMb": 482,
             "cores": 1
           },
           "posts": {
-            "rps": 6284,
+            "rps": 6423,
             "cold": 0,
-            "p50": "9.94 ms",
-            "p99": "18.82 ms",
-            "memMb": 885,
+            "p50": "9.95 ms",
+            "p99": "12.29 ms",
+            "memMb": 485,
             "cores": 1
           },
           "comment": {
-            "rps": 7547,
+            "rps": 7894,
             "cold": 0,
-            "p50": "8.16 ms",
-            "p99": "16.48 ms",
-            "memMb": 873,
-            "cores": 0.9
+            "p50": "8.21 ms",
+            "p99": "13.36 ms",
+            "memMb": 499,
+            "cores": 1
           }
         }
       },
@@ -495,56 +4922,56 @@
         "family": "seroni-java-native",
         "badge": "GraalVM 25 PGO",
         "group": "seroni",
-        "startupMs": 71,
+        "startupMs": 59,
         "idleMb": 8,
         "peakMb": 23,
         "metrics": {
           "text": {
-            "rps": 56414,
+            "rps": 46098,
             "cold": 0,
-            "p50": "1.07 ms",
-            "p99": "2.95 ms",
-            "memMb": 14,
+            "p50": "1.34 ms",
+            "p99": "2.93 ms",
+            "memMb": 11,
             "cores": 1
           },
           "json": {
-            "rps": 56292,
+            "rps": 45294,
             "cold": 0,
-            "p50": "1.08 ms",
-            "p99": "2.94 ms",
-            "memMb": 14,
+            "p50": "1.37 ms",
+            "p99": "2.99 ms",
+            "memMb": 11,
             "cores": 1
           },
           "echo": {
-            "rps": 55796,
+            "rps": 45883,
             "cold": 0,
-            "p50": "1.09 ms",
+            "p50": "1.35 ms",
             "p99": "2.89 ms",
-            "memMb": 14,
+            "memMb": 11,
             "cores": 1
           },
           "post": {
-            "rps": 20624,
+            "rps": 17536,
             "cold": 0,
-            "p50": "2.95 ms",
-            "p99": "6.29 ms",
-            "memMb": 18,
+            "p50": "3.48 ms",
+            "p99": "6.37 ms",
+            "memMb": 16,
             "cores": 1
           },
           "posts": {
-            "rps": 3874,
+            "rps": 3990,
             "cold": 0,
-            "p50": "16.34 ms",
-            "p99": "20.93 ms",
+            "p50": "15.92 ms",
+            "p99": "19.46 ms",
             "memMb": 23,
             "cores": 1
           },
           "comment": {
-            "rps": 6257,
+            "rps": 6766,
             "cold": 0,
-            "p50": "9.91 ms",
-            "p99": "15.70 ms",
-            "memMb": 22,
+            "p50": "9.25 ms",
+            "p99": "13.54 ms",
+            "memMb": 21,
             "cores": 1
           }
         }
@@ -556,56 +4983,56 @@
         "family": "seroni-go",
         "badge": "Go 1.27",
         "group": "seroni",
-        "startupMs": 76,
+        "startupMs": 57,
         "idleMb": 2,
         "peakMb": 31,
         "metrics": {
           "text": {
-            "rps": 65780,
+            "rps": 52236,
             "cold": 0,
-            "p50": "970 µs",
-            "p99": "2.28 ms",
-            "memMb": 20,
+            "p50": "1.23 ms",
+            "p99": "2.63 ms",
+            "memMb": 19,
             "cores": 1
           },
           "json": {
-            "rps": 58289,
+            "rps": 45888,
             "cold": 0,
-            "p50": "1.10 ms",
-            "p99": "2.58 ms",
+            "p50": "1.40 ms",
+            "p99": "3.07 ms",
             "memMb": 20,
             "cores": 1
           },
           "echo": {
-            "rps": 63260,
+            "rps": 51943,
             "cold": 0,
-            "p50": "1.01 ms",
-            "p99": "2.38 ms",
+            "p50": "1.23 ms",
+            "p99": "2.73 ms",
             "memMb": 20,
             "cores": 1
           },
           "post": {
-            "rps": 22330,
+            "rps": 20304,
             "cold": 0,
-            "p50": "2.75 ms",
-            "p99": "5.84 ms",
-            "memMb": 25,
+            "p50": "2.98 ms",
+            "p99": "5.96 ms",
+            "memMb": 24,
             "cores": 1
           },
           "posts": {
-            "rps": 4705,
+            "rps": 5441,
             "cold": 0,
-            "p50": "13.21 ms",
-            "p99": "18.55 ms",
+            "p50": "11.38 ms",
+            "p99": "15.99 ms",
             "memMb": 31,
             "cores": 1
           },
           "comment": {
-            "rps": 6203,
+            "rps": 7557,
             "cold": 0,
-            "p50": "9.78 ms",
-            "p99": "15.38 ms",
-            "memMb": 29,
+            "p50": "8.19 ms",
+            "p99": "11.93 ms",
+            "memMb": 27,
             "cores": 1
           }
         }
@@ -617,57 +5044,57 @@
         "family": "seroni-rust",
         "badge": "Rust 1.100",
         "group": "seroni",
-        "startupMs": 67,
+        "startupMs": 50,
         "idleMb": 1,
         "peakMb": 4,
         "metrics": {
           "text": {
-            "rps": 101880,
+            "rps": 77814,
             "cold": 0,
-            "p50": "636 µs",
-            "p99": "676 µs",
+            "p50": "833 µs",
+            "p99": "890 µs",
             "memMb": 3,
             "cores": 1
           },
           "json": {
-            "rps": 101388,
+            "rps": 76296,
             "cold": 0,
-            "p50": "637 µs",
-            "p99": "703 µs",
+            "p50": "850 µs",
+            "p99": "910 µs",
             "memMb": 3,
             "cores": 1
           },
           "echo": {
-            "rps": 96495,
+            "rps": 73012,
             "cold": 0,
-            "p50": "669 µs",
-            "p99": "734 µs",
+            "p50": "890 µs",
+            "p99": "940 µs",
             "memMb": 3,
             "cores": 1
           },
           "post": {
-            "rps": 27965,
+            "rps": 25128,
             "cold": 0,
-            "p50": "2.25 ms",
-            "p99": "2.70 ms",
+            "p50": "2.56 ms",
+            "p99": "2.71 ms",
             "memMb": 4,
             "cores": 1
           },
           "posts": {
-            "rps": 6313,
+            "rps": 7541,
             "cold": 0,
-            "p50": "10.15 ms",
-            "p99": "11.04 ms",
+            "p50": "8.50 ms",
+            "p99": "9.00 ms",
             "memMb": 4,
             "cores": 1
           },
           "comment": {
-            "rps": 6959,
+            "rps": 8534,
             "cold": 0,
-            "p50": "8.81 ms",
-            "p99": "13.72 ms",
+            "p50": "7.49 ms",
+            "p99": "8.16 ms",
             "memMb": 4,
-            "cores": 0.9
+            "cores": 1
           }
         }
       },
@@ -678,57 +5105,57 @@
         "family": "seroni-ts-bun",
         "badge": "Bun 1.4 AOT",
         "group": "seroni",
-        "startupMs": 79,
-        "idleMb": 5,
-        "peakMb": 28,
+        "startupMs": 66,
+        "idleMb": 7,
+        "peakMb": 30,
         "metrics": {
           "text": {
-            "rps": 72404,
+            "rps": 35222,
             "cold": 0,
-            "p50": "860 µs",
-            "p99": "1.19 ms",
-            "memMb": 19,
-            "cores": 1
-          },
-          "json": {
-            "rps": 71822,
-            "cold": 0,
-            "p50": "870 µs",
-            "p99": "1.15 ms",
-            "memMb": 15,
-            "cores": 1
-          },
-          "echo": {
-            "rps": 71048,
-            "cold": 0,
-            "p50": "880 µs",
-            "p99": "1.16 ms",
-            "memMb": 16,
-            "cores": 1
-          },
-          "post": {
-            "rps": 30553,
-            "cold": 0,
-            "p50": "2.04 ms",
-            "p99": "2.83 ms",
+            "p50": "1.77 ms",
+            "p99": "2.40 ms",
             "memMb": 20,
             "cores": 1
           },
-          "posts": {
-            "rps": 5398,
+          "json": {
+            "rps": 34792,
             "cold": 0,
-            "p50": "11.26 ms",
-            "p99": "22.89 ms",
-            "memMb": 28,
+            "p50": "1.79 ms",
+            "p99": "2.44 ms",
+            "memMb": 17,
+            "cores": 1
+          },
+          "echo": {
+            "rps": 34328,
+            "cold": 0,
+            "p50": "1.82 ms",
+            "p99": "2.48 ms",
+            "memMb": 18,
+            "cores": 1
+          },
+          "post": {
+            "rps": 18244,
+            "cold": 0,
+            "p50": "3.48 ms",
+            "p99": "4.62 ms",
+            "memMb": 24,
+            "cores": 1
+          },
+          "posts": {
+            "rps": 5055,
+            "cold": 0,
+            "p50": "12.12 ms",
+            "p99": "23.38 ms",
+            "memMb": 30,
             "cores": 1
           },
           "comment": {
-            "rps": 7211,
+            "rps": 6221,
             "cold": 0,
-            "p50": "8.46 ms",
-            "p99": "14.54 ms",
-            "memMb": 26,
-            "cores": 0.9
+            "p50": "10.05 ms",
+            "p99": "13.30 ms",
+            "memMb": 29,
+            "cores": 1
           }
         }
       },
@@ -739,55 +5166,55 @@
         "family": "seroni-ts-node",
         "badge": "Node 24 uWS",
         "group": "seroni",
-        "startupMs": 155,
+        "startupMs": 131,
         "idleMb": 20,
         "peakMb": 192,
         "metrics": {
           "text": {
-            "rps": 47130,
+            "rps": 24976,
             "cold": 0,
-            "p50": "1.32 ms",
-            "p99": "1.89 ms",
-            "memMb": 44,
+            "p50": "2.52 ms",
+            "p99": "2.79 ms",
+            "memMb": 38,
             "cores": 1
           },
           "json": {
-            "rps": 46846,
+            "rps": 24737,
             "cold": 0,
-            "p50": "1.34 ms",
-            "p99": "1.55 ms",
-            "memMb": 44,
+            "p50": "2.56 ms",
+            "p99": "2.85 ms",
+            "memMb": 38,
             "cores": 1
           },
           "echo": {
-            "rps": 45642,
+            "rps": 24320,
             "cold": 0,
-            "p50": "1.38 ms",
-            "p99": "1.62 ms",
-            "memMb": 44,
+            "p50": "2.60 ms",
+            "p99": "2.87 ms",
+            "memMb": 38,
             "cores": 1
           },
           "post": {
-            "rps": 9917,
+            "rps": 8993,
             "cold": 0,
-            "p50": "6.05 ms",
-            "p99": "15.99 ms",
-            "memMb": 171,
+            "p50": "6.72 ms",
+            "p99": "16.36 ms",
+            "memMb": 167,
             "cores": 1
           },
           "posts": {
-            "rps": 2255,
+            "rps": 2586,
             "cold": 0,
-            "p50": "25.92 ms",
-            "p99": "52.78 ms",
+            "p50": "22.44 ms",
+            "p99": "48.48 ms",
             "memMb": 188,
             "cores": 1
           },
           "comment": {
-            "rps": 2376,
+            "rps": 2643,
             "cold": 0,
-            "p50": "25.34 ms",
-            "p99": "53.55 ms",
+            "p50": "22.67 ms",
+            "p99": "40.96 ms",
             "memMb": 192,
             "cores": 1
           }
@@ -802,57 +5229,57 @@
         "family": "tarva-jvm",
         "badge": "Java 27 G1GC",
         "group": "tarva",
-        "startupMs": 823,
-        "idleMb": 96,
-        "peakMb": 473,
+        "startupMs": 722,
+        "idleMb": 152,
+        "peakMb": 359,
         "metrics": {
           "text": {
-            "rps": 133937,
+            "rps": 108705,
             "cold": 0,
-            "p50": "472 µs",
-            "p99": "2.78 ms",
-            "memMb": 473,
+            "p50": "589 µs",
+            "p99": "1.59 ms",
+            "memMb": 324,
             "cores": 2
           },
           "json": {
-            "rps": 139621,
+            "rps": 104109,
             "cold": 0,
-            "p50": "440 µs",
-            "p99": "1.93 ms",
-            "memMb": 435,
+            "p50": "643 µs",
+            "p99": "1.23 ms",
+            "memMb": 310,
             "cores": 2
           },
           "echo": {
-            "rps": 140676,
+            "rps": 105665,
             "cold": 0,
-            "p50": "450 µs",
-            "p99": "1.18 ms",
-            "memMb": 427,
+            "p50": "630 µs",
+            "p99": "1.14 ms",
+            "memMb": 310,
             "cores": 2
           },
           "post": {
-            "rps": 46387,
+            "rps": 45467,
             "cold": 0,
-            "p50": "1.36 ms",
-            "p99": "3.32 ms",
-            "memMb": 432,
+            "p50": "1.39 ms",
+            "p99": "3.06 ms",
+            "memMb": 347,
             "cores": 2
           },
           "posts": {
-            "rps": 9895,
+            "rps": 11218,
             "cold": 0,
-            "p50": "6.77 ms",
-            "p99": "14.60 ms",
-            "memMb": 450,
+            "p50": "6.12 ms",
+            "p99": "12.68 ms",
+            "memMb": 356,
             "cores": 2
           },
           "comment": {
-            "rps": 11102,
+            "rps": 13672,
             "cold": 0,
-            "p50": "5.79 ms",
-            "p99": "14.01 ms",
-            "memMb": 454,
-            "cores": 1.8
+            "p50": "5.12 ms",
+            "p99": "9.34 ms",
+            "memMb": 359,
+            "cores": 2
           }
         }
       },
@@ -863,57 +5290,57 @@
         "family": "tarva-native",
         "badge": "GraalVM Native PGO",
         "group": "tarva",
-        "startupMs": 69,
+        "startupMs": 54,
         "idleMb": 7,
-        "peakMb": 29,
+        "peakMb": 28,
         "metrics": {
           "text": {
-            "rps": 117694,
+            "rps": 106638,
             "cold": 0,
-            "p50": "477 µs",
-            "p99": "2.62 ms",
+            "p50": "590 µs",
+            "p99": "1.49 ms",
+            "memMb": 15,
+            "cores": 2
+          },
+          "json": {
+            "rps": 102060,
+            "cold": 0,
+            "p50": "616 µs",
+            "p99": "1.83 ms",
             "memMb": 15,
             "cores": 1.9
           },
-          "json": {
-            "rps": 115701,
-            "cold": 0,
-            "p50": "476 µs",
-            "p99": "2.90 ms",
-            "memMb": 19,
-            "cores": 1.9
-          },
           "echo": {
-            "rps": 117195,
+            "rps": 104740,
             "cold": 0,
-            "p50": "463 µs",
-            "p99": "2.72 ms",
-            "memMb": 16,
+            "p50": "598 µs",
+            "p99": "1.74 ms",
+            "memMb": 15,
             "cores": 1.9
           },
           "post": {
-            "rps": 40763,
+            "rps": 42510,
             "cold": 0,
-            "p50": "1.50 ms",
-            "p99": "5.33 ms",
-            "memMb": 26,
+            "p50": "1.44 ms",
+            "p99": "4.33 ms",
+            "memMb": 24,
             "cores": 1.9
           },
           "posts": {
-            "rps": 7473,
+            "rps": 8873,
             "cold": 0,
-            "p50": "8.60 ms",
-            "p99": "18.44 ms",
-            "memMb": 29,
-            "cores": 1.9
+            "p50": "7.24 ms",
+            "p99": "15.01 ms",
+            "memMb": 28,
+            "cores": 1.8
           },
           "comment": {
-            "rps": 10288,
+            "rps": 13371,
             "cold": 0,
-            "p50": "6.17 ms",
-            "p99": "13.80 ms",
+            "p50": "4.88 ms",
+            "p99": "9.36 ms",
             "memMb": 26,
-            "cores": 1.8
+            "cores": 1.9
           }
         }
       },
@@ -924,57 +5351,57 @@
         "family": "tarva-ts",
         "badge": "Bun 1.4 AOT",
         "group": "tarva",
-        "startupMs": 90,
-        "idleMb": 16,
-        "peakMb": 75,
+        "startupMs": 69,
+        "idleMb": 23,
+        "peakMb": 80,
         "metrics": {
           "text": {
-            "rps": 174854,
+            "rps": 77273,
             "cold": 0,
-            "p50": "370 µs",
-            "p99": "790 µs",
-            "memMb": 39,
+            "p50": "801 µs",
+            "p99": "1.52 ms",
+            "memMb": 48,
             "cores": 2
           },
           "json": {
-            "rps": 171767,
+            "rps": 75474,
             "cold": 0,
-            "p50": "356 µs",
-            "p99": "753 µs",
-            "memMb": 35,
+            "p50": "845 µs",
+            "p99": "1.55 ms",
+            "memMb": 42,
             "cores": 2
           },
           "echo": {
-            "rps": 167553,
+            "rps": 73726,
             "cold": 0,
-            "p50": "363 µs",
-            "p99": "745 µs",
-            "memMb": 35,
+            "p50": "860 µs",
+            "p99": "1.60 ms",
+            "memMb": 42,
             "cores": 2
           },
           "post": {
-            "rps": 50611,
+            "rps": 34408,
             "cold": 0,
-            "p50": "1.21 ms",
-            "p99": "2.10 ms",
-            "memMb": 45,
+            "p50": "1.81 ms",
+            "p99": "2.96 ms",
+            "memMb": 51,
             "cores": 2
           },
           "posts": {
-            "rps": 7850,
+            "rps": 8167,
             "cold": 0,
-            "p50": "7.77 ms",
+            "p50": "7.39 ms",
             "p99": "15.75 ms",
-            "memMb": 67,
+            "memMb": 70,
             "cores": 2
           },
           "comment": {
-            "rps": 7801,
+            "rps": 8874,
             "cold": 0,
-            "p50": "7.76 ms",
-            "p99": "14.32 ms",
-            "memMb": 75,
-            "cores": 1.8
+            "p50": "7.17 ms",
+            "p99": "10.26 ms",
+            "memMb": 80,
+            "cores": 2
           }
         }
       },
@@ -985,56 +5412,56 @@
         "family": "tarva-ts-node",
         "badge": "Node 24 uWS",
         "group": "tarva",
-        "startupMs": 208,
-        "idleMb": 53,
-        "peakMb": 394,
+        "startupMs": 166,
+        "idleMb": 54,
+        "peakMb": 392,
         "metrics": {
           "text": {
-            "rps": 165609,
+            "rps": 83881,
             "cold": 0,
-            "p50": "364 µs",
-            "p99": "723 µs",
-            "memMb": 64,
+            "p50": "784 µs",
+            "p99": "1.06 ms",
+            "memMb": 66,
             "cores": 2
           },
           "json": {
-            "rps": 161564,
+            "rps": 81598,
             "cold": 0,
-            "p50": "416 µs",
-            "p99": "756 µs",
-            "memMb": 64,
-            "cores": 2
-          },
-          "echo": {
-            "rps": 158245,
-            "cold": 0,
-            "p50": "404 µs",
-            "p99": "822 µs",
+            "p50": "783 µs",
+            "p99": "1.05 ms",
             "memMb": 67,
             "cores": 2
           },
-          "post": {
-            "rps": 17967,
+          "echo": {
+            "rps": 80807,
             "cold": 0,
-            "p50": "3.26 ms",
-            "p99": "22.55 ms",
-            "memMb": 357,
+            "p50": "795 µs",
+            "p99": "1.06 ms",
+            "memMb": 66,
+            "cores": 2
+          },
+          "post": {
+            "rps": 18606,
+            "cold": 0,
+            "p50": "3.71 ms",
+            "p99": "15.15 ms",
+            "memMb": 352,
             "cores": 2
           },
           "posts": {
-            "rps": 3806,
+            "rps": 5463,
             "cold": 0,
-            "p50": "14.70 ms",
-            "p99": "50.08 ms",
-            "memMb": 384,
+            "p50": "10.42 ms",
+            "p99": "35.85 ms",
+            "memMb": 380,
             "cores": 2
           },
           "comment": {
-            "rps": 3489,
+            "rps": 4248,
             "cold": 0,
-            "p50": "16.55 ms",
-            "p99": "42.50 ms",
-            "memMb": 394,
+            "p50": "13.77 ms",
+            "p99": "31.65 ms",
+            "memMb": 392,
             "cores": 2
           }
         }
@@ -1046,57 +5473,57 @@
         "family": "laravel-rust",
         "badge": "Rust 1.100",
         "group": "laravel",
-        "startupMs": 69,
-        "idleMb": 14,
-        "peakMb": 23,
+        "startupMs": 51,
+        "idleMb": 16,
+        "peakMb": 22,
         "metrics": {
           "text": {
-            "rps": 140227,
+            "rps": 99584,
             "cold": 0,
-            "p50": "465 µs",
-            "p99": "708 µs",
+            "p50": "648 µs",
+            "p99": "970 µs",
             "memMb": 18,
             "cores": 2
           },
           "json": {
-            "rps": 138644,
+            "rps": 97838,
             "cold": 0,
-            "p50": "470 µs",
-            "p99": "706 µs",
-            "memMb": 17,
+            "p50": "661 µs",
+            "p99": "990 µs",
+            "memMb": 18,
             "cores": 2
           },
           "echo": {
-            "rps": 132488,
+            "rps": 92894,
             "cold": 0,
-            "p50": "487 µs",
-            "p99": "731 µs",
+            "p50": "703 µs",
+            "p99": "1.04 ms",
             "memMb": 17,
             "cores": 2
           },
           "post": {
-            "rps": 37939,
+            "rps": 31095,
             "cold": 0,
-            "p50": "1.69 ms",
-            "p99": "2.11 ms",
+            "p50": "2.06 ms",
+            "p99": "2.52 ms",
             "memMb": 19,
             "cores": 2
           },
           "posts": {
-            "rps": 7878,
+            "rps": 8782,
             "cold": 0,
-            "p50": "8.11 ms",
-            "p99": "8.98 ms",
-            "memMb": 23,
+            "p50": "7.28 ms",
+            "p99": "7.96 ms",
+            "memMb": 22,
             "cores": 2
           },
           "comment": {
-            "rps": 6478,
+            "rps": 7821,
             "cold": 0,
-            "p50": "9.62 ms",
-            "p99": "14.24 ms",
+            "p50": "8.17 ms",
+            "p99": "8.95 ms",
             "memMb": 22,
-            "cores": 1.9
+            "cores": 2
           }
         }
       },
@@ -1107,57 +5534,57 @@
         "family": "laravel-go",
         "badge": "Go 1.27",
         "group": "laravel",
-        "startupMs": 63,
+        "startupMs": 49,
         "idleMb": 3,
         "peakMb": 46,
         "metrics": {
           "text": {
-            "rps": 95058,
+            "rps": 74470,
             "cold": 0,
-            "p50": "634 µs",
-            "p99": "17.37 ms",
+            "p50": "823 µs",
+            "p99": "25.64 ms",
             "memMb": 22,
             "cores": 2
           },
           "json": {
-            "rps": 83756,
+            "rps": 68563,
             "cold": 0,
-            "p50": "736 µs",
-            "p99": "19.49 ms",
+            "p50": "900 µs",
+            "p99": "27.30 ms",
             "memMb": 22,
             "cores": 2
           },
           "echo": {
-            "rps": 92832,
+            "rps": 73085,
             "cold": 0,
-            "p50": "649 µs",
-            "p99": "17.69 ms",
+            "p50": "848 µs",
+            "p99": "26.66 ms",
             "memMb": 22,
             "cores": 2
           },
           "post": {
-            "rps": 26798,
+            "rps": 28135,
             "cold": 0,
-            "p50": "2.02 ms",
-            "p99": "9.12 ms",
-            "memMb": 33,
-            "cores": 1.7
+            "p50": "1.94 ms",
+            "p99": "8.45 ms",
+            "memMb": 34,
+            "cores": 1.8
           },
           "posts": {
-            "rps": 4987,
+            "rps": 6363,
             "cold": 0,
-            "p50": "12.00 ms",
-            "p99": "28.95 ms",
+            "p50": "9.37 ms",
+            "p99": "22.89 ms",
             "memMb": 46,
             "cores": 1.9
           },
           "comment": {
-            "rps": 5941,
+            "rps": 7595,
             "cold": 0,
-            "p50": "9.90 ms",
-            "p99": "26.69 ms",
+            "p50": "7.71 ms",
+            "p99": "22.19 ms",
             "memMb": 39,
-            "cores": 1.7
+            "cores": 1.6
           }
         }
       },
@@ -1168,57 +5595,57 @@
         "family": "seroni-java",
         "badge": "Java 25 io_uring",
         "group": "seroni",
-        "startupMs": 902,
-        "idleMb": 104,
-        "peakMb": 688,
+        "startupMs": 756,
+        "idleMb": 156,
+        "peakMb": 387,
         "metrics": {
           "text": {
-            "rps": 125720,
+            "rps": 134083,
             "cold": 0,
-            "p50": "406 µs",
-            "p99": "3.75 ms",
-            "memMb": 688,
+            "p50": "417 µs",
+            "p99": "1.26 ms",
+            "memMb": 340,
             "cores": 1.9
           },
           "json": {
-            "rps": 135439,
+            "rps": 133701,
             "cold": 0,
-            "p50": "404 µs",
-            "p99": "2.95 ms",
-            "memMb": 580,
+            "p50": "426 µs",
+            "p99": "1.08 ms",
+            "memMb": 346,
             "cores": 1.9
           },
           "echo": {
-            "rps": 137935,
+            "rps": 136781,
             "cold": 0,
-            "p50": "402 µs",
-            "p99": "2.50 ms",
-            "memMb": 580,
+            "p50": "415 µs",
+            "p99": "860 µs",
+            "memMb": 346,
             "cores": 1.9
           },
           "post": {
-            "rps": 41133,
+            "rps": 41039,
             "cold": 0,
             "p50": "1.55 ms",
-            "p99": "3.64 ms",
-            "memMb": 568,
+            "p99": "3.67 ms",
+            "memMb": 369,
             "cores": 2
           },
           "posts": {
-            "rps": 10381,
+            "rps": 11897,
             "cold": 0,
-            "p50": "6.81 ms",
-            "p99": "11.59 ms",
-            "memMb": 574,
+            "p50": "6.02 ms",
+            "p99": "9.76 ms",
+            "memMb": 372,
             "cores": 2
           },
           "comment": {
-            "rps": 11060,
+            "rps": 12953,
             "cold": 0,
-            "p50": "5.93 ms",
-            "p99": "12.00 ms",
-            "memMb": 594,
-            "cores": 1.8
+            "p50": "5.37 ms",
+            "p99": "7.62 ms",
+            "memMb": 387,
+            "cores": 2
           }
         }
       },
@@ -1229,57 +5656,57 @@
         "family": "seroni-java-native",
         "badge": "GraalVM 25 PGO",
         "group": "seroni",
-        "startupMs": 77,
+        "startupMs": 65,
         "idleMb": 8,
         "peakMb": 28,
         "metrics": {
           "text": {
-            "rps": 104331,
+            "rps": 88592,
             "cold": 0,
-            "p50": "574 µs",
-            "p99": "3.15 ms",
-            "memMb": 20,
+            "p50": "719 µs",
+            "p99": "2.51 ms",
+            "memMb": 19,
             "cores": 1.9
           },
           "json": {
-            "rps": 104806,
+            "rps": 87047,
             "cold": 0,
-            "p50": "516 µs",
-            "p99": "3.37 ms",
-            "memMb": 21,
+            "p50": "739 µs",
+            "p99": "2.66 ms",
+            "memMb": 18,
             "cores": 1.9
           },
           "echo": {
-            "rps": 104505,
+            "rps": 87528,
             "cold": 0,
-            "p50": "544 µs",
-            "p99": "3.03 ms",
-            "memMb": 24,
+            "p50": "726 µs",
+            "p99": "2.64 ms",
+            "memMb": 19,
             "cores": 1.9
           },
           "post": {
-            "rps": 34262,
+            "rps": 33604,
             "cold": 0,
-            "p50": "1.82 ms",
-            "p99": "5.54 ms",
+            "p50": "1.87 ms",
+            "p99": "5.05 ms",
             "memMb": 26,
             "cores": 1.9
           },
           "posts": {
-            "rps": 6170,
+            "rps": 7366,
             "cold": 0,
-            "p50": "11.03 ms",
-            "p99": "20.24 ms",
+            "p50": "9.31 ms",
+            "p99": "15.36 ms",
             "memMb": 27,
             "cores": 1.9
           },
           "comment": {
-            "rps": 9558,
+            "rps": 12456,
             "cold": 0,
-            "p50": "6.72 ms",
-            "p99": "13.85 ms",
+            "p50": "5.27 ms",
+            "p99": "9.21 ms",
             "memMb": 28,
-            "cores": 1.8
+            "cores": 1.9
           }
         }
       },
@@ -1290,57 +5717,57 @@
         "family": "seroni-go",
         "badge": "Go 1.27",
         "group": "seroni",
-        "startupMs": 75,
+        "startupMs": 54,
         "idleMb": 3,
         "peakMb": 32,
         "metrics": {
           "text": {
-            "rps": 116253,
+            "rps": 95012,
             "cold": 0,
-            "p50": "530 µs",
-            "p99": "2.23 ms",
+            "p50": "652 µs",
+            "p99": "2.45 ms",
             "memMb": 21,
             "cores": 1.9
           },
           "json": {
-            "rps": 105498,
+            "rps": 84116,
             "cold": 0,
-            "p50": "585 µs",
-            "p99": "2.23 ms",
+            "p50": "745 µs",
+            "p99": "2.66 ms",
             "memMb": 21,
             "cores": 2
           },
           "echo": {
-            "rps": 113077,
+            "rps": 93076,
             "cold": 0,
-            "p50": "545 µs",
-            "p99": "2.26 ms",
+            "p50": "668 µs",
+            "p99": "2.63 ms",
             "memMb": 21,
             "cores": 1.9
           },
           "post": {
-            "rps": 31522,
+            "rps": 33299,
             "cold": 0,
-            "p50": "1.80 ms",
-            "p99": "5.74 ms",
+            "p50": "1.73 ms",
+            "p99": "5.63 ms",
             "memMb": 26,
-            "cores": 1.7
+            "cores": 1.8
           },
           "posts": {
-            "rps": 7222,
+            "rps": 9220,
             "cold": 0,
-            "p50": "8.13 ms",
-            "p99": "16.15 ms",
+            "p50": "6.21 ms",
+            "p99": "13.34 ms",
             "memMb": 32,
             "cores": 1.8
           },
           "comment": {
-            "rps": 7716,
+            "rps": 9041,
             "cold": 0,
-            "p50": "8.29 ms",
-            "p99": "13.97 ms",
+            "p50": "7.01 ms",
+            "p99": "11.84 ms",
             "memMb": 30,
-            "cores": 1.4
+            "cores": 1.3
           }
         }
       },
@@ -1351,57 +5778,57 @@
         "family": "seroni-rust",
         "badge": "Rust 1.100",
         "group": "seroni",
-        "startupMs": 66,
+        "startupMs": 48,
         "idleMb": 1,
         "peakMb": 5,
         "metrics": {
           "text": {
-            "rps": 172329,
+            "rps": 144460,
             "cold": 0,
-            "p50": "370 µs",
-            "p99": "561 µs",
+            "p50": "452 µs",
+            "p99": "676 µs",
             "memMb": 3,
             "cores": 2
           },
           "json": {
-            "rps": 171489,
+            "rps": 144302,
             "cold": 0,
-            "p50": "373 µs",
-            "p99": "565 µs",
+            "p50": "453 µs",
+            "p99": "677 µs",
             "memMb": 3,
             "cores": 2
           },
           "echo": {
-            "rps": 161947,
+            "rps": 139236,
             "cold": 0,
-            "p50": "404 µs",
-            "p99": "603 µs",
+            "p50": "469 µs",
+            "p99": "701 µs",
             "memMb": 3,
             "cores": 2
           },
           "post": {
-            "rps": 38270,
+            "rps": 40552,
             "cold": 0,
-            "p50": "1.67 ms",
-            "p99": "1.89 ms",
-            "memMb": 5,
+            "p50": "1.58 ms",
+            "p99": "1.77 ms",
+            "memMb": 4,
             "cores": 2
           },
           "posts": {
-            "rps": 8912,
+            "rps": 11337,
             "cold": 0,
-            "p50": "7.15 ms",
-            "p99": "8.03 ms",
+            "p50": "5.64 ms",
+            "p99": "6.31 ms",
             "memMb": 5,
             "cores": 1.9
           },
           "comment": {
-            "rps": 9982,
+            "rps": 12934,
             "cold": 0,
-            "p50": "5.88 ms",
-            "p99": "11.68 ms",
+            "p50": "4.91 ms",
+            "p99": "5.80 ms",
             "memMb": 5,
-            "cores": 1.8
+            "cores": 1.7
           }
         }
       },
@@ -1412,57 +5839,57 @@
         "family": "seroni-ts-bun",
         "badge": "Bun 1.4 AOT",
         "group": "seroni",
-        "startupMs": 87,
-        "idleMb": 15,
-        "peakMb": 57,
+        "startupMs": 64,
+        "idleMb": 19,
+        "peakMb": 62,
         "metrics": {
           "text": {
-            "rps": 148022,
+            "rps": 69967,
             "cold": 0,
-            "p50": "411 µs",
-            "p99": "850 µs",
-            "memMb": 36,
+            "p50": "930 µs",
+            "p99": "1.58 ms",
+            "memMb": 47,
             "cores": 2
           },
           "json": {
-            "rps": 146768,
+            "rps": 69422,
             "cold": 0,
-            "p50": "423 µs",
-            "p99": "890 µs",
-            "memMb": 34,
-            "cores": 2
-          },
-          "echo": {
-            "rps": 143901,
-            "cold": 0,
-            "p50": "422 µs",
-            "p99": "870 µs",
-            "memMb": 35,
-            "cores": 2
-          },
-          "post": {
-            "rps": 53864,
-            "cold": 0,
-            "p50": "1.14 ms",
-            "p99": "1.89 ms",
+            "p50": "970 µs",
+            "p99": "1.63 ms",
             "memMb": 40,
             "cores": 2
           },
-          "posts": {
-            "rps": 9162,
+          "echo": {
+            "rps": 68323,
             "cold": 0,
-            "p50": "6.48 ms",
-            "p99": "15.34 ms",
-            "memMb": 57,
+            "p50": "910 µs",
+            "p99": "1.67 ms",
+            "memMb": 40,
+            "cores": 2
+          },
+          "post": {
+            "rps": 36579,
+            "cold": 0,
+            "p50": "1.69 ms",
+            "p99": "2.83 ms",
+            "memMb": 48,
+            "cores": 2
+          },
+          "posts": {
+            "rps": 10484,
+            "cold": 0,
+            "p50": "5.67 ms",
+            "p99": "13.02 ms",
+            "memMb": 62,
             "cores": 2
           },
           "comment": {
-            "rps": 11165,
+            "rps": 12346,
             "cold": 0,
-            "p50": "5.21 ms",
-            "p99": "10.92 ms",
-            "memMb": 54,
-            "cores": 1.8
+            "p50": "5.09 ms",
+            "p99": "6.83 ms",
+            "memMb": 60,
+            "cores": 2
           }
         }
       },
@@ -1473,56 +5900,56 @@
         "family": "seroni-ts-node",
         "badge": "Node 24 uWS",
         "group": "seroni",
-        "startupMs": 230,
+        "startupMs": 175,
         "idleMb": 58,
-        "peakMb": 374,
+        "peakMb": 377,
         "metrics": {
           "text": {
-            "rps": 94783,
+            "rps": 50501,
             "cold": 0,
-            "p50": "736 µs",
-            "p99": "1.49 ms",
+            "p50": "1.24 ms",
+            "p99": "1.45 ms",
             "memMb": 78,
             "cores": 2
           },
           "json": {
-            "rps": 93389,
+            "rps": 49767,
             "cold": 0,
-            "p50": "850 µs",
-            "p99": "1.10 ms",
-            "memMb": 92,
+            "p50": "1.30 ms",
+            "p99": "1.60 ms",
+            "memMb": 78,
             "cores": 2
           },
           "echo": {
-            "rps": 92941,
+            "rps": 49058,
             "cold": 0,
-            "p50": "656 µs",
-            "p99": "1.32 ms",
-            "memMb": 92,
+            "p50": "1.32 ms",
+            "p99": "1.58 ms",
+            "memMb": 85,
             "cores": 2
           },
           "post": {
-            "rps": 16002,
+            "rps": 17105,
             "cold": 0,
-            "p50": "3.74 ms",
-            "p99": "13.59 ms",
-            "memMb": 350,
+            "p50": "3.50 ms",
+            "p99": "10.24 ms",
+            "memMb": 347,
             "cores": 2
           },
           "posts": {
-            "rps": 3805,
+            "rps": 5100,
             "cold": 0,
-            "p50": "15.42 ms",
-            "p99": "42.10 ms",
-            "memMb": 363,
+            "p50": "11.50 ms",
+            "p99": "31.39 ms",
+            "memMb": 370,
             "cores": 2
           },
           "comment": {
-            "rps": 4210,
+            "rps": 5092,
             "cold": 0,
-            "p50": "14.35 ms",
-            "p99": "32.66 ms",
-            "memMb": 374,
+            "p50": "12.28 ms",
+            "p99": "24.23 ms",
+            "memMb": 377,
             "cores": 2
           }
         }
@@ -1536,57 +5963,57 @@
         "family": "tarva-jvm",
         "badge": "Java 27 G1GC",
         "group": "tarva",
-        "startupMs": 741,
-        "idleMb": 104,
-        "peakMb": 997,
+        "startupMs": 658,
+        "idleMb": 164,
+        "peakMb": 392,
         "metrics": {
           "text": {
-            "rps": 256362,
+            "rps": 254594,
             "cold": 0,
-            "p50": "223 µs",
-            "p99": "2.48 ms",
-            "memMb": 997,
+            "p50": "198 µs",
+            "p99": "1.29 ms",
+            "memMb": 341,
             "cores": 4
           },
           "json": {
-            "rps": 255988,
+            "rps": 242744,
             "cold": 0,
-            "p50": "232 µs",
-            "p99": "1.64 ms",
-            "memMb": 925,
-            "cores": 3.9
+            "p50": "209 µs",
+            "p99": "850 µs",
+            "memMb": 336,
+            "cores": 4
           },
           "echo": {
-            "rps": 261940,
+            "rps": 245292,
             "cold": 0,
-            "p50": "224 µs",
-            "p99": "1.46 ms",
-            "memMb": 792,
+            "p50": "204 µs",
+            "p99": "838 µs",
+            "memMb": 336,
             "cores": 4
           },
           "post": {
-            "rps": 93660,
+            "rps": 85689,
             "cold": 0,
-            "p50": "611 µs",
-            "p99": "2.44 ms",
-            "memMb": 707,
+            "p50": "692 µs",
+            "p99": "2.11 ms",
+            "memMb": 373,
             "cores": 3.9
           },
           "posts": {
-            "rps": 16715,
+            "rps": 15737,
             "cold": 0,
-            "p50": "3.56 ms",
-            "p99": "8.68 ms",
-            "memMb": 702,
-            "cores": 3.6
+            "p50": "3.74 ms",
+            "p99": "8.90 ms",
+            "memMb": 383,
+            "cores": 3.5
           },
           "comment": {
-            "rps": 13376,
+            "rps": 15198,
             "cold": 0,
-            "p50": "4.01 ms",
-            "p99": "16.09 ms",
-            "memMb": 708,
-            "cores": 2.7
+            "p50": "4.04 ms",
+            "p99": "19.34 ms",
+            "memMb": 392,
+            "cores": 3.2
           }
         }
       },
@@ -1597,57 +6024,57 @@
         "family": "tarva-native",
         "badge": "GraalVM Native PGO",
         "group": "tarva",
-        "startupMs": 71,
+        "startupMs": 61,
         "idleMb": 7,
         "peakMb": 38,
         "metrics": {
           "text": {
-            "rps": 218102,
+            "rps": 214097,
             "cold": 0,
-            "p50": "212 µs",
-            "p99": "2.60 ms",
-            "memMb": 30,
-            "cores": 3.8
+            "p50": "225 µs",
+            "p99": "2.14 ms",
+            "memMb": 26,
+            "cores": 3.7
           },
           "json": {
-            "rps": 225492,
+            "rps": 206725,
             "cold": 0,
-            "p50": "198 µs",
-            "p99": "2.75 ms",
-            "memMb": 32,
+            "p50": "227 µs",
+            "p99": "2.12 ms",
+            "memMb": 29,
             "cores": 3.8
           },
           "echo": {
-            "rps": 222492,
+            "rps": 208431,
             "cold": 0,
-            "p50": "201 µs",
-            "p99": "2.94 ms",
-            "memMb": 31,
-            "cores": 3.8
-          },
-          "post": {
-            "rps": 78518,
-            "cold": 0,
-            "p50": "730 µs",
-            "p99": "3.73 ms",
-            "memMb": 34,
+            "p50": "229 µs",
+            "p99": "2.12 ms",
+            "memMb": 28,
             "cores": 3.7
           },
-          "posts": {
-            "rps": 12191,
+          "post": {
+            "rps": 79414,
             "cold": 0,
-            "p50": "5.13 ms",
-            "p99": "12.45 ms",
+            "p50": "753 µs",
+            "p99": "3.23 ms",
+            "memMb": 34,
+            "cores": 3.6
+          },
+          "posts": {
+            "rps": 12274,
+            "cold": 0,
+            "p50": "4.97 ms",
+            "p99": "11.61 ms",
             "memMb": 38,
-            "cores": 3.1
+            "cores": 3
           },
           "comment": {
-            "rps": 12628,
+            "rps": 14479,
             "cold": 0,
-            "p50": "4.28 ms",
-            "p99": "14.38 ms",
+            "p50": "4.00 ms",
+            "p99": "9.69 ms",
             "memMb": 35,
-            "cores": 2.7
+            "cores": 2.9
           }
         }
       },
@@ -1658,57 +6085,57 @@
         "family": "tarva-ts",
         "badge": "Bun 1.4 AOT",
         "group": "tarva",
-        "startupMs": 89,
-        "idleMb": 28,
-        "peakMb": 139,
+        "startupMs": 70,
+        "idleMb": 39,
+        "peakMb": 148,
         "metrics": {
           "text": {
-            "rps": 335601,
+            "rps": 156655,
             "cold": 0,
-            "p50": "173 µs",
-            "p99": "828 µs",
-            "memMb": 73,
+            "p50": "367 µs",
+            "p99": "1.14 ms",
+            "memMb": 90,
             "cores": 4
           },
           "json": {
-            "rps": 332300,
+            "rps": 152956,
             "cold": 0,
-            "p50": "185 µs",
-            "p99": "676 µs",
-            "memMb": 69,
+            "p50": "410 µs",
+            "p99": "1.16 ms",
+            "memMb": 78,
             "cores": 4
           },
           "echo": {
-            "rps": 322991,
+            "rps": 148282,
             "cold": 0,
-            "p50": "185 µs",
-            "p99": "687 µs",
-            "memMb": 70,
+            "p50": "423 µs",
+            "p99": "1.22 ms",
+            "memMb": 80,
             "cores": 4
           },
           "post": {
-            "rps": 104750,
+            "rps": 68882,
             "cold": 0,
-            "p50": "543 µs",
-            "p99": "1.89 ms",
-            "memMb": 87,
+            "p50": "935 µs",
+            "p99": "2.23 ms",
+            "memMb": 98,
             "cores": 4
           },
           "posts": {
-            "rps": 12276,
-            "cold": 0,
-            "p50": "4.91 ms",
-            "p99": "11.07 ms",
-            "memMb": 132,
-            "cores": 3.1
-          },
-          "comment": {
-            "rps": 11564,
+            "rps": 11985,
             "cold": 0,
             "p50": "5.16 ms",
-            "p99": "13.29 ms",
-            "memMb": 139,
-            "cores": 2.7
+            "p99": "10.86 ms",
+            "memMb": 141,
+            "cores": 3
+          },
+          "comment": {
+            "rps": 12598,
+            "cold": 0,
+            "p50": "4.72 ms",
+            "p99": "20.52 ms",
+            "memMb": 148,
+            "cores": 3.1
           }
         }
       },
@@ -1719,57 +6146,57 @@
         "family": "tarva-ts-node",
         "badge": "Node 24 uWS",
         "group": "tarva",
-        "startupMs": 216,
-        "idleMb": 89,
-        "peakMb": 775,
+        "startupMs": 169,
+        "idleMb": 90,
+        "peakMb": 766,
         "metrics": {
           "text": {
-            "rps": 318143,
+            "rps": 176431,
             "cold": 0,
-            "p50": "185 µs",
-            "p99": "695 µs",
+            "p50": "351 µs",
+            "p99": "736 µs",
             "memMb": 108,
-            "cores": 3.9
+            "cores": 4
           },
           "json": {
-            "rps": 312982,
+            "rps": 170402,
             "cold": 0,
-            "p50": "193 µs",
-            "p99": "493 µs",
+            "p50": "343 µs",
+            "p99": "777 µs",
             "memMb": 108,
             "cores": 4
           },
           "echo": {
-            "rps": 309284,
+            "rps": 167220,
             "cold": 0,
-            "p50": "186 µs",
-            "p99": "462 µs",
-            "memMb": 109,
+            "p50": "351 µs",
+            "p99": "770 µs",
+            "memMb": 108,
             "cores": 4
           },
           "post": {
-            "rps": 37326,
+            "rps": 33178,
             "cold": 0,
-            "p50": "1.55 ms",
-            "p99": "11.76 ms",
-            "memMb": 703,
+            "p50": "1.82 ms",
+            "p99": "9.71 ms",
+            "memMb": 696,
             "cores": 3.8
           },
           "posts": {
-            "rps": 7221,
+            "rps": 8282,
             "cold": 0,
-            "p50": "8.04 ms",
-            "p99": "26.89 ms",
-            "memMb": 747,
-            "cores": 3.5
+            "p50": "7.38 ms",
+            "p99": "20.28 ms",
+            "memMb": 740,
+            "cores": 3.4
           },
           "comment": {
-            "rps": 5624,
+            "rps": 6200,
             "cold": 0,
-            "p50": "10.86 ms",
-            "p99": "24.98 ms",
-            "memMb": 775,
-            "cores": 3
+            "p50": "9.80 ms",
+            "p99": "21.91 ms",
+            "memMb": 766,
+            "cores": 3.2
           }
         }
       },
@@ -1780,57 +6207,57 @@
         "family": "laravel-rust",
         "badge": "Rust 1.100",
         "group": "laravel",
-        "startupMs": 68,
+        "startupMs": 50,
         "idleMb": 16,
-        "peakMb": 26,
+        "peakMb": 29,
         "metrics": {
           "text": {
-            "rps": 260093,
+            "rps": 187632,
             "cold": 0,
-            "p50": "243 µs",
-            "p99": "424 µs",
-            "memMb": 20,
+            "p50": "339 µs",
+            "p99": "582 µs",
+            "memMb": 22,
             "cores": 3.9
           },
           "json": {
-            "rps": 256558,
+            "rps": 183650,
             "cold": 0,
-            "p50": "246 µs",
-            "p99": "432 µs",
-            "memMb": 19,
+            "p50": "347 µs",
+            "p99": "595 µs",
+            "memMb": 22,
             "cores": 3.9
           },
           "echo": {
-            "rps": 242718,
+            "rps": 173983,
             "cold": 0,
-            "p50": "260 µs",
-            "p99": "459 µs",
-            "memMb": 19,
+            "p50": "366 µs",
+            "p99": "629 µs",
+            "memMb": 21,
             "cores": 3.9
           },
           "post": {
-            "rps": 66062,
+            "rps": 57802,
             "cold": 0,
-            "p50": "965 µs",
-            "p99": "1.23 ms",
+            "p50": "1.10 ms",
+            "p99": "1.38 ms",
             "memMb": 22,
             "cores": 3.9
           },
           "posts": {
-            "rps": 14963,
+            "rps": 14985,
             "cold": 0,
-            "p50": "4.22 ms",
-            "p99": "5.25 ms",
-            "memMb": 26,
-            "cores": 3.8
+            "p50": "4.24 ms",
+            "p99": "5.17 ms",
+            "memMb": 29,
+            "cores": 3.6
           },
           "comment": {
-            "rps": 11598,
+            "rps": 13678,
             "cold": 0,
-            "p50": "4.93 ms",
-            "p99": "13.96 ms",
-            "memMb": 25,
-            "cores": 3.3
+            "p50": "4.59 ms",
+            "p99": "17.82 ms",
+            "memMb": 26,
+            "cores": 3.8
           }
         }
       },
@@ -1841,57 +6268,57 @@
         "family": "laravel-go",
         "badge": "Go 1.27",
         "group": "laravel",
-        "startupMs": 66,
+        "startupMs": 51,
         "idleMb": 3,
-        "peakMb": 49,
+        "peakMb": 51,
         "metrics": {
           "text": {
-            "rps": 181376,
+            "rps": 148828,
             "cold": 0,
-            "p50": "308 µs",
-            "p99": "10.22 ms",
+            "p50": "373 µs",
+            "p99": "12.29 ms",
             "memMb": 24,
             "cores": 3.9
           },
           "json": {
-            "rps": 161152,
+            "rps": 136774,
             "cold": 0,
-            "p50": "347 µs",
-            "p99": "11.40 ms",
+            "p50": "414 µs",
+            "p99": "13.27 ms",
             "memMb": 23,
             "cores": 3.9
           },
           "echo": {
-            "rps": 177408,
+            "rps": 146205,
             "cold": 0,
-            "p50": "315 µs",
-            "p99": "10.21 ms",
+            "p50": "387 µs",
+            "p99": "12.49 ms",
             "memMb": 23,
             "cores": 3.9
           },
           "post": {
-            "rps": 59971,
+            "rps": 56325,
             "cold": 0,
-            "p50": "915 µs",
-            "p99": "3.95 ms",
+            "p50": "975 µs",
+            "p99": "4.10 ms",
             "memMb": 38,
             "cores": 3.9
           },
           "posts": {
-            "rps": 11041,
+            "rps": 12088,
             "cold": 0,
-            "p50": "5.42 ms",
-            "p99": "12.71 ms",
-            "memMb": 49,
-            "cores": 3.8
+            "p50": "4.93 ms",
+            "p99": "11.55 ms",
+            "memMb": 51,
+            "cores": 3.7
           },
           "comment": {
-            "rps": 11115,
+            "rps": 13460,
             "cold": 0,
-            "p50": "5.25 ms",
-            "p99": "16.86 ms",
-            "memMb": 44,
-            "cores": 3.1
+            "p50": "4.38 ms",
+            "p99": "20.78 ms",
+            "memMb": 45,
+            "cores": 3.2
           }
         }
       },
@@ -1902,57 +6329,57 @@
         "family": "seroni-java",
         "badge": "Java 25 io_uring",
         "group": "seroni",
-        "startupMs": 757,
-        "idleMb": 106,
-        "peakMb": 1034,
+        "startupMs": 663,
+        "idleMb": 172,
+        "peakMb": 411,
         "metrics": {
           "text": {
-            "rps": 254692,
+            "rps": 249208,
             "cold": 0,
-            "p50": "223 µs",
-            "p99": "2.90 ms",
-            "memMb": 1034,
+            "p50": "240 µs",
+            "p99": "1.02 ms",
+            "memMb": 361,
             "cores": 3.9
           },
           "json": {
-            "rps": 247391,
+            "rps": 248779,
             "cold": 0,
-            "p50": "231 µs",
-            "p99": "2.09 ms",
-            "memMb": 865,
+            "p50": "242 µs",
+            "p99": "930 µs",
+            "memMb": 373,
             "cores": 3.9
           },
           "echo": {
-            "rps": 250417,
+            "rps": 249890,
             "cold": 0,
-            "p50": "230 µs",
-            "p99": "2.27 ms",
-            "memMb": 756,
+            "p50": "242 µs",
+            "p99": "837 µs",
+            "memMb": 378,
             "cores": 3.9
           },
           "post": {
-            "rps": 82361,
+            "rps": 77609,
             "cold": 0,
-            "p50": "675 µs",
-            "p99": "3.12 ms",
-            "memMb": 757,
-            "cores": 3.9
+            "p50": "676 µs",
+            "p99": "3.28 ms",
+            "memMb": 397,
+            "cores": 4
           },
           "posts": {
-            "rps": 16874,
+            "rps": 15902,
             "cold": 0,
-            "p50": "4.06 ms",
-            "p99": "5.59 ms",
-            "memMb": 760,
-            "cores": 3.5
+            "p50": "4.34 ms",
+            "p99": "5.61 ms",
+            "memMb": 408,
+            "cores": 3.4
           },
           "comment": {
-            "rps": 13373,
+            "rps": 15295,
             "cold": 0,
-            "p50": "4.40 ms",
-            "p99": "14.90 ms",
-            "memMb": 781,
-            "cores": 2.8
+            "p50": "4.38 ms",
+            "p99": "18.36 ms",
+            "memMb": 411,
+            "cores": 3.3
           }
         }
       },
@@ -1963,57 +6390,57 @@
         "family": "seroni-java-native",
         "badge": "GraalVM 25 PGO",
         "group": "seroni",
-        "startupMs": 74,
+        "startupMs": 60,
         "idleMb": 8,
         "peakMb": 36,
         "metrics": {
           "text": {
-            "rps": 201509,
+            "rps": 177707,
             "cold": 0,
-            "p50": "205 µs",
-            "p99": "3.21 ms",
+            "p50": "247 µs",
+            "p99": "2.26 ms",
             "memMb": 32,
             "cores": 3.7
           },
           "json": {
-            "rps": 199878,
+            "rps": 173021,
             "cold": 0,
-            "p50": "201 µs",
-            "p99": "3.27 ms",
+            "p50": "247 µs",
+            "p99": "2.24 ms",
             "memMb": 33,
             "cores": 3.7
           },
           "echo": {
-            "rps": 197607,
+            "rps": 174942,
             "cold": 0,
-            "p50": "206 µs",
-            "p99": "3.10 ms",
+            "p50": "250 µs",
+            "p99": "2.25 ms",
             "memMb": 33,
             "cores": 3.7
           },
           "post": {
-            "rps": 64491,
+            "rps": 62252,
             "cold": 0,
-            "p50": "870 µs",
-            "p99": "4.58 ms",
+            "p50": "905 µs",
+            "p99": "4.08 ms",
             "memMb": 34,
             "cores": 3.6
           },
           "posts": {
-            "rps": 10529,
+            "rps": 11178,
             "cold": 0,
-            "p50": "6.33 ms",
-            "p99": "10.88 ms",
+            "p50": "5.98 ms",
+            "p99": "9.16 ms",
             "memMb": 36,
             "cores": 3.1
           },
           "comment": {
-            "rps": 12235,
+            "rps": 13947,
             "cold": 0,
-            "p50": "4.69 ms",
-            "p99": "11.67 ms",
-            "memMb": 36,
-            "cores": 2.8
+            "p50": "4.48 ms",
+            "p99": "8.22 ms",
+            "memMb": 35,
+            "cores": 3
           }
         }
       },
@@ -2024,57 +6451,57 @@
         "family": "seroni-go",
         "badge": "Go 1.27",
         "group": "seroni",
-        "startupMs": 76,
+        "startupMs": 54,
         "idleMb": 3,
-        "peakMb": 34,
+        "peakMb": 35,
         "metrics": {
           "text": {
-            "rps": 224076,
+            "rps": 187716,
             "cold": 0,
-            "p50": "264 µs",
-            "p99": "1.18 ms",
-            "memMb": 21,
+            "p50": "317 µs",
+            "p99": "1.35 ms",
+            "memMb": 22,
             "cores": 3.9
           },
           "json": {
-            "rps": 201443,
+            "rps": 168804,
             "cold": 0,
-            "p50": "295 µs",
-            "p99": "1.23 ms",
+            "p50": "353 µs",
+            "p99": "1.48 ms",
             "memMb": 22,
             "cores": 3.9
           },
           "echo": {
-            "rps": 217736,
+            "rps": 188334,
             "cold": 0,
-            "p50": "272 µs",
-            "p99": "1.18 ms",
+            "p50": "315 µs",
+            "p99": "1.40 ms",
             "memMb": 22,
             "cores": 3.9
           },
           "post": {
-            "rps": 67682,
+            "rps": 67504,
             "cold": 0,
-            "p50": "880 µs",
-            "p99": "2.15 ms",
+            "p50": "885 µs",
+            "p99": "2.06 ms",
             "memMb": 28,
             "cores": 3.9
           },
           "posts": {
-            "rps": 14043,
+            "rps": 14771,
             "cold": 0,
-            "p50": "4.39 ms",
-            "p99": "6.78 ms",
-            "memMb": 34,
-            "cores": 3.3
+            "p50": "4.17 ms",
+            "p99": "6.02 ms",
+            "memMb": 35,
+            "cores": 3.2
           },
           "comment": {
-            "rps": 12898,
+            "rps": 14786,
             "cold": 0,
-            "p50": "4.34 ms",
-            "p99": "10.74 ms",
+            "p50": "4.25 ms",
+            "p99": "5.67 ms",
             "memMb": 32,
-            "cores": 2.5
+            "cores": 2.6
           }
         }
       },
@@ -2085,57 +6512,57 @@
         "family": "seroni-rust",
         "badge": "Rust 1.100",
         "group": "seroni",
-        "startupMs": 68,
+        "startupMs": 53,
         "idleMb": 1,
         "peakMb": 6,
         "metrics": {
           "text": {
-            "rps": 311880,
+            "rps": 282568,
             "cold": 0,
-            "p50": "200 µs",
-            "p99": "358 µs",
+            "p50": "221 µs",
+            "p99": "393 µs",
             "memMb": 3,
             "cores": 3.8
           },
           "json": {
-            "rps": 308961,
+            "rps": 280701,
             "cold": 0,
-            "p50": "203 µs",
-            "p99": "365 µs",
-            "memMb": 3,
+            "p50": "223 µs",
+            "p99": "396 µs",
+            "memMb": 4,
             "cores": 3.8
           },
           "echo": {
-            "rps": 292200,
+            "rps": 266602,
             "cold": 0,
-            "p50": "215 µs",
-            "p99": "379 µs",
-            "memMb": 3,
-            "cores": 3.9
+            "p50": "235 µs",
+            "p99": "418 µs",
+            "memMb": 4,
+            "cores": 3.8
           },
           "post": {
-            "rps": 69384,
+            "rps": 74900,
             "cold": 0,
-            "p50": "915 µs",
-            "p99": "1.05 ms",
+            "p50": "845 µs",
+            "p99": "1.00 ms",
             "memMb": 6,
             "cores": 3.8
           },
           "posts": {
-            "rps": 15125,
+            "rps": 14946,
             "cold": 0,
-            "p50": "4.18 ms",
-            "p99": "5.07 ms",
+            "p50": "4.25 ms",
+            "p99": "5.09 ms",
             "memMb": 6,
-            "cores": 3.5
+            "cores": 2.9
           },
           "comment": {
-            "rps": 12515,
+            "rps": 13382,
             "cold": 0,
-            "p50": "4.54 ms",
-            "p99": "10.46 ms",
+            "p50": "4.72 ms",
+            "p99": "6.18 ms",
             "memMb": 6,
-            "cores": 2.5
+            "cores": 2.3
           }
         }
       },
@@ -2146,57 +6573,57 @@
         "family": "seroni-ts-bun",
         "badge": "Bun 1.4 AOT",
         "group": "seroni",
-        "startupMs": 89,
-        "idleMb": 27,
-        "peakMb": 117,
+        "startupMs": 71,
+        "idleMb": 35,
+        "peakMb": 124,
         "metrics": {
           "text": {
-            "rps": 288254,
+            "rps": 142871,
             "cold": 0,
-            "p50": "199 µs",
-            "p99": "673 µs",
-            "memMb": 72,
+            "p50": "416 µs",
+            "p99": "1.21 ms",
+            "memMb": 83,
             "cores": 4
           },
           "json": {
-            "rps": 284718,
+            "rps": 140922,
             "cold": 0,
-            "p50": "218 µs",
-            "p99": "702 µs",
-            "memMb": 68,
+            "p50": "428 µs",
+            "p99": "1.22 ms",
+            "memMb": 76,
             "cores": 4
           },
           "echo": {
-            "rps": 280227,
+            "rps": 139525,
             "cold": 0,
-            "p50": "209 µs",
-            "p99": "672 µs",
-            "memMb": 69,
+            "p50": "498 µs",
+            "p99": "1.29 ms",
+            "memMb": 77,
             "cores": 4
           },
           "post": {
-            "rps": 112674,
+            "rps": 73327,
             "cold": 0,
-            "p50": "499 µs",
-            "p99": "1.61 ms",
-            "memMb": 79,
+            "p50": "849 µs",
+            "p99": "1.95 ms",
+            "memMb": 90,
             "cores": 4
           },
           "posts": {
-            "rps": 14645,
+            "rps": 14584,
             "cold": 0,
-            "p50": "4.08 ms",
-            "p99": "10.23 ms",
-            "memMb": 117,
+            "p50": "4.13 ms",
+            "p99": "9.30 ms",
+            "memMb": 124,
             "cores": 3.1
           },
           "comment": {
-            "rps": 12991,
+            "rps": 15143,
             "cold": 0,
-            "p50": "4.45 ms",
-            "p99": "15.40 ms",
-            "memMb": 99,
-            "cores": 2.1
+            "p50": "4.21 ms",
+            "p99": "18.31 ms",
+            "memMb": 110,
+            "cores": 2.8
           }
         }
       },
@@ -2207,57 +6634,57 @@
         "family": "seroni-ts-node",
         "badge": "Node 24 uWS",
         "group": "seroni",
-        "startupMs": 220,
-        "idleMb": 98,
-        "peakMb": 742,
+        "startupMs": 178,
+        "idleMb": 99,
+        "peakMb": 744,
         "metrics": {
           "text": {
-            "rps": 190381,
+            "rps": 102981,
             "cold": 0,
-            "p50": "326 µs",
-            "p99": "723 µs",
-            "memMb": 144,
+            "p50": "678 µs",
+            "p99": "1.15 ms",
+            "memMb": 141,
             "cores": 4
           },
           "json": {
-            "rps": 187222,
+            "rps": 101667,
             "cold": 0,
-            "p50": "318 µs",
-            "p99": "756 µs",
-            "memMb": 144,
+            "p50": "600 µs",
+            "p99": "1.21 ms",
+            "memMb": 142,
             "cores": 4
           },
           "echo": {
-            "rps": 183199,
+            "rps": 100028,
             "cold": 0,
-            "p50": "348 µs",
-            "p99": "742 µs",
-            "memMb": 145,
+            "p50": "640 µs",
+            "p99": "1.27 ms",
+            "memMb": 142,
             "cores": 4
           },
           "post": {
-            "rps": 35404,
+            "rps": 31390,
             "cold": 0,
-            "p50": "1.55 ms",
-            "p99": "8.20 ms",
-            "memMb": 681,
-            "cores": 3.8
+            "p50": "1.96 ms",
+            "p99": "7.51 ms",
+            "memMb": 677,
+            "cores": 3.9
           },
           "posts": {
-            "rps": 6994,
+            "rps": 7502,
             "cold": 0,
-            "p50": "8.70 ms",
-            "p99": "20.36 ms",
-            "memMb": 714,
-            "cores": 3.4
+            "p50": "8.21 ms",
+            "p99": "17.33 ms",
+            "memMb": 710,
+            "cores": 3.3
           },
           "comment": {
-            "rps": 6496,
+            "rps": 7159,
             "cold": 0,
-            "p50": "9.31 ms",
-            "p99": "20.21 ms",
-            "memMb": 742,
-            "cores": 2.9
+            "p50": "8.77 ms",
+            "p99": "18.20 ms",
+            "memMb": 744,
+            "cores": 3.2
           }
         }
       }
