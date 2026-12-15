@@ -1,8 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { Cookie } from "./cookies.js";
-import type { Handler, Middleware, SeroniRequest } from "./types.js";
-import { HttpException, SeroniResponse } from "./types.js";
+import type { Handler, Middleware, TarvaRequest } from "./types.js";
+import { HttpException, TarvaResponse } from "./types.js";
 
 // ---- CORS -------------------------------------------------------------------
 
@@ -39,7 +39,7 @@ export function handleCors(config: CorsConfig): Middleware {
     if (!origin || !originAllowed(origin, config.allowedOrigins)) {
       return next(req);
     }
-    const apply = (res: SeroniResponse): SeroniResponse => {
+    const apply = (res: TarvaResponse): TarvaResponse => {
       const allowOrigin =
         !config.supportsCredentials && config.allowedOrigins.includes("*") ? "*" : origin;
       let out = res.withHeader("Access-Control-Allow-Origin", allowOrigin);
@@ -53,7 +53,7 @@ export function handleCors(config: CorsConfig): Middleware {
     };
 
     if (req.method === "OPTIONS" && req.header("access-control-request-method")) {
-      let preflight = apply(SeroniResponse.noContent()).withHeader(
+      let preflight = apply(TarvaResponse.noContent()).withHeader(
         "Access-Control-Allow-Methods",
         config.allowedMethods.join(", "),
       );
@@ -111,7 +111,7 @@ export const TrustProxies = {
     };
   },
 
-  clientIp(req: SeroniRequest): string {
+  clientIp(req: TarvaRequest): string {
     return FORWARDED_STORE.getStore()?.clientIp ?? req.remoteAddress ?? "127.0.0.1";
   },
 
@@ -119,7 +119,7 @@ export const TrustProxies = {
     return FORWARDED_STORE.getStore()?.scheme ?? "http";
   },
 
-  host(req: SeroniRequest): string | undefined {
+  host(req: TarvaRequest): string | undefined {
     return FORWARDED_STORE.getStore()?.host ?? req.header("host");
   },
 };
@@ -206,14 +206,14 @@ export function healthCheck(probes: Record<string, HealthProbe> = {}): Handler {
     }
     const body: Record<string, unknown> = { status: healthy ? "ok" : "degraded" };
     if (Object.keys(checks).length > 0) body["checks"] = checks;
-    return SeroniResponse.json(body, healthy ? 200 : 503).withHeader("Cache-Control", "no-store");
+    return TarvaResponse.json(body, healthy ? 200 : 503).withHeader("Cache-Control", "no-store");
   };
 }
 
 // ---- MaintenanceMode --------------------------------------------------------
 
 export class MaintenanceMode {
-  static readonly BYPASS_COOKIE = "seroni_maintenance_bypass";
+  static readonly BYPASS_COOKIE = "tarva_maintenance_bypass";
 
   private active = false;
   private retryAfterSeconds = 0;
@@ -239,7 +239,7 @@ export class MaintenanceMode {
       if (this.secret) {
         const expected = sha256Hex(this.secret);
         if (req.path === `/${this.secret}`) {
-          return SeroniResponse.redirect("/").withCookie(
+          return TarvaResponse.redirect("/").withCookie(
             Cookie.of(MaintenanceMode.BYPASS_COOKIE, expected, 12 * 3600),
           );
         }
@@ -249,8 +249,8 @@ export class MaintenanceMode {
         }
       }
       let res = req.wantsJson()
-        ? SeroniResponse.json({ message: "Service Unavailable" }, 503)
-        : SeroniResponse.text("Service Unavailable", 503);
+        ? TarvaResponse.json({ message: "Service Unavailable" }, 503)
+        : TarvaResponse.text("Service Unavailable", 503);
       if (this.retryAfterSeconds > 0) {
         res = res.withHeader("Retry-After", String(this.retryAfterSeconds));
       }
@@ -296,27 +296,27 @@ export function parseByteRange(header: string | undefined, totalLength: number):
 }
 
 export function serveBytesWithRange(
-  req: SeroniRequest,
+  req: TarvaRequest,
   bytes: Uint8Array,
   contentType: string,
-): SeroniResponse {
+): TarvaResponse {
   const header = req.header("range");
   if (!header) {
-    return SeroniResponse.bytes(200, bytes, contentType).withHeader("Accept-Ranges", "bytes");
+    return TarvaResponse.bytes(200, bytes, contentType).withHeader("Accept-Ranges", "bytes");
   }
   let range: ByteRange | undefined;
   try {
     range = parseByteRange(header, bytes.byteLength);
   } catch {
-    return SeroniResponse.status(416)
+    return TarvaResponse.status(416)
       .withHeader("Accept-Ranges", "bytes")
       .withHeader("Content-Range", `bytes */${bytes.byteLength}`);
   }
   if (!range) {
-    return SeroniResponse.bytes(200, bytes, contentType).withHeader("Accept-Ranges", "bytes");
+    return TarvaResponse.bytes(200, bytes, contentType).withHeader("Accept-Ranges", "bytes");
   }
   const slice = bytes.subarray(range.start, range.end + 1);
-  return SeroniResponse.bytes(206, slice, contentType)
+  return TarvaResponse.bytes(206, slice, contentType)
     .withHeader("Accept-Ranges", "bytes")
     .withHeader("Content-Range", `bytes ${range.start}-${range.end}/${range.totalLength}`)
     .withHeader("Content-Length", String(slice.byteLength));

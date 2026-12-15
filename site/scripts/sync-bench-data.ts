@@ -2,9 +2,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "../..");
-const SERONI_OUT_PATH = path.resolve(import.meta.dir, "../public/assets/bench-data.json");
-const TARVA_DOCS_OUT_PATH = "/Users/andrewgraaff/Developer/flowcatalyst-docs/src/data/tarva-benchmarks.json";
-const TARVA_WEB_OUT_PATH = "/Users/andrewgraaff/Developer/tarva-web/assets/tarva-benchmarks.json";
+const TARVA_OUT_PATH = path.resolve(import.meta.dir, "../public/assets/bench-data.json");
+const SERONI_DOCS_OUT_PATH = "/Users/andrewgraaff/Developer/flowcatalyst-docs/src/data/seroni-benchmarks.json";
+const SERONI_WEB_OUT_PATH = "/Users/andrewgraaff/Developer/seroni-web/assets/seroni-benchmarks.json";
 
 interface RawEndpoint {
   requests_per_sec: number;
@@ -50,45 +50,45 @@ interface CatalogEntry {
   short: string;
   family: string;
   badge: string;
-  group: "seroni" | "laravel" | "tarva";
+  group: "tarva" | "laravel" | "seroni";
 }
 
 const CATALOG: readonly CatalogEntry[] = [
   {
-    id: "seroni-default-jvm",
-    aliases: ["seroni-default-jvm"],
-    name: "Seroni Java (Default JVM)",
-    short: "Seroni Java JVM",
-    family: "seroni-jvm",
+    id: "tarva-default-jvm",
+    aliases: ["tarva-default-jvm"],
+    name: "Tarva Java (Default JVM)",
+    short: "Tarva Java JVM",
+    family: "tarva-jvm",
     badge: "Java 27 G1GC",
-    group: "seroni",
+    group: "tarva",
   },
   {
-    id: "seroni-native-pgo",
-    aliases: ["seroni-native-pgo"],
-    name: "Seroni Java (Native PGO)",
-    short: "Seroni Native PGO",
-    family: "seroni-native",
+    id: "tarva-native-pgo",
+    aliases: ["tarva-native-pgo"],
+    name: "Tarva Java (Native PGO)",
+    short: "Tarva Native PGO",
+    family: "tarva-native",
     badge: "GraalVM Native PGO",
-    group: "seroni",
+    group: "tarva",
   },
   {
-    id: "seroni-ts-bun",
-    aliases: ["seroni-ts-bun"],
-    name: "Seroni TS (Bun.serve + Bun.SQL)",
-    short: "Seroni TS Bun",
-    family: "seroni-ts",
+    id: "tarva-ts-bun",
+    aliases: ["tarva-ts-bun"],
+    name: "Tarva TS (Bun.serve + Bun.SQL)",
+    short: "Tarva TS Bun",
+    family: "tarva-ts",
     badge: "Bun 1.4",
-    group: "seroni",
+    group: "tarva",
   },
   {
-    id: "seroni-ts-node",
-    aliases: ["seroni-ts-node"],
-    name: "Seroni TS (Node uWebSockets.js)",
-    short: "Seroni TS Node",
-    family: "seroni-ts-node",
+    id: "tarva-ts-node",
+    aliases: ["tarva-ts-node"],
+    name: "Tarva TS (Node uWebSockets.js)",
+    short: "Tarva TS Node",
+    family: "tarva-ts-node",
     badge: "Node 24 uWS",
-    group: "seroni",
+    group: "tarva",
   },
   {
     id: "laravel-rust",
@@ -109,49 +109,49 @@ const CATALOG: readonly CatalogEntry[] = [
     group: "laravel",
   },
   {
-    id: "tarva-java",
-    aliases: ["tarva-java-iouring", "tarva-java"],
-    name: "Tarva Java (Vert.x io_uring + VirtualConnectionPool)",
-    short: "Tarva Java",
-    family: "tarva-java",
+    id: "seroni-java",
+    aliases: ["seroni-java-iouring", "seroni-java"],
+    name: "Seroni Java (Vert.x io_uring + VirtualConnectionPool)",
+    short: "Seroni Java",
+    family: "seroni-java",
     badge: "Java 25 io_uring",
-    group: "tarva",
+    group: "seroni",
   },
   {
-    id: "tarva-go",
-    aliases: ["tarva-go-heap", "tarva-go"],
-    name: "Tarva Go (net/http + pgxpool)",
-    short: "Tarva Go",
-    family: "tarva-go",
+    id: "seroni-go",
+    aliases: ["seroni-go-heap", "seroni-go"],
+    name: "Seroni Go (net/http + pgxpool)",
+    short: "Seroni Go",
+    family: "seroni-go",
     badge: "Go 1.27",
-    group: "tarva",
+    group: "seroni",
   },
   {
-    id: "tarva-rust",
-    aliases: ["tarva-rust"],
-    name: "Tarva Rust (hyper + sqlx)",
-    short: "Tarva Rust",
-    family: "tarva-rust",
+    id: "seroni-rust",
+    aliases: ["seroni-rust"],
+    name: "Seroni Rust (hyper + sqlx)",
+    short: "Seroni Rust",
+    family: "seroni-rust",
     badge: "Rust 1.100",
-    group: "tarva",
+    group: "seroni",
   },
   {
-    id: "tarva-ts-bun",
-    aliases: ["tarva-ts-bun"],
-    name: "Tarva TS (Bun.serve + Bun.SQL)",
-    short: "Tarva TS Bun",
-    family: "tarva-ts-bun",
+    id: "seroni-ts-bun",
+    aliases: ["seroni-ts-bun"],
+    name: "Seroni TS (Bun.serve + Bun.SQL)",
+    short: "Seroni TS Bun",
+    family: "seroni-ts-bun",
     badge: "Bun 1.4",
-    group: "tarva",
+    group: "seroni",
   },
   {
-    id: "tarva-ts-node",
-    aliases: ["tarva-ts-node"],
-    name: "Tarva TS (Node uWebSockets.js + postgres.js)",
-    short: "Tarva TS Node",
-    family: "tarva-ts-node",
+    id: "seroni-ts-node",
+    aliases: ["seroni-ts-node"],
+    name: "Seroni TS (Node uWebSockets.js + postgres.js)",
+    short: "Seroni TS Node",
+    family: "seroni-ts-node",
     badge: "Node 24 uWS",
-    group: "tarva",
+    group: "seroni",
   },
 ];
 
@@ -234,22 +234,22 @@ const byTier = {
 };
 
 const fullDataset = { meta, tiers, routes, byTier };
-writeFileSync(SERONI_OUT_PATH, JSON.stringify(fullDataset, null, 2) + "\n");
-console.log("Wrote Seroni + Laravel + Tarva Linux NVMe dataset ->", SERONI_OUT_PATH);
+writeFileSync(TARVA_OUT_PATH, JSON.stringify(fullDataset, null, 2) + "\n");
+console.log("Wrote Tarva + Laravel + Seroni Linux NVMe dataset ->", TARVA_OUT_PATH);
 
-const tarvaOnlyDataset = {
+const seroniOnlyDataset = {
   meta,
   tiers,
   routes,
   byTier: {
-    "4": byTier["4"].filter((a) => a.group === "tarva"),
-    "2": byTier["2"].filter((a) => a.group === "tarva"),
-    "1": byTier["1"].filter((a) => a.group === "tarva"),
+    "4": byTier["4"].filter((a) => a.group === "seroni"),
+    "2": byTier["2"].filter((a) => a.group === "seroni"),
+    "1": byTier["1"].filter((a) => a.group === "seroni"),
   },
 };
 
-for (const outPath of [TARVA_DOCS_OUT_PATH, TARVA_WEB_OUT_PATH]) {
+for (const outPath of [SERONI_DOCS_OUT_PATH, SERONI_WEB_OUT_PATH]) {
   mkdirSync(path.dirname(outPath), { recursive: true });
-  writeFileSync(outPath, JSON.stringify(tarvaOnlyDataset, null, 2) + "\n");
-  console.log("Wrote Tarva-only Linux NVMe dataset ->", outPath);
+  writeFileSync(outPath, JSON.stringify(seroniOnlyDataset, null, 2) + "\n");
+  console.log("Wrote Seroni-only Linux NVMe dataset ->", outPath);
 }

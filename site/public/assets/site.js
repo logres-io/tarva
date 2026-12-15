@@ -1,7 +1,7 @@
 (() => {
   // 1. Light/Dark theme switcher (neutral charcoal dark mode, light-first default)
   const root = document.documentElement;
-  const savedTheme = localStorage.getItem("seroni-theme");
+  const savedTheme = localStorage.getItem("tarva-theme");
   if (savedTheme === "dark" || savedTheme === "light") {
     root.dataset.theme = savedTheme;
   } else if (matchMedia("(prefers-color-scheme: dark)").matches) {
@@ -12,7 +12,7 @@
     btn.addEventListener("click", () => {
       const next = root.dataset.theme === "dark" ? "light" : "dark";
       root.dataset.theme = next;
-      localStorage.setItem("seroni-theme", next);
+      localStorage.setItem("tarva-theme", next);
     });
   });
 
@@ -36,7 +36,7 @@
   }
 
   function setGlobalLang(lang) {
-    localStorage.setItem("seroni-lang", lang);
+    localStorage.setItem("tarva-lang", lang);
     document.querySelectorAll(".lang-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.lang === lang);
     });
@@ -45,7 +45,7 @@
     });
   }
 
-  const savedLang = localStorage.getItem("seroni-lang") || "java";
+  const savedLang = localStorage.getItem("tarva-lang") || "java";
   setGlobalLang(savedLang);
 
   document.querySelectorAll(".lang-btn").forEach((b) => {

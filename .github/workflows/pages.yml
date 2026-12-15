@@ -1,4 +1,4 @@
-name: Deploy Seroni Website & Docs
+name: Deploy Tarva Website & Docs
 
 on:
   push:
@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
-      - name: Build Seroni website & versioned docs
+      - name: Build Tarva website & versioned docs
         working-directory: site
         run: bun run build
       - uses: actions/upload-pages-artifact@v3

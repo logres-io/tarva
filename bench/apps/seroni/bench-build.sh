@@ -42,7 +42,7 @@ case $mode in
     gradle --no-build-cache installDist
     mkdir -p "$out"
     rm -rf "$out/lib"
-    cp -Rp build/install/seroni-bench/lib "$out/lib"
+    cp -Rp build/install/tarva-bench/lib "$out/lib"
     if [ "$mode" = aot ]; then
       # One run under load; the JVM writes the cache when it stops (JEP 483, 514, 515).
       java --enable-native-access=ALL-UNNAMED -XX:+UseSerialGC -Xmx64m -XX:+UseCompactObjectHeaders -XX:AOTCacheOutput="$out/app.aot" -cp "$out/lib/*" app.Main serve \
@@ -74,13 +74,13 @@ case $mode in
     : "${GRAALVM_HOME:?set GRAALVM_HOME to a GraalVM 25 with native-image}"
     # The newest GraalVM reads Java 25 class files, so this one variant is compiled to that level
     # (into build/release25); the source is the same.
-    gradle --no-build-cache -Pseroni.release=25 installDist
+    gradle --no-build-cache -Ptarva.release=25 installDist
     mkdir -p "$out"
     "$GRAALVM_HOME/bin/native-image" --no-fallback \
       --initialize-at-run-time=io.netty.internal.tcnative,io.netty.handler.ssl,io.netty.handler.codec.quic,io.netty.handler.codec.http3 \
       -H:+UnlockExperimentalVMOptions -H:+SharedArenaSupport -H:ConfigurationFileDirectories=native \
       -H:-UnlockExperimentalVMOptions \
-      -cp 'build/release25/install/seroni-bench/lib/*' \
+      -cp 'build/release25/install/tarva-bench/lib/*' \
       -o "$out/seroni-bench" app.Main >"$out/native-image.log" 2>&1 \
       || { tail -40 "$out/native-image.log" >&2; exit 1; }
     ;;
@@ -90,7 +90,7 @@ case $mode in
     gradle --no-build-cache installDist
     rm -rf "$out"
     mkdir -p "$out"
-    cp -Rp build/install/seroni-bench/lib "$out/lib"
+    cp -Rp build/install/tarva-bench/lib "$out/lib"
     # The class path is written out jar by jar: an AOT cache is good only for the class path it
     # was recorded with, in order, and the order `lib/*` expands in differs between file systems.
     (cd "$out" && printf -- '-cp\n%s\n' "$(ls lib/*.jar | sort | paste -sd: -)" >classpath.args)
@@ -129,10 +129,10 @@ DOCKERFILE
   docker-native | docker-native-pgo)
     # Compiled inside Oracle GraalVM's Linux image from the jars the Mac builds at Java 25
     # class-file level; the result runs on a plain Debian image.
-    gradle --no-build-cache -Pseroni.release=25 installDist
+    gradle --no-build-cache -Ptarva.release=25 installDist
     rm -rf "$out"
     mkdir -p "$out"
-    cp -Rp build/release25/install/seroni-bench/lib "$out/lib"
+    cp -Rp build/release25/install/tarva-bench/lib "$out/lib"
     cp -Rp native "$out/native"
     # native_build <image tag> <extra native-image flags>
     native_build() {

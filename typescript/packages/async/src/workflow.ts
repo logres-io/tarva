@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { Current } from "@seroni/core";
-import { Schema, type Database } from "@seroni/database";
+import { Current } from "@tarva/core";
+import { Schema, type Database } from "@tarva/database";
 
 export type WorkflowStatus = "running" | "completed" | "failed";
 
@@ -33,7 +33,7 @@ export class MemoryWorkflowStore implements WorkflowStore {
 export class DatabaseWorkflowStore implements WorkflowStore {
   constructor(
     private readonly db: Database,
-    private readonly tableName = "seroni_workflows",
+    private readonly tableName = "tarva_workflows",
   ) {}
 
   async ensureTable(): Promise<void> {

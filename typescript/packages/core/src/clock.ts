@@ -1,5 +1,5 @@
 /**
- * Injected clock interface (matching Seroni Java's `InstantSource` rule — framework code never
+ * Injected clock interface (matching Tarva Java's `InstantSource` rule — framework code never
  * reads wall-clock time directly, keeping tests deterministic).
  */
 export interface Clock {

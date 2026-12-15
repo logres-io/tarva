@@ -3,7 +3,7 @@ package app.routes;
 import app.handlers.Comments;
 import app.handlers.Hello;
 import app.handlers.Posts;
-import dev.seroni.routing.Router;
+import dev.tarva.routing.Router;
 
 /// The six benchmark routes, under `/api`.
 public final class Api {

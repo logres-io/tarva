@@ -1,11 +1,11 @@
 import { randomBytes } from "node:crypto";
-import { Current, HttpException } from "@seroni/core";
-import { Schema, type Database } from "@seroni/database";
+import { Current, HttpException } from "@tarva/core";
+import { Schema, type Database } from "@tarva/database";
 import { Hasher } from "./crypto.js";
 
 /**
  * Sealed discriminated union separating B2C Customers, B2B Workforce (Entra/OIDC),
- * and first-class M2M Application Identities (matches Seroni Java's sealed `Principal`).
+ * and first-class M2M Application Identities (matches Tarva Java's sealed `Principal`).
  */
 export type Principal = CustomerPrincipal | WorkforcePrincipal | ApplicationPrincipal;
 
@@ -152,8 +152,8 @@ export class ApplicationIdentityService {
     owner?: string;
   }): Promise<{ readonly identity: ApplicationIdentityRecord; readonly clientSecret: string }> {
     const id = `app_${randomBytes(12).toString("hex")}`;
-    const clientId = `seroni_app_${randomBytes(12).toString("hex")}`;
-    const clientSecret = `seroni_sec_${randomBytes(24).toString("base64url")}`;
+    const clientId = `tarva_app_${randomBytes(12).toString("hex")}`;
+    const clientSecret = `tarva_sec_${randomBytes(24).toString("base64url")}`;
     const hash = await Hasher.hash(clientSecret);
     const identity: ApplicationIdentityRecord = {
       id,
@@ -191,7 +191,7 @@ export class ApplicationIdentityService {
         "A previous secret is still active. Revoke the previous secret before rotating again.",
       );
     }
-    const newClientSecret = `seroni_sec_${randomBytes(24).toString("base64url")}`;
+    const newClientSecret = `tarva_sec_${randomBytes(24).toString("base64url")}`;
     const newHash = await Hasher.hash(newClientSecret);
     const updated: ApplicationIdentityRecord = {
       ...existing,
@@ -254,7 +254,7 @@ function toApplicationPrincipal(rec: ApplicationIdentityRecord): ApplicationPrin
   };
 }
 
-const PRINCIPAL_ATTR = "seroni.principal";
+const PRINCIPAL_ATTR = "tarva.principal";
 
 export const Auth = {
   set(principal: Principal | undefined): void {

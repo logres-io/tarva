@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 32" fill="none" role="img" aria-label="Tarva">
+  <path d="M2 5H26L23 10.5H17V27H11V10.5H5L2 5Z" fill="#9F1239"/>
+  <path d="M2 5H26L23 10.5H5L2 5Z" fill="#E11D48"/>
+  <text x="34" y="23" font-family="'Plus Jakarta Sans', 'Inter', system-ui, sans-serif" font-size="19" font-weight="700" letter-spacing="2.2" fill="#141A17">TARVA</text>
+</svg>

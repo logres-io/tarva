@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Splits the Seroni monorepo subtrees (`java/`, `typescript/`, `cli/`) into standalone
+# Splits the Tarva monorepo subtrees (`java/`, `typescript/`, `cli/`) into standalone
 # branches or pushes them to dedicated read-only mirror repositories using `splitsh-lite`
 # (falling back to `git subtree split` when `splitsh-lite` is not installed).
 #
 # Usage:
 #   scripts/split.sh --dry-run                 # create/update local split/* refs only
-#   scripts/split.sh --push                    # push to SERONI_JAVA_REMOTE / TS / CLI
+#   scripts/split.sh --push                    # push to TARVA_JAVA_REMOTE / TS / CLI
 #
 # Environment variables for --push:
-#   SERONI_JAVA_REMOTE=git@github.com:<org>/seroni-java.git
-#   SERONI_TS_REMOTE=git@github.com:<org>/seroni-ts.git
-#   SERONI_CLI_REMOTE=git@github.com:<org>/seroni-cli.git
+#   TARVA_JAVA_REMOTE=git@github.com:<org>/tarva-java.git
+#   TARVA_TS_REMOTE=git@github.com:<org>/tarva-ts.git
+#   TARVA_CLI_REMOTE=git@github.com:<org>/tarva-cli.git
 #   SPLIT_BRANCH=main
 set -euo pipefail
 
@@ -45,8 +45,8 @@ split_prefix() {
   fi
 }
 
-split_prefix "java"       "java" "${SERONI_JAVA_REMOTE:-}"
-split_prefix "typescript" "ts"   "${SERONI_TS_REMOTE:-}"
-split_prefix "cli"        "cli"  "${SERONI_CLI_REMOTE:-}"
+split_prefix "java"       "java" "${TARVA_JAVA_REMOTE:-}"
+split_prefix "typescript" "ts"   "${TARVA_TS_REMOTE:-}"
+split_prefix "cli"        "cli"  "${TARVA_CLI_REMOTE:-}"
 
 echo "Done (${MODE})."

@@ -1,4 +1,4 @@
-import { SeroniResponse } from "@seroni/core";
+import { TarvaResponse } from "@tarva/core";
 import { UiAssets, ViewCsp } from "./assets.js";
 import { cx, html, rawHtml, type HtmlPart, type SafeHtml } from "./html.js";
 import type { ThemeValues } from "./theme.js";
@@ -27,7 +27,7 @@ export interface AppShellOptions {
 }
 
 /**
- * Exact `kit.css` Tailwind utility classes matching Seroni Java's `dev.seroni.ui.kit.Classes`
+ * Exact `kit.css` Tailwind utility classes matching Tarva Java's `dev.tarva.ui.kit.Classes`
  * so Java 27 and TypeScript apps render pixel-identical components on the same `kit.css`.
  */
 export const KitClasses = {
@@ -104,15 +104,15 @@ export const Kit = {
 </html>`;
   },
 
-  page(opts: DocumentOptions, status = 200): SeroniResponse {
-    return ViewCsp.apply(SeroniResponse.html(Kit.document(opts).value, status));
+  page(opts: DocumentOptions, status = 200): TarvaResponse {
+    return ViewCsp.apply(TarvaResponse.html(Kit.document(opts).value, status));
   },
 
   icon(name: string, className = "size-4 shrink-0"): SafeHtml {
     return html`<svg class="${className}" width="16" height="16" aria-hidden="true"><use href="${UiAssets.url("lucide-sprite.svg")}#i-${name}"></use></svg>`;
   },
 
-  // ---- Zero-Node layout primitives (identical to Seroni Java's Kit) ----
+  // ---- Zero-Node layout primitives (identical to Tarva Java's Kit) ----
 
   container(opts: { maxWidth?: string; signals?: string; body: HtmlPart }): SafeHtml {
     const maxW = opts.maxWidth ?? "48rem";

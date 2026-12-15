@@ -5,7 +5,7 @@ lead: Validate incoming JSON and form payloads with Laravel-format 422 errors an
 
 ## Mandatory `authorize()`
 
-Unlike traditional frameworks where authorization defaults to open or is easily forgotten, every Seroni `FormRequest` **requires** an explicit `authorize()` method enforced at compile time. Returning `false` throws HTTP `403 Forbidden` before validation even runs.
+Unlike traditional frameworks where authorization defaults to open or is easily forgotten, every Tarva `FormRequest` **requires** an explicit `authorize()` method enforced at compile time. Returning `false` throws HTTP `403 Forbidden` before validation even runs.
 
 :::tabs
 ```java Java 27
@@ -36,7 +36,7 @@ const StorePost = defineFormRequest({
 
 router.post("/api/posts", async (req) => {
   const data = await StorePost.validate(req);
-  return SeroniResponse.json(await Posts.create(data), 201);
+  return TarvaResponse.json(await Posts.create(data), 201);
 });
 ```
 :::

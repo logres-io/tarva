@@ -1,4 +1,4 @@
-import { Current } from "@seroni/core";
+import { Current } from "@tarva/core";
 import type { CacheStore } from "./cache.js";
 
 /** Standard 5-field UTC cron expression matcher (`min hour dom month dow`). */

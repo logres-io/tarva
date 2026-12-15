@@ -1,0 +1,3 @@
+dev.tarva.processor.ModelProcessor
+dev.tarva.processor.InputProcessor
+dev.tarva.processor.SqlQueriesProcessor

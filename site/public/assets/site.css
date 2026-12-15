@@ -1,5 +1,5 @@
-/* Seroni Website & Versioned Documentation Stylesheet
- * Built strictly on Logres/Seroni design-tokens.css (data-brand="seroni").
+/* Tarva Website & Versioned Documentation Stylesheet
+ * Built strictly on Logres/Tarva design-tokens.css (data-brand="tarva").
  * Light-first architectural canvas (#FAF9F6), neutral charcoal dark mode (#111312),
  * Venetian Garnet accent (#9F1239 / #E11D48), Plus Jakarta Sans + JetBrains Mono.
  */
@@ -298,7 +298,7 @@ code, pre, kbd { font-family: var(--font-mono); }
 .bench-name.muted { font-weight: 500; color: var(--text-secondary); }
 .bench-track { height: 12px; background: var(--bg-subtle); border-radius: 999px; overflow: hidden; }
 .bench-fill { height: 100%; border-radius: 999px; background: var(--border-strong); }
-.bench-fill.seroni { background: linear-gradient(90deg, var(--brand-primary), var(--brand-accent)); }
+.bench-fill.tarva { background: linear-gradient(90deg, var(--brand-primary), var(--brand-accent)); }
 .bench-metric { font-family: var(--font-mono); font-size: 12px; text-align: right; color: var(--text-secondary); }
 
 /* ---- Code Cards & Dual-Language Tabs ------------------------------------ */
@@ -750,7 +750,7 @@ h2:hover .heading-anchor, h3:hover .heading-anchor { opacity: 1; }
   transition: background 0.12s ease;
 }
 .bchart-row:hover { background: var(--bg-subtle); }
-.bchart-row.is-seroni .bchart-name { font-weight: 700; color: var(--text-primary); }
+.bchart-row.is-tarva .bchart-name { font-weight: 700; color: var(--text-primary); }
 .bchart-label { display: flex; flex-direction: column; min-width: 0; }
 .bchart-name { font-size: 13.5px; font-weight: 500; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bchart-sub { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); margin-top: 1px; }
@@ -776,32 +776,32 @@ h2:hover .heading-anchor, h3:hover .heading-anchor { opacity: 1; }
 .bchart-val span { font-size: 10.5px; color: var(--text-muted); }
 
 /* Brand-aligned series colors */
-.fam-seroni-native { background: #9F1239; fill: #9F1239; }
-.fam-seroni-jvm { background: #E11D48; fill: #E11D48; }
+.fam-tarva-native { background: #9F1239; fill: #9F1239; }
+.fam-tarva-jvm { background: #E11D48; fill: #E11D48; }
 .fam-rust { background: #0D9488; fill: #0D9488; }
 .fam-go { background: #D97706; fill: #D97706; }
 .fam-php { background: #64748B; fill: #64748B; }
-.fam-seroni-ts { background: #7C3AED; fill: #7C3AED; }
-.fam-seroni-ts-node { background: #0284C7; fill: #0284C7; }
-.fam-tarva-java { background: #4F46E5; fill: #4F46E5; }
-.fam-tarva-go { background: #059669; fill: #059669; }
-.fam-tarva-rust { background: #EA580C; fill: #EA580C; }
-.fam-tarva-ts-bun { background: #D97706; fill: #D97706; }
+.fam-tarva-ts { background: #7C3AED; fill: #7C3AED; }
 .fam-tarva-ts-node { background: #0284C7; fill: #0284C7; }
-[data-theme="dark"] .fam-seroni-native { background: #FB7185; fill: #FB7185; }
-[data-theme="dark"] .fam-seroni-jvm { background: #F43F5E; fill: #F43F5E; }
+.fam-seroni-java { background: #4F46E5; fill: #4F46E5; }
+.fam-seroni-go { background: #059669; fill: #059669; }
+.fam-seroni-rust { background: #EA580C; fill: #EA580C; }
+.fam-seroni-ts-bun { background: #D97706; fill: #D97706; }
+.fam-seroni-ts-node { background: #0284C7; fill: #0284C7; }
+[data-theme="dark"] .fam-tarva-native { background: #FB7185; fill: #FB7185; }
+[data-theme="dark"] .fam-tarva-jvm { background: #F43F5E; fill: #F43F5E; }
 [data-theme="dark"] .fam-rust { background: #2DD4BF; fill: #2DD4BF; }
 [data-theme="dark"] .fam-go { background: #FBBF24; fill: #FBBF24; }
 [data-theme="dark"] .fam-php { background: #94A3B8; fill: #94A3B8; }
-[data-theme="dark"] .fam-seroni-ts { background: #A78BFA; fill: #A78BFA; }
-[data-theme="dark"] .fam-seroni-ts-node { background: #38BDF8; fill: #38BDF8; }
-[data-theme="dark"] .fam-tarva-java { background: #818CF8; fill: #818CF8; }
-[data-theme="dark"] .fam-tarva-go { background: #34D399; fill: #34D399; }
-[data-theme="dark"] .fam-tarva-rust { background: #FB923C; fill: #FB923C; }
-[data-theme="dark"] .fam-tarva-ts-bun { background: #FBBF24; fill: #FBBF24; }
+[data-theme="dark"] .fam-tarva-ts { background: #A78BFA; fill: #A78BFA; }
 [data-theme="dark"] .fam-tarva-ts-node { background: #38BDF8; fill: #38BDF8; }
+[data-theme="dark"] .fam-seroni-java { background: #818CF8; fill: #818CF8; }
+[data-theme="dark"] .fam-seroni-go { background: #34D399; fill: #34D399; }
+[data-theme="dark"] .fam-seroni-rust { background: #FB923C; fill: #FB923C; }
+[data-theme="dark"] .fam-seroni-ts-bun { background: #FBBF24; fill: #FBBF24; }
+[data-theme="dark"] .fam-seroni-ts-node { background: #38BDF8; fill: #38BDF8; }
 
-.tarva-toggle {
+.seroni-toggle {
   border: 1px dashed var(--border-strong);
   border-radius: 7px;
   padding: 5px 10px;
@@ -812,19 +812,19 @@ h2:hover .heading-anchor, h3:hover .heading-anchor { opacity: 1; }
   cursor: pointer;
   transition: all 0.15s ease;
 }
-.tarva-toggle:hover { color: var(--text-primary); border-color: var(--brand-primary); }
-.tarva-toggle.active {
+.seroni-toggle:hover { color: var(--text-primary); border-color: var(--brand-primary); }
+.seroni-toggle.active {
   border-style: solid;
   border-color: #4F46E5;
   background: rgba(79, 70, 229, 0.10);
   color: #4338CA;
 }
-[data-theme="dark"] .tarva-toggle.active {
+[data-theme="dark"] .seroni-toggle.active {
   border-color: #818CF8;
   background: rgba(129, 140, 248, 0.16);
   color: #C7D2FE;
 }
-.tarva-caveat {
+.seroni-caveat {
   margin-top: 14px;
   padding: 10px 14px;
   border-radius: 8px;
@@ -835,8 +835,8 @@ h2:hover .heading-anchor, h3:hover .heading-anchor { opacity: 1; }
   line-height: 1.5;
   color: var(--text-secondary);
 }
-[data-theme="dark"] .tarva-caveat { border-left-color: #818CF8; }
-.tarva-caveat strong { color: var(--text-primary); }
+[data-theme="dark"] .seroni-caveat { border-left-color: #818CF8; }
+.seroni-caveat strong { color: var(--text-primary); }
 
 .chart-footer {
   display: flex;

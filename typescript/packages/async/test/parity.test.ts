@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import net from "node:net";
 import { describe, it } from "node:test";
-import { openSqlite } from "@seroni/runtime";
+import { openSqlite } from "@tarva/runtime";
 import {
   BroadcastManager,
   DatabaseNotificationChannel,
@@ -27,7 +27,7 @@ import {
   SqsQueueDriver,
   presignAwsUrl,
   signAwsRequest,
-} from "@seroni/async";
+} from "@tarva/async";
 
 async function findFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -88,7 +88,7 @@ async function startTempRedis(): Promise<{ port: number; stop(): Promise<void> }
   return null;
 }
 
-describe("@seroni/async — Redis, AWS SigV4, S3/R2, SMTP/Resend/SES, Notifications, SQS", () => {
+describe("@tarva/async — Redis, AWS SigV4, S3/R2, SMTP/Resend/SES, Notifications, SQS", () => {
   it("runs RedisClient, RedisCacheStore, semaphores, RedisQueueDriver, RedisSessionStore, and RedisBroadcaster against live Redis", async (t) => {
     const redisSrv = await startTempRedis();
     if (!redisSrv) {
@@ -102,8 +102,8 @@ describe("@seroni/async — Redis, AWS SigV4, S3/R2, SMTP/Resend/SES, Notificati
 
       // RedisCacheStore + atomic Lua lock + atomic ZSET semaphore
       const cache = new RedisCacheStore(client, "test:");
-      await cache.put("greeting", { hi: "seroni" }, 30);
-      assert.deepEqual(await cache.get("greeting"), { hi: "seroni" });
+      await cache.put("greeting", { hi: "tarva" }, 30);
+      assert.deepEqual(await cache.get("greeting"), { hi: "tarva" });
       assert.equal(await cache.increment("hits", 2, 30), 2);
       assert.equal(await cache.increment("hits", 3), 5);
 
@@ -321,7 +321,7 @@ describe("@seroni/async — Redis, AWS SigV4, S3/R2, SMTP/Resend/SES, Notificati
     const smtpLog: string[] = [];
     const smtpPort = await findFreePort();
     const smtpServer = net.createServer((sock) => {
-      sock.write("220 seroni-test.local ESMTP\r\n");
+      sock.write("220 tarva-test.local ESMTP\r\n");
       let inData = false;
       let buf = "";
       sock.on("data", (chunk) => {
@@ -339,7 +339,7 @@ describe("@seroni/async — Redis, AWS SigV4, S3/R2, SMTP/Resend/SES, Notificati
             }
           } else {
             smtpLog.push(line);
-            if (line.startsWith("EHLO")) sock.write("250-seroni-test.local\r\n250 AUTH PLAIN\r\n");
+            if (line.startsWith("EHLO")) sock.write("250-tarva-test.local\r\n250 AUTH PLAIN\r\n");
             else if (line.startsWith("AUTH PLAIN")) sock.write("235 Authenticated\r\n");
             else if (line.startsWith("MAIL FROM") || line.startsWith("RCPT TO")) sock.write("250 OK\r\n");
             else if (line === "DATA") {
@@ -361,16 +361,16 @@ describe("@seroni/async — Redis, AWS SigV4, S3/R2, SMTP/Resend/SES, Notificati
         port: smtpPort,
         username: "demo",
         password: "secret",
-        defaultFrom: "hello@seroni.logres.io",
+        defaultFrom: "hello@tarva.logres.io",
       });
       await smtp.send({
         to: ["andrew@logres.io"],
-        subject: "Welcome to Seroni",
+        subject: "Welcome to Tarva",
         text: "Hello plain",
         html: "<p>Hello HTML</p>",
       });
       assert.ok(smtpLog.some((l) => l.startsWith("AUTH PLAIN ")));
-      assert.ok(smtpLog.some((l) => l.includes("Subject: Welcome to Seroni")));
+      assert.ok(smtpLog.some((l) => l.includes("Subject: Welcome to Tarva")));
       assert.ok(smtpLog.some((l) => l.includes("<p>Hello HTML</p>")));
     } finally {
       await new Promise<void>((r) => smtpServer.close(() => r()));
@@ -380,7 +380,7 @@ describe("@seroni/async — Redis, AWS SigV4, S3/R2, SMTP/Resend/SES, Notificati
     let resendCalled = false;
     const resend = new ResendMailer({
       apiKey: "re_test_123",
-      defaultFrom: "no-reply@seroni.logres.io",
+      defaultFrom: "no-reply@tarva.logres.io",
       fetchImpl: async (_url, init) => {
         resendCalled = true;
         assert.equal((init?.headers as Record<string, string>)["authorization"], "Bearer re_test_123");
@@ -394,7 +394,7 @@ describe("@seroni/async — Redis, AWS SigV4, S3/R2, SMTP/Resend/SES, Notificati
     const ses = new SesMailer({
       region: "eu-west-1",
       credentials: { accessKeyId: "AKIA", secretAccessKey: "SEC" },
-      defaultFrom: "no-reply@seroni.logres.io",
+      defaultFrom: "no-reply@tarva.logres.io",
       fetchImpl: async (_url, init) => {
         sesCalled = true;
         assert.ok((init?.headers as Record<string, string>)["authorization"]?.startsWith("AWS4-HMAC-SHA256 "));
@@ -449,7 +449,7 @@ describe("@seroni/async — Redis, AWS SigV4, S3/R2, SMTP/Resend/SES, Notificati
     mailFake.assertSent((m) => m.subject === "Paid");
     assert.ok(slackBody.includes("Invoice paid!"));
     assert.equal(smsChannel.sent.length, 1);
-    const dbNotifs = await db.table("seroni_notifications").where("notifiable_id", "7").get();
+    const dbNotifs = await db.table("tarva_notifications").where("notifiable_id", "7").get();
     assert.equal(dbNotifs.length, 1);
 
     const fake = new NotificationFake();
@@ -462,7 +462,7 @@ describe("@seroni/async — Redis, AWS SigV4, S3/R2, SMTP/Resend/SES, Notificati
     const messages: Array<{ Body: string; ReceiptHandle: string }> = [];
     const visibilityChanges: number[] = [];
     const sqs = new SqsQueueDriver({
-      queueUrl: "https://sqs.us-east-1.amazonaws.com/123456789012/seroni-jobs",
+      queueUrl: "https://sqs.us-east-1.amazonaws.com/123456789012/tarva-jobs",
       region: "us-east-1",
       credentials: { accessKeyId: "AKIA", secretAccessKey: "SECRET" },
       fetchImpl: async (_url, init) => {

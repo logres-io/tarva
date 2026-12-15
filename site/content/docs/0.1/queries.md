@@ -6,7 +6,7 @@ lead: Write fluent, parameterized, SARGable SQL queries with joins, aggregates, 
 ## SARGable Queries Only
 
 :::warning No Non-SARGable Helpers
-Seroni deliberately omits `whereDate()`, `whereYear()`, `whereMonth()`, and `whereDay()`. Wrapping an indexed timestamp column in a SQL function prevents PostgreSQL, MySQL, and SQLite from using B-tree indexes. Always use explicit half-open ranges instead.
+Tarva deliberately omits `whereDate()`, `whereYear()`, `whereMonth()`, and `whereDay()`. Wrapping an indexed timestamp column in a SQL function prevents PostgreSQL, MySQL, and SQLite from using B-tree indexes. Always use explicit half-open ranges instead.
 :::
 
 :::tabs

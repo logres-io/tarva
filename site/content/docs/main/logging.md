@@ -5,7 +5,7 @@ lead: Zero-XML structured key-value logging configured via LOG_* environment var
 
 ## Structured Logging
 
-Seroni Java replaces Logback XML with `seroni-logging` (zero-XML SLF4J 2 backend supporting `stderr`, `stdout`, `file`, `daily`, `stack`, and `null` channels in both `text` and `json` formats, native-image ready). Seroni TypeScript ships an identical zero-dependency `Logger` on `Application.logger`.
+Tarva Java replaces Logback XML with `tarva-logging` (zero-XML SLF4J 2 backend supporting `stderr`, `stdout`, `file`, `daily`, `stack`, and `null` channels in both `text` and `json` formats, native-image ready). Tarva TypeScript ships an identical zero-dependency `Logger` on `Application.logger`.
 
 Every log entry automatically appends all visible `Context` fields (`request_id`, `trace_id`, `tenant_id`, etc.) while keeping `Context.addHidden(...)` keys out of log output.
 

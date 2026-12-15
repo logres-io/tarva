@@ -1,5 +1,5 @@
 {
-  "name": "@seroni/security",
+  "name": "@tarva/security",
   "version": "0.1.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -12,11 +12,11 @@
   },
   "dependencies": {
     "@noble/post-quantum": "^0.4.1",
-    "@seroni/core": "workspace:*",
-    "@seroni/database": "workspace:*"
+    "@tarva/core": "workspace:*",
+    "@tarva/database": "workspace:*"
   },
   "devDependencies": {
-    "@seroni/runtime": "workspace:*",
-    "@seroni/testing": "workspace:*"
+    "@tarva/runtime": "workspace:*",
+    "@tarva/testing": "workspace:*"
   }
 }

@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Middleware } from "./http/types.js";
 
-const LOCALE_KEY = Symbol.for("seroni.core.localeStorage");
+const LOCALE_KEY = Symbol.for("tarva.core.localeStorage");
 const g = globalThis as Record<symbol, AsyncLocalStorage<string> | undefined>;
 const LOCALE_STORAGE: AsyncLocalStorage<string> = (g[LOCALE_KEY] ??= new AsyncLocalStorage<string>());
 

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
-import { Current, HttpException, type Middleware } from "@seroni/core";
-import { Schema, type Database } from "@seroni/database";
+import { Current, HttpException, type Middleware } from "@tarva/core";
+import { Schema, type Database } from "@tarva/database";
 import { constantTimeEquals } from "./crypto.js";
 import type { SigningKeyRing } from "./pq.js";
 import { Auth, type ApplicationIdentityService, type Principal } from "./principal.js";
@@ -255,9 +255,9 @@ export interface PassportOptions {
 }
 
 /**
- * Seroni Passport — OAuth 2.0 + Post-Quantum JWT/JWS server (`Ed25519`, `ML-DSA-44/65/87`,
+ * Tarva Passport — OAuth 2.0 + Post-Quantum JWT/JWS server (`Ed25519`, `ML-DSA-44/65/87`,
  * `Ed25519+ML-DSA-65` hybrid), PKCE S256, rotating refresh tokens with reuse-detection
- * family revocation, JTI revocation, Personal Access Tokens (`seroni_pat_...`), and JWKS.
+ * family revocation, JTI revocation, Personal Access Tokens (`tarva_pat_...`), and JWKS.
  */
 export class PassportServer {
   private readonly accessTtl: number;
@@ -311,7 +311,7 @@ export class PassportServer {
   }
 
   async verifyAccessToken(token: string): Promise<{ principal: Principal; claims: PassportClaims } | undefined> {
-    if (token.startsWith("seroni_pat_")) {
+    if (token.startsWith("tarva_pat_")) {
       return this.verifyPersonalAccessToken(token);
     }
     const parts = token.split(".");
@@ -435,7 +435,7 @@ export class PassportServer {
     scopes: readonly string[],
     familyId = `fam_${randomBytes(12).toString("hex")}`,
   ): Promise<string> {
-    const raw = `seroni_rt_${randomBytes(32).toString("base64url")}`;
+    const raw = `tarva_rt_${randomBytes(32).toString("base64url")}`;
     const tokenHash = createHash("sha256").update(raw).digest("hex");
     await this.opts.store.saveRefreshToken({
       tokenHash,
@@ -478,7 +478,7 @@ export class PassportServer {
     };
   }
 
-  /** Creates a Personal Access Token (`seroni_pat_...`) hashed at rest with SHA-256. */
+  /** Creates a Personal Access Token (`tarva_pat_...`) hashed at rest with SHA-256. */
   async createPersonalAccessToken(
     principal: Principal,
     name: string,
@@ -486,7 +486,7 @@ export class PassportServer {
     ttlSeconds?: number,
   ): Promise<{ readonly id: string; readonly plainTextToken: string }> {
     const id = `pat_${randomBytes(10).toString("hex")}`;
-    const plainTextToken = `seroni_pat_${randomBytes(28).toString("base64url")}`;
+    const plainTextToken = `tarva_pat_${randomBytes(28).toString("base64url")}`;
     const tokenHash = createHash("sha256").update(plainTextToken).digest("hex");
     await this.opts.store.savePersonalAccessToken({
       id,

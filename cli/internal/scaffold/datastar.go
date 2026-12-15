@@ -6,11 +6,11 @@ func datastarWebRoutesJava(pkg, appTitle string) string {
 	return fmt.Sprintf(`package %s.routes;
 
 import %s.handlers.Home;
-import dev.seroni.routing.Router;
-import dev.seroni.ui.UiAssets;
-import dev.seroni.ui.UiViews;
+import dev.tarva.routing.Router;
+import dev.tarva.ui.UiAssets;
+import dev.tarva.ui.UiViews;
 
-/// Web routes powered by Datastar 1.0.5 and the Seroni UI component kit (zero Node build).
+/// Web routes powered by Datastar 1.0.5 and the Tarva UI component kit (zero Node build).
 public final class Web {
 
   private static final UiViews VIEWS =
@@ -35,12 +35,12 @@ public final class Web {
 func datastarHomeHandlerJava(pkg, appTitle string) string {
 	return fmt.Sprintf(`package %s.handlers;
 
-import dev.seroni.http.Request;
-import dev.seroni.http.Response;
-import dev.seroni.ui.UiViews;
-import dev.seroni.ui.kit.Kit;
-import dev.seroni.ui.kit.Markup;
-import dev.seroni.ui.kit.Props;
+import dev.tarva.http.Request;
+import dev.tarva.http.Response;
+import dev.tarva.ui.UiViews;
+import dev.tarva.ui.kit.Kit;
+import dev.tarva.ui.kit.Markup;
+import dev.tarva.ui.kit.Props;
 import java.util.Map;
 
 public final class Home {
@@ -81,9 +81,9 @@ func datastarAppTestJava(pkg, appTitle string) string {
 	return fmt.Sprintf(`package %s;
 
 import %s.bootstrap.App;
-import dev.seroni.config.Env;
-import dev.seroni.foundation.Application;
-import dev.seroni.testing.TestClient;
+import dev.tarva.config.Env;
+import dev.tarva.foundation.Application;
+import dev.tarva.testing.TestClient;
 import java.nio.file.Path;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -109,10 +109,10 @@ final class AppTest {
           .get("/")
           .assertOk()
           .assertSee("event: datastar-patch-elements")
-          .assertSee("id=\"seroni-page\"");
+          .assertSee("id=\"tarva-page\"");
 
-      client.get("/seroni-ui/kit.css").assertOk();
-      client.get("/seroni-ui/datastar.js").assertOk();
+      client.get("/tarva-ui/kit.css").assertOk();
+      client.get("/tarva-ui/datastar.js").assertOk();
     }
   }
 }

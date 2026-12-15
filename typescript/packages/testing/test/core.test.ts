@@ -13,21 +13,21 @@ import {
   MaintenanceMode,
   MutableClock,
   securityHeaders,
-  SeroniRequest,
-  SeroniResponse,
+  TarvaRequest,
+  TarvaResponse,
   serveBytesWithRange,
   ServiceKey,
   trustHosts,
   TrustProxies,
-} from "@seroni/core";
-import { TestClient } from "@seroni/testing";
+} from "@tarva/core";
+import { TestClient } from "@tarva/testing";
 
-describe("@seroni/core HTTP, scope, middleware, and Datastar 1.0.5", () => {
+describe("@tarva/core HTTP, scope, middleware, and Datastar 1.0.5", () => {
   it("isolates AsyncLocalStorage services & Context across concurrent requests and routes", async () => {
     const GREETER = ServiceKey.create<string>("greeter");
     const clock = new MutableClock("2026-06-01T12:00:00Z");
 
-    const app = Application.configure(Env.of({ APP_ENV: "testing", APP_NAME: "SeroniTS" }))
+    const app = Application.configure(Env.of({ APP_ENV: "testing", APP_NAME: "TarvaTS" }))
       .withClock(clock)
       .withServices(GREETER, () => "Hello")
       .withMiddleware((m) => {
@@ -40,15 +40,15 @@ describe("@seroni/core HTTP, scope, middleware, and Datastar 1.0.5", () => {
         r.get("/greet/{name}", async (req) => {
           Context.add("user", req.param("name"));
           await new Promise((res) => setTimeout(res, 5));
-          return SeroniResponse.json({
+          return TarvaResponse.json({
             greeting: `${GREETER.get()} ${req.param("name")}`,
             ctx: Context.get("user"),
             route: Current.request().routeName,
           });
         }).name("greet.show");
 
-        r.get("/admin", () => SeroniResponse.text("secret")).middleware("role:admin");
-        r.fallback(() => SeroniResponse.html("<h1>SPA Fallback</h1>"));
+        r.get("/admin", () => TarvaResponse.text("secret")).middleware("role:admin");
+        r.fallback(() => TarvaResponse.html("<h1>SPA Fallback</h1>"));
       })
       .build();
 
@@ -88,28 +88,28 @@ describe("@seroni/core HTTP, scope, middleware, and Datastar 1.0.5", () => {
 
     const app = Application.configure(Env.of({ APP_ENV: "testing" }))
       .withMiddleware((m) => {
-        m.append(handleCors(corsForOrigins("https://app.seroni.dev", "*.preview.seroni.dev")));
+        m.append(handleCors(corsForOrigins("https://app.tarva.dev", "*.preview.tarva.dev")));
         m.append(TrustProxies.of("10.0.0.1"));
-        m.append(trustHosts("seroni.dev", "*.seroni.dev"));
+        m.append(trustHosts("tarva.dev", "*.tarva.dev"));
         m.append(maintenance.middleware());
         m.append(securityHeaders({ frameOptions: "DENY", hsts: "max-age=31536000" }));
       })
       .withRouting((r) => {
         r.get("/up", healthCheck({ db: () => { if (!dbOk) throw new Error("offline"); } }));
         r.get("/who", (req) =>
-          SeroniResponse.text(`${TrustProxies.clientIp(req)}|${TrustProxies.scheme()}|${TrustProxies.host(req)}`),
+          TarvaResponse.text(`${TrustProxies.clientIp(req)}|${TrustProxies.scheme()}|${TrustProxies.host(req)}`),
         );
         r.get("/range", (req) => serveBytesWithRange(req, payload, "text/plain"));
       })
       .build();
 
-    const client = TestClient.of(app).withHeader("Host", "seroni.dev");
+    const client = TestClient.of(app).withHeader("Host", "tarva.dev");
 
     // CORS preflight
     const preflight = await client
-      .withHeaders({ Origin: "https://app.seroni.dev", "Access-Control-Request-Method": "POST" })
+      .withHeaders({ Origin: "https://app.tarva.dev", "Access-Control-Request-Method": "POST" })
       .options("/up");
-    preflight.assertStatus(204).assertHeader("Access-Control-Allow-Origin", "https://app.seroni.dev");
+    preflight.assertStatus(204).assertHeader("Access-Control-Allow-Origin", "https://app.tarva.dev");
 
     // Trusted proxy honored; untrusted client spoof ignored
     const viaProxy = await TestClient.of(app)
@@ -118,16 +118,16 @@ describe("@seroni/core HTTP, scope, middleware, and Datastar 1.0.5", () => {
         Host: "internal.local",
         "X-Forwarded-For": "203.0.113.5, 10.0.0.1",
         "X-Forwarded-Proto": "https",
-        "X-Forwarded-Host": "api.seroni.dev",
+        "X-Forwarded-Host": "api.tarva.dev",
       })
       .get("/who");
-    viaProxy.assertOk().assertSee("203.0.113.5|https|api.seroni.dev");
+    viaProxy.assertOk().assertSee("203.0.113.5|https|api.tarva.dev");
 
     const spoofed = await TestClient.of(app)
       .withIp("198.51.100.77")
-      .withHeaders({ Host: "seroni.dev", "X-Forwarded-For": "1.2.3.4", "X-Forwarded-Proto": "https" })
+      .withHeaders({ Host: "tarva.dev", "X-Forwarded-For": "1.2.3.4", "X-Forwarded-Proto": "https" })
       .get("/who");
-    spoofed.assertOk().assertSee("198.51.100.77|http|seroni.dev");
+    spoofed.assertOk().assertSee("198.51.100.77|http|tarva.dev");
 
     // Untrusted host -> 400
     (await TestClient.of(app).withHeader("Host", "evil.example").get("/up")).assertStatus(400);
@@ -166,7 +166,7 @@ describe("@seroni/core HTTP, scope, middleware, and Datastar 1.0.5", () => {
   it("reads Datastar signals and emits Datastar 1.0.5 SSE patches with ambient scope", async () => {
     const LABEL = ServiceKey.create<string>("label");
     const app = Application.configure(Env.of({ APP_ENV: "testing" }))
-      .withServices(LABEL, () => "Seroni Live")
+      .withServices(LABEL, () => "Tarva Live")
       .withRouting((r) => {
         r.get("/stream", (req) => {
           const sig = Datastar.signals<{ q: string }>(req);
@@ -188,14 +188,14 @@ describe("@seroni/core HTTP, scope, middleware, and Datastar 1.0.5", () => {
     res.assertOk();
     assert.ok(res.header("Content-Type")?.includes("text/event-stream"));
     res
-      .assertSee("event: datastar-patch-elements\ndata: elements <div id=\"out\">Seroni Live: hello</div>\n\n")
+      .assertSee("event: datastar-patch-elements\ndata: elements <div id=\"out\">Tarva Live: hello</div>\n\n")
       .assertSee("event: datastar-patch-signals\ndata: onlyIfMissing true\ndata: signals {\"done\":true}\n\n")
       .assertSee("event: datastar-patch-elements\ndata: selector #stale\ndata: mode remove\n\n")
       .assertSee("window.location.assign(&quot;/done&quot;); el.remove()")
       .assertSee(": ping\n\n");
 
     // Oversized POST signals rejected with 413
-    const huge = SeroniRequest.of("POST", "/stream", { body: new Uint8Array(Datastar.MAX_SIGNAL_BYTES + 1) });
+    const huge = TarvaRequest.of("POST", "/stream", { body: new Uint8Array(Datastar.MAX_SIGNAL_BYTES + 1) });
     assert.throws(() => Datastar.signals(huge), (err: unknown) => err instanceof HttpException && err.status === 413);
 
     await app.close();

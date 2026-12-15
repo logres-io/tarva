@@ -1,9 +1,9 @@
 # Design: pagination
 
-Package `dev.seroni.database.pagination` in `seroni-database`. Reference: Laravel Go's
+Package `dev.tarva.database.pagination` in `tarva-database`. Reference: Laravel Go's
 Pagination docs. House rules and verification are in [database.md](database.md).
 
-| Laravel Go | Seroni |
+| Laravel Go | Tarva |
 |---|---|
 | `r.Page(15)` | `Page.fromRequest(15)` (reads `Current.request()`, query parameter `page`) |
 | `r.PageNamed("users", 15)` | `Page.fromRequest("users", 15)` |

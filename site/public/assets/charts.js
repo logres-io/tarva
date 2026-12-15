@@ -7,40 +7,40 @@
   const fmt = (n) => Number(n).toLocaleString("en-US");
 
   const FAMILY_CLASS = {
-    "seroni-native": "fam-seroni-native",
-    "seroni-jvm": "fam-seroni-jvm",
-    "seroni-ts": "fam-seroni-ts",
-    "seroni-ts-node": "fam-seroni-ts-node",
+    "tarva-native": "fam-tarva-native",
+    "tarva-jvm": "fam-tarva-jvm",
+    "tarva-ts": "fam-tarva-ts",
+    "tarva-ts-node": "fam-tarva-ts-node",
     "laravel-rust": "fam-rust",
     "laravel-go": "fam-go",
     "laravel-php": "fam-php",
-    "tarva-java": "fam-tarva-java",
-    "tarva-go": "fam-tarva-go",
-    "tarva-rust": "fam-tarva-rust",
-    "tarva-ts-bun": "fam-tarva-ts-bun",
-    "tarva-ts-node": "fam-tarva-ts-node",
+    "seroni-java": "fam-seroni-java",
+    "seroni-go": "fam-seroni-go",
+    "seroni-rust": "fam-seroni-rust",
+    "seroni-ts-bun": "fam-seroni-ts-bun",
+    "seroni-ts-node": "fam-seroni-ts-node",
   };
 
   const BASE_LEGEND = [
-    { cls: "fam-seroni-jvm", label: "Seroni Java JVM" },
-    { cls: "fam-seroni-native", label: "Seroni Java Native PGO" },
-    { cls: "fam-seroni-ts", label: "Seroni TS (Bun)" },
-    { cls: "fam-seroni-ts-node", label: "Seroni TS (Node uWS)" },
+    { cls: "fam-tarva-jvm", label: "Tarva Java JVM" },
+    { cls: "fam-tarva-native", label: "Tarva Java Native PGO" },
+    { cls: "fam-tarva-ts", label: "Tarva TS (Bun)" },
+    { cls: "fam-tarva-ts-node", label: "Tarva TS (Node uWS)" },
     { cls: "fam-rust", label: "Laravel Rust" },
     { cls: "fam-go", label: "Laravel Go" },
   ];
 
-  const TARVA_LEGEND = [
-    { cls: "fam-tarva-java", label: "Tarva Java" },
-    { cls: "fam-tarva-go", label: "Tarva Go" },
-    { cls: "fam-tarva-rust", label: "Tarva Rust" },
-    { cls: "fam-tarva-ts-bun", label: "Tarva TS (Bun)" },
-    { cls: "fam-tarva-ts-node", label: "Tarva TS (Node uWS)" },
+  const SERONI_LEGEND = [
+    { cls: "fam-seroni-java", label: "Seroni Java" },
+    { cls: "fam-seroni-go", label: "Seroni Go" },
+    { cls: "fam-seroni-rust", label: "Seroni Rust" },
+    { cls: "fam-seroni-ts-bun", label: "Seroni TS (Bun)" },
+    { cls: "fam-seroni-ts-node", label: "Seroni TS (Node uWS)" },
   ];
 
   // Shared reactive state across all charts on the page
   let activeTier = "4";
-  let showTarva = false;
+  let showSeroni = false;
   const listeners = [];
   function notify() {
     listeners.forEach((fn) => fn());
@@ -49,18 +49,18 @@
     activeTier = nextTier;
     notify();
   }
-  function toggleTarva() {
-    showTarva = !showTarva;
+  function toggleSeroni() {
+    showSeroni = !showSeroni;
     notify();
   }
 
   function visibleRows(data, tierId = activeTier) {
     const all = data.byTier[tierId] || [];
-    return showTarva ? all.slice() : all.filter((r) => r.group !== "tarva");
+    return showSeroni ? all.slice() : all.filter((r) => r.group !== "seroni");
   }
 
   function activeLegend() {
-    return showTarva ? BASE_LEGEND.concat(TARVA_LEGEND) : BASE_LEGEND;
+    return showSeroni ? BASE_LEGEND.concat(SERONI_LEGEND) : BASE_LEGEND;
   }
 
   function tierButtonsHtml(data) {
@@ -74,16 +74,16 @@
     </div>`;
   }
 
-  function tarvaToggleHtml() {
-    return `<button class="tarva-toggle${showTarva ? " active" : ""}" data-tarva-toggle type="button" aria-pressed="${showTarva}">${showTarva ? "✓ Tarva Shown" : "+ Compare Tarva"}</button>`;
+  function seroniToggleHtml() {
+    return `<button class="seroni-toggle${showSeroni ? " active" : ""}" data-seroni-toggle type="button" aria-pressed="${showSeroni}">${showSeroni ? "✓ Seroni Shown" : "+ Compare Seroni"}</button>`;
   }
 
-  function tarvaCaveatHtml() {
-    if (!showTarva) return "";
-    return `<div class="tarva-caveat">
-      <strong>Comparison caveats (Tarva vs Seroni / Laravel):</strong>
-      Seroni and Laravel run with zero-overhead default middleware (no per-request correlation IDs, tracing hooks, or Prometheus histograms).
-      <strong>Tarva runs with its production middleware stack enabled by default</strong> — correlation IDs, W3C <code>traceparent</code>, Prometheus HTTP/DB/pool metrics, health/drain guards, and JDBC/pgx statement instrumentation (only access log output set to <code>WARN</code>).
+  function seroniCaveatHtml() {
+    if (!showSeroni) return "";
+    return `<div class="seroni-caveat">
+      <strong>Comparison caveats (Seroni vs Tarva / Laravel):</strong>
+      Tarva and Laravel run with zero-overhead default middleware (no per-request correlation IDs, tracing hooks, or Prometheus histograms).
+      <strong>Seroni runs with its production middleware stack enabled by default</strong> — correlation IDs, W3C <code>traceparent</code>, Prometheus HTTP/DB/pool metrics, health/drain guards, and JDBC/pgx statement instrumentation (only access log output set to <code>WARN</code>).
       All 11 frameworks ran on the same bare-metal GCP <code>c3-standard-22-lssd</code> (Intel Xeon Sapphire Rapids + Local NVMe SSD, PostgreSQL 18.7 with <code>synchronous_commit=on</code>).
     </div>`;
   }
@@ -92,8 +92,8 @@
     el.querySelectorAll("[data-tier]").forEach((b) =>
       b.addEventListener("click", () => setTier(b.dataset.tier)),
     );
-    el.querySelectorAll("[data-tarva-toggle]").forEach((b) =>
-      b.addEventListener("click", () => toggleTarva()),
+    el.querySelectorAll("[data-seroni-toggle]").forEach((b) =>
+      b.addEventListener("click", () => toggleSeroni()),
     );
   }
 
@@ -112,15 +112,15 @@
 
   function renderThroughputChart(el, data, opts = {}) {
     let routeId = el.dataset.defaultRoute || "post";
-    let filter = "all"; // "all" | "seroni"
+    let filter = "all"; // "all" | "tarva"
 
     function draw() {
       const route = data.routes.find((r) => r.id === routeId) || data.routes[0];
       const tier = tierMeta(data);
       const baseVisible = visibleRows(data);
       let rows = baseVisible;
-      if (filter === "seroni") {
-        rows = rows.filter((r) => r.family.startsWith("seroni-"));
+      if (filter === "tarva") {
+        rows = rows.filter((r) => r.family.startsWith("tarva-"));
       }
       const val = (r) => r.metrics[route.id].rps;
       rows.sort((a, b) => val(b) - val(a));
@@ -131,8 +131,8 @@
           const m = r.metrics[route.id];
           const v = val(r);
           const pct = Math.max(2, (v / maxVal) * 100);
-          const isSeroni = r.family.startsWith("seroni-");
-          return `<div class="bchart-row${isSeroni ? " is-seroni" : ""}" title="${r.name} (${tier.label}): ${fmt(v)} req/s · p50 ${m.p50} · p99 ${m.p99} · ${m.memMb} MB · ${m.cores} cores used">
+          const isTarva = r.family.startsWith("tarva-");
+          return `<div class="bchart-row${isTarva ? " is-tarva" : ""}" title="${r.name} (${tier.label}): ${fmt(v)} req/s · p50 ${m.p50} · p99 ${m.p99} · ${m.memMb} MB · ${m.cores} cores used">
             <div class="bchart-label">
               <span class="bchart-name">${opts.compact ? r.short : r.name}</span>
               <span class="bchart-sub">${m.p50} p50 · ${m.p99} p99 · ${m.memMb} MB · ${m.cores}c</span>
@@ -157,9 +157,9 @@
               ${tierButtonsHtml(data)}
               <div class="seg-group" role="group" aria-label="Filter apps">
                 <button class="seg-btn${filter === "all" ? " active" : ""}" data-filter="all" type="button">All (${baseVisible.length})</button>
-                <button class="seg-btn${filter === "seroni" ? " active" : ""}" data-filter="seroni" type="button">Seroni Only</button>
+                <button class="seg-btn${filter === "tarva" ? " active" : ""}" data-filter="tarva" type="button">Tarva Only</button>
               </div>
-              ${tarvaToggleHtml()}
+              ${seroniToggleHtml()}
             </div>
           </div>
 
@@ -173,7 +173,7 @@
           </div>
 
           <div class="bchart-list">${bars}</div>
-          ${tarvaCaveatHtml()}
+          ${seroniCaveatHtml()}
 
           <div class="chart-footer">
             ${legendHtml(activeLegend())}
@@ -219,7 +219,7 @@
         yVal: app.metrics[route.id].rps,
       }));
 
-      const minMb = showTarva ? 3 : 8;
+      const minMb = showSeroni ? 3 : 8;
       const maxMb = 900;
       const minLog = Math.log10(minMb);
       const maxLog = Math.log10(maxMb);
@@ -229,7 +229,7 @@
       const maxY = Math.max(...pts.map((p) => p.yVal)) * 1.15;
       const yPos = (rps) => pad.top + plotH - (rps / maxY) * plotH;
 
-      const xTicks = showTarva ? [4, 10, 25, 60, 160, 400, 800] : [10, 20, 40, 80, 160, 320, 640];
+      const xTicks = showSeroni ? [4, 10, 25, 60, 160, 400, 800] : [10, 20, 40, 80, 160, 320, 640];
       const yTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round((maxY * f) / 1000) * 1000);
 
       const placed = [
@@ -380,15 +380,15 @@
 
         ${labelLayout
           .map((p) => {
-            const isSeroni = p.app.family.startsWith("seroni-");
+            const isTarva = p.app.family.startsWith("tarva-");
             const leaderLine = p.leader
               ? `<line x1="${p.cx}" y1="${p.cy}" x2="${p.leader.x2}" y2="${p.leader.y2}" stroke="currentColor" stroke-opacity="0.32" stroke-width="1" stroke-dasharray="2 2" />`
               : "";
             return `<g class="scatter-pt ${FAMILY_CLASS[p.app.family]}" tabindex="0">
               <title>${p.app.name} (${tier.label}): ${fmt(p.yVal)} req/s at ${p.xVal} MB peak memory</title>
               ${leaderLine}
-              <circle cx="${p.cx}" cy="${p.cy}" r="${isSeroni ? 7.5 : 6}" class="scatter-dot" />
-              <text x="${p.cx + p.dx}" y="${p.cy + p.dy}" text-anchor="${p.anchor}" class="scatter-lbl${isSeroni ? " bold" : ""}">${p.app.short}</text>
+              <circle cx="${p.cx}" cy="${p.cy}" r="${isTarva ? 7.5 : 6}" class="scatter-dot" />
+              <text x="${p.cx + p.dx}" y="${p.cy + p.dy}" text-anchor="${p.anchor}" class="scatter-lbl${isTarva ? " bold" : ""}">${p.app.short}</text>
             </g>`;
           })
           .join("")}
@@ -409,11 +409,11 @@
                 <button class="seg-btn${routeId === "posts" ? " active" : ""}" data-sroute="posts" type="button">15-Row PG</button>
                 <button class="seg-btn${routeId === "json" ? " active" : ""}" data-sroute="json" type="button">Plain JSON</button>
               </div>
-              ${tarvaToggleHtml()}
+              ${seroniToggleHtml()}
             </div>
           </div>
           ${svg}
-          ${tarvaCaveatHtml()}
+          ${seroniCaveatHtml()}
           <div class="chart-footer">
             ${legendHtml(activeLegend())}
             <span class="chart-footnote">Hover any point for exact figures</span>
@@ -443,7 +443,7 @@
         .map((r) => {
           const idlePct = Math.max(1.2, (r.idleMb / maxMb) * 100);
           const peakPct = Math.max(2, (r.peakMb / maxMb) * 100);
-          return `<div class="bchart-row${r.family.startsWith("seroni-") ? " is-seroni" : ""}">
+          return `<div class="bchart-row${r.family.startsWith("tarva-") ? " is-tarva" : ""}">
             <div class="bchart-label">
               <span class="bchart-name">${r.short}</span>
               <span class="bchart-sub">${r.badge}</span>
@@ -467,17 +467,17 @@
             <div>
               <div class="card-kicker">Physical Memory · ${tier.label} Linux · Lower Is Better</div>
               <h3 class="chart-title">Idle vs Peak Memory Under Load</h3>
-              <p class="chart-desc">Seroni Native PGO (7 / 24–30 MB) and Seroni TS Bun/AOT (8 / 30–34 MB) stay right alongside Rust &amp; Go.</p>
+              <p class="chart-desc">Tarva Native PGO (7 / 24–30 MB) and Tarva TS Bun/AOT (8 / 30–34 MB) stay right alongside Rust &amp; Go.</p>
             </div>
             <div class="chart-controls">
-              ${tarvaToggleHtml()}
+              ${seroniToggleHtml()}
             </div>
           </div>
           <div class="bchart-list">${bars}</div>
           <div class="chart-footer">
             <div class="chart-legend">
-              <span class="legend-item"><span class="legend-dot fam-seroni-native bar-idle"></span>Top: Idle MB</span>
-              <span class="legend-item"><span class="legend-dot fam-seroni-native"></span>Bottom: Peak MB</span>
+              <span class="legend-item"><span class="legend-dot fam-tarva-native bar-idle"></span>Top: Idle MB</span>
+              <span class="legend-item"><span class="legend-dot fam-tarva-native"></span>Bottom: Peak MB</span>
             </div>
             <span class="chart-footnote">Linux cgroup PSS</span>
           </div>
@@ -498,7 +498,7 @@
       const bars = rows
         .map((r) => {
           const pct = Math.max(3, (r.startupMs / maxMs) * 100);
-          return `<div class="bchart-row${r.family.startsWith("seroni-") ? " is-seroni" : ""}">
+          return `<div class="bchart-row${r.family.startsWith("tarva-") ? " is-tarva" : ""}">
             <div class="bchart-label">
               <span class="bchart-name">${r.short}</span>
               <span class="bchart-sub">${r.badge}</span>
@@ -520,7 +520,7 @@
               <p class="chart-desc">Native PGO (41–57 ms) and Bun / Bun AOT (49–59 ms) boot alongside Rust &amp; Go; JDK 27 AOT cuts JVM startup from ~426 ms to ~160 ms.</p>
             </div>
             <div class="chart-controls">
-              ${tarvaToggleHtml()}
+              ${seroniToggleHtml()}
             </div>
           </div>
           <div class="bchart-list">${bars}</div>
@@ -563,7 +563,7 @@
           const p2 = Math.max(2, (r.v2 / maxVal) * 100);
           const p4 = Math.max(2, (r.v4 / maxVal) * 100);
           const cls = FAMILY_CLASS[r.app.family];
-          return `<div class="bchart-row${r.app.family.startsWith("seroni-") ? " is-seroni" : ""}">
+          return `<div class="bchart-row${r.app.family.startsWith("tarva-") ? " is-tarva" : ""}">
             <div class="bchart-label">
               <span class="bchart-name">${r.app.short}</span>
               <span class="bchart-sub">1c ${fmt(r.v1)} · 2c ${fmt(r.v2)} · 4c ${fmt(r.v4)}</span>
@@ -592,16 +592,16 @@
                 <button class="seg-btn${routeId === "posts" ? " active" : ""}" data-scroute="posts" type="button">15-Row PG</button>
                 <button class="seg-btn${routeId === "json" ? " active" : ""}" data-scroute="json" type="button">Plain JSON</button>
               </div>
-              ${tarvaToggleHtml()}
+              ${seroniToggleHtml()}
             </div>
           </div>
           <div class="bchart-list">${list}</div>
-          ${tarvaCaveatHtml()}
+          ${seroniCaveatHtml()}
           <div class="chart-footer">
             <div class="chart-legend">
-              <span class="legend-item"><span class="legend-dot fam-seroni-native bar-tier-1"></span>Top: 1 CPU</span>
-              <span class="legend-item"><span class="legend-dot fam-seroni-native bar-tier-2"></span>Middle: 2 CPUs</span>
-              <span class="legend-item"><span class="legend-dot fam-seroni-native"></span>Bottom: 4 CPUs</span>
+              <span class="legend-item"><span class="legend-dot fam-tarva-native bar-tier-1"></span>Top: 1 CPU</span>
+              <span class="legend-item"><span class="legend-dot fam-tarva-native bar-tier-2"></span>Middle: 2 CPUs</span>
+              <span class="legend-item"><span class="legend-dot fam-tarva-native"></span>Bottom: 4 CPUs</span>
             </div>
             <span class="chart-footnote">All ${by4.length} variants pinned in identical Linux containers</span>
           </div>
@@ -633,7 +633,7 @@
             </div>
             <div class="chart-controls">
               ${tierButtonsHtml(data)}
-              ${tarvaToggleHtml()}
+              ${seroniToggleHtml()}
             </div>
           </div>
           <div class="table-wrap" style="margin:0;">
@@ -666,7 +666,7 @@
               </tbody>
             </table>
           </div>
-          ${tarvaCaveatHtml()}
+          ${seroniCaveatHtml()}
         </div>`;
       bindSharedControls(el);
     }

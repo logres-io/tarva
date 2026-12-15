@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { HttpException, SeroniResponse, type Router, type SeroniRequest } from "@seroni/core";
+import { HttpException, TarvaResponse, type Router, type TarvaRequest } from "@tarva/core";
 
 export interface UiAssetEntry {
   readonly name: string;
@@ -21,7 +21,7 @@ const ASSET_TYPES: Record<string, string> = {
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const UI_ASSETS_DIR = path.resolve(HERE, "..", "assets");
 
-const DEFAULT_PREFIX = "/_seroni/ui";
+const DEFAULT_PREFIX = "/_tarva/ui";
 const cache = new Map<string, UiAssetEntry>();
 
 export const UiAssets = {
@@ -48,14 +48,14 @@ export const UiAssets = {
   },
 
   mount(router: Router, prefix: string = DEFAULT_PREFIX): void {
-    router.get(`${prefix}/{file}`, (req: SeroniRequest) => {
+    router.get(`${prefix}/{file}`, (req: TarvaRequest) => {
       const file = req.param("file") ?? "";
       const asset = UiAssets.get(file);
       if (!asset) throw HttpException.notFound(`UI asset not found: ${file}`);
       if (req.header("if-none-match") === asset.etag) {
-        return new SeroniResponse(304, [{ name: "ETag", value: asset.etag }], { kind: "empty" });
+        return new TarvaResponse(304, [{ name: "ETag", value: asset.etag }], { kind: "empty" });
       }
-      return new SeroniResponse(
+      return new TarvaResponse(
         200,
         [
           { name: "Content-Type", value: asset.contentType },
@@ -88,7 +88,7 @@ export const ViewCsp = {
     ].join("; ");
   },
 
-  apply(res: SeroniResponse, nonce?: string): SeroniResponse {
+  apply(res: TarvaResponse, nonce?: string): TarvaResponse {
     return res.withHeader("Content-Security-Policy", ViewCsp.headerValue(nonce));
   },
 } as const;

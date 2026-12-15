@@ -1,8 +1,8 @@
 # Design: validation and form requests (phase 3, first slice)
 
-Core package `dev.seroni.validation` in `seroni-core`; database rules in
-`dev.seroni.database.validation` in `seroni-database`; code generation in
-`seroni-processor`. Reference: Laravel Go's Validation docs, with Laravel Rust's rule that an
+Core package `dev.tarva.validation` in `tarva-core`; database rules in
+`dev.tarva.database.validation` in `tarva-database`; code generation in
+`tarva-processor`. Reference: Laravel Go's Validation docs, with Laravel Rust's rule that an
 input must say who may send it. House rules are in [database.md](database.md).
 
 ## The shape
@@ -31,7 +31,7 @@ public record StorePost(String title, @Nullable String body, Sometimes<Integer> 
 StorePost form = Validate.input(StorePost.class);          // or request.validate(StorePost.class)
 ```
 
-| Laravel Go | Seroni |
+| Laravel Go | Tarva |
 |---|---|
 | `r.Validate[StorePost]()` | `Validate.input(StorePost.class)` / `request.validate(StorePost.class)` |
 | `func (f *T) Rules() validation.Rules` | `Rules rules()` on the record |
@@ -93,7 +93,7 @@ In scope:
   `todayOrAfter`, `beforeToday`, `todayOrBefore` (UTC, from the app's clock).
 - **Formats:** `email`, `url`, `uuid`, `ip`, `ipv4`, `ipv6`, `hexColor`, `regex(pattern)`,
   `notRegex(pattern)` (patterns compiled once, when the rule is created).
-- **Database** (`seroni-database`): `DatabaseRules.unique(table, column)` /
+- **Database** (`tarva-database`): `DatabaseRules.unique(table, column)` /
   `exists(table, column)`, `ModelRules.unique(Post.class)` / `ModelRules.unique(Post.class,
   column)` (default column: the field name) and `ModelRules.exists(Post.class)` (default
   column: `id`), each with `.ignore(idOrModel)`, `.where(column, value)` (null means `is

@@ -21,7 +21,7 @@ router.prefix("/api").name("api.").middleware("api").group(api -> {
 ```
 ```ts TypeScript
 router.get("/hello/{name}", (req) =>
-  SeroniResponse.json({ hello: req.param("name") }),
+  TarvaResponse.json({ hello: req.param("name") }),
 ).name("hello");
 
 router.prefix("/api").middleware("api").group((api) => {
@@ -49,6 +49,6 @@ Use `router.fallback(...)` for custom 404 or SPA catch-all pages. Root fallbacks
 Generate typed TypeScript client route helpers (`WayfinderGenerator`) or an OpenAPI 3.1.0 schema (`OpenApiGenerator`) directly from your compiled `RouteTable`:
 
 ```sh
-seroni wayfinder:generate
-seroni openapi:generate
+tarva wayfinder:generate
+tarva openapi:generate
 ```

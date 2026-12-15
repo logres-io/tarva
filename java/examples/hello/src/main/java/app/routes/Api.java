@@ -3,7 +3,7 @@ package app.routes;
 import app.handlers.Comments;
 import app.handlers.Posts;
 import app.handlers.Primes;
-import dev.seroni.routing.Router;
+import dev.tarva.routing.Router;
 
 /// API routes, like `routes/api.go`, under `/api` and named `api.*`. Reading posts is public;
 /// everything that writes, and the CPU-heavy primes, sits behind the `api` token group.

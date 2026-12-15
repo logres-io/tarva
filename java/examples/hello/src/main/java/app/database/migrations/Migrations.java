@@ -1,6 +1,6 @@
 package app.database.migrations;
 
-import dev.seroni.database.migrations.Migration;
+import dev.tarva.database.migrations.Migration;
 import java.util.List;
 
 /// Every migration, in the order they were written.

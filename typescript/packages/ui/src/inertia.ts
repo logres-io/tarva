@@ -1,9 +1,9 @@
 import {
   Current,
-  SeroniResponse,
+  TarvaResponse,
   type Middleware,
-  type SeroniRequest,
-} from "@seroni/core";
+  type TarvaRequest,
+} from "@tarva/core";
 import { escapeHtml } from "./html.js";
 
 export type InertiaPropValue =
@@ -41,9 +41,9 @@ export interface InertiaPage {
   readonly mergeProps?: string[];
 }
 
-const SHARED_PROPS_ATTR = "seroni.inertia.shared";
-const VERSION_ATTR = "seroni.inertia.version";
-const ROOT_TEMPLATE_ATTR = "seroni.inertia.root";
+const SHARED_PROPS_ATTR = "tarva.inertia.shared";
+const VERSION_ATTR = "tarva.inertia.version";
+const ROOT_TEMPLATE_ATTR = "tarva.inertia.root";
 
 export type InertiaRootTemplate = (page: InertiaPage) => string;
 
@@ -58,7 +58,7 @@ function defaultRootTemplate(page: InertiaPage): string {
 
 export interface InertiaMiddlewareOptions {
   readonly version: string | (() => string);
-  readonly share?: (req: SeroniRequest) => Record<string, InertiaPropValue> | Promise<Record<string, InertiaPropValue>>;
+  readonly share?: (req: TarvaRequest) => Record<string, InertiaPropValue> | Promise<Record<string, InertiaPropValue>>;
   readonly rootTemplate?: InertiaRootTemplate;
 }
 
@@ -79,7 +79,7 @@ export function inertiaMiddleware(options: InertiaMiddlewareOptions): Middleware
     const clientVersion = req.header("x-inertia-version");
     const fullUrl = req.rawQuery !== undefined ? `${req.path}?${req.rawQuery}` : req.path;
     if (isInertia && req.method === "GET" && clientVersion && clientVersion !== version) {
-      return new SeroniResponse(
+      return new TarvaResponse(
         409,
         [{ name: "X-Inertia-Location", value: fullUrl }],
         { kind: "empty" },
@@ -92,7 +92,7 @@ export function inertiaMiddleware(options: InertiaMiddlewareOptions): Middleware
       res.status === 302 &&
       (req.method === "PUT" || req.method === "PATCH" || req.method === "DELETE")
     ) {
-      return new SeroniResponse(303, res.headers, res.body);
+      return new TarvaResponse(303, res.headers, res.body);
     }
     return res;
   };
@@ -120,10 +120,10 @@ export const Inertia = {
   },
 
   async render(
-    req: SeroniRequest,
+    req: TarvaRequest,
     component: string,
     props: Record<string, InertiaPropValue> = {},
-  ): Promise<SeroniResponse> {
+  ): Promise<TarvaResponse> {
     const shared = Current.requestAttribute<Record<string, InertiaPropValue>>(SHARED_PROPS_ATTR) ?? {};
     const version = Current.requestAttribute<string>(VERSION_ATTR) ?? "1";
     const rootTemplate =
@@ -193,10 +193,10 @@ export const Inertia = {
     };
 
     if (isInertia) {
-      return SeroniResponse.json(page)
+      return TarvaResponse.json(page)
         .withHeader("X-Inertia", "true")
         .withHeader("Vary", "X-Inertia");
     }
-    return SeroniResponse.html(rootTemplate(page)).withHeader("Vary", "X-Inertia");
+    return TarvaResponse.html(rootTemplate(page)).withHeader("Vary", "X-Inertia");
   },
 } as const;

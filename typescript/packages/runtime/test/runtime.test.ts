@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Application, Datastar, Env, SeroniResponse } from "@seroni/core";
-import { defaultServer, runtimeInfo } from "@seroni/runtime";
+import { Application, Datastar, Env, TarvaResponse } from "@tarva/core";
+import { defaultServer, runtimeInfo } from "@tarva/runtime";
 
-describe("@seroni/runtime dual-target conditional exports & live HTTP/SSE server", () => {
+describe("@tarva/runtime dual-target conditional exports & live HTTP/SSE server", () => {
   it("resolves the native runtime engine and serves live HTTP + Datastar SSE requests", async () => {
     const isBun = typeof (globalThis as Record<string, unknown>)["Bun"] !== "undefined";
     const info = runtimeInfo();
@@ -17,8 +17,8 @@ describe("@seroni/runtime dual-target conditional exports & live HTTP/SSE server
     const app = Application.configure(Env.of({ APP_ENV: "testing" }))
       .withServer(defaultServer())
       .withRouting((r) => {
-        r.get("/hello/{name}", (req) => SeroniResponse.json({ hello: req.param("name"), engine: info.preferredEngine }));
-        r.post("/echo", (req) => SeroniResponse.json({ received: req.json() }));
+        r.get("/hello/{name}", (req) => TarvaResponse.json({ hello: req.param("name"), engine: info.preferredEngine }));
+        r.post("/echo", (req) => TarvaResponse.json({ received: req.json() }));
         r.get("/sse", (req) =>
           Datastar.stream(req, async (sse) => {
             await sse.patchElements('<div id="clock">tick</div>');
@@ -39,9 +39,9 @@ describe("@seroni/runtime dual-target conditional exports & live HTTP/SSE server
         );
       }
 
-      const r1 = await fetch(`${running.url}/hello/seroni`);
+      const r1 = await fetch(`${running.url}/hello/tarva`);
       assert.equal(r1.status, 200);
-      assert.deepEqual(await r1.json(), { hello: "seroni", engine: info.preferredEngine });
+      assert.deepEqual(await r1.json(), { hello: "tarva", engine: info.preferredEngine });
 
       const r2 = await fetch(`${running.url}/echo`, {
         method: "POST",
@@ -76,7 +76,7 @@ describe("@seroni/runtime dual-target conditional exports & live HTTP/SSE server
       const app = Application.configure(Env.of({ APP_ENV: "testing", HTTP_ENGINE: "node" }))
         .withServer(defaultServer())
         .withRouting((r) => {
-          r.get("/ping", () => SeroniResponse.text("pong"));
+          r.get("/ping", () => TarvaResponse.text("pong"));
         })
         .build();
       const running = await app.serve({ host: "127.0.0.1", port: 0 });

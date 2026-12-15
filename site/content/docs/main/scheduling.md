@@ -5,7 +5,7 @@ lead: Define 5-field UTC cron schedules in code with distributed CacheLock overl
 
 ## Defining Scheduled Tasks
 
-Instead of maintaining fragile crontab entries per server, register schedules in code and invoke `seroni schedule:run` every minute (or `seroni schedule:work` as a daemon). `.withoutOverlapping()` acquires a `CacheLock` so a slow task never runs concurrently across replicas.
+Instead of maintaining fragile crontab entries per server, register schedules in code and invoke `tarva schedule:run` every minute (or `tarva schedule:work` as a daemon). `.withoutOverlapping()` acquires a `CacheLock` so a slow task never runs concurrently across replicas.
 
 :::tabs
 ```java Java 27

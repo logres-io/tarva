@@ -1,8 +1,8 @@
 package app.handlers;
 
 import app.services.Services;
-import dev.seroni.http.Request;
-import dev.seroni.http.Response;
+import dev.tarva.http.Request;
+import dev.tarva.http.Response;
 
 /// Greeting handlers.
 public final class Greetings {

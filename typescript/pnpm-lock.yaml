@@ -20,17 +20,17 @@ importers:
 
   packages/async:
     dependencies:
-      '@seroni/core':
+      '@tarva/core':
         specifier: workspace:*
         version: link:../core
-      '@seroni/database':
+      '@tarva/database':
         specifier: workspace:*
         version: link:../database
     devDependencies:
-      '@seroni/runtime':
+      '@tarva/runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@seroni/testing':
+      '@tarva/testing':
         specifier: workspace:*
         version: link:../testing
 
@@ -38,44 +38,44 @@ importers:
 
   packages/database:
     dependencies:
-      '@seroni/core':
+      '@tarva/core':
         specifier: workspace:*
         version: link:../core
 
   packages/runtime:
     dependencies:
-      '@seroni/core':
+      '@tarva/core':
         specifier: workspace:*
         version: link:../core
-      '@seroni/database':
+      '@tarva/database':
         specifier: workspace:*
         version: link:../database
-      '@seroni/runtime-bun':
+      '@tarva/runtime-bun':
         specifier: workspace:*
         version: link:../runtime-bun
-      '@seroni/runtime-node':
+      '@tarva/runtime-node':
         specifier: workspace:*
         version: link:../runtime-node
     devDependencies:
-      '@seroni/testing':
+      '@tarva/testing':
         specifier: workspace:*
         version: link:../testing
 
   packages/runtime-bun:
     dependencies:
-      '@seroni/core':
+      '@tarva/core':
         specifier: workspace:*
         version: link:../core
-      '@seroni/database':
+      '@tarva/database':
         specifier: workspace:*
         version: link:../database
 
   packages/runtime-node:
     dependencies:
-      '@seroni/core':
+      '@tarva/core':
         specifier: workspace:*
         version: link:../core
-      '@seroni/database':
+      '@tarva/database':
         specifier: workspace:*
         version: link:../database
     optionalDependencies:
@@ -94,39 +94,39 @@ importers:
       '@noble/post-quantum':
         specifier: ^0.4.1
         version: 0.4.1
-      '@seroni/core':
+      '@tarva/core':
         specifier: workspace:*
         version: link:../core
-      '@seroni/database':
+      '@tarva/database':
         specifier: workspace:*
         version: link:../database
     devDependencies:
-      '@seroni/runtime':
+      '@tarva/runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@seroni/testing':
+      '@tarva/testing':
         specifier: workspace:*
         version: link:../testing
 
   packages/testing:
     dependencies:
-      '@seroni/core':
+      '@tarva/core':
         specifier: workspace:*
         version: link:../core
 
   packages/ui:
     dependencies:
-      '@seroni/async':
+      '@tarva/async':
         specifier: workspace:*
         version: link:../async
-      '@seroni/core':
+      '@tarva/core':
         specifier: workspace:*
         version: link:../core
     devDependencies:
-      '@seroni/runtime':
+      '@tarva/runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@seroni/testing':
+      '@tarva/testing':
         specifier: workspace:*
         version: link:../testing
 

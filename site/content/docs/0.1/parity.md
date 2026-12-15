@@ -1,15 +1,15 @@
 ---
 title: Design & Parity
-lead: Where Seroni matches Laravel PHP, Laravel Go, and Laravel Rust — and where it deliberately improves on them.
+lead: Where Tarva matches Laravel PHP, Laravel Go, and Laravel Rust — and where it deliberately improves on them.
 ---
 
 ## Philosophy
 
-Seroni faithfully mirrors **Laravel Go's directory structure**, **Laravel Rust's compile-time guarantees**, and **Laravel PHP's HTTP/JSON/validation semantics**. Every route, status code, pagination envelope, and `422` validation payload matches Laravel conventions.
+Tarva faithfully mirrors **Laravel Go's directory structure**, **Laravel Rust's compile-time guarantees**, and **Laravel PHP's HTTP/JSON/validation semantics**. Every route, status code, pagination envelope, and `422` validation payload matches Laravel conventions.
 
 ## Deliberate Improvements Over Laravel
 
-| Area | Laravel Default | Seroni Improvement |
+| Area | Laravel Default | Tarva Improvement |
 |---|---|---|
 | Dependency Injection | Runtime reflection container | `ScopedValue` (Java) / `AsyncLocalStorage` (TS) `ServiceKey<T>` — zero reflection |
 | Optimistic Locking | Manual `WHERE version = ?` | Built-in `@Version` / `versionColumn`, automatic HTTP `409 Conflict`, `updateWithRetry`, `ETag`/`If-Match` (`412`) |
@@ -19,12 +19,12 @@ Seroni faithfully mirrors **Laravel Go's directory structure**, **Laravel Rust's
 | Migrations | `up()` + `down()` | Forward-only transactional migrations (safe for zero-downtime deploys) |
 | Principals & Auth | Single `users` table | Sealed B2C `Customer`, B2B `Workforce` (Entra OIDC), and M2M `Application` identities |
 | Cryptography | Classical RSA/Ed25519 | Native Post-Quantum `ML-DSA`, `Ed25519+ML-DSA-65` hybrid, and `ML-KEM` envelopes |
-| UI Stack | Inertia + Blade | First-class Inertia v3 **and** zero-Node Datastar 1.0.5 + 118-component `seroni-ui` kit |
+| UI Stack | Inertia + Blade | First-class Inertia v3 **and** zero-Node Datastar 1.0.5 + 118-component `tarva-ui` kit |
 
 :::note Independent Project Notice
-Seroni is an independent open-source framework licensed under Apache 2.0 and is not affiliated with, sponsored by, or endorsed by Laravel Holdings Inc. References to Laravel are solely for factual feature comparison and benchmarking.
+Tarva is an independent open-source framework licensed under Apache 2.0 and is not affiliated with, sponsored by, or endorsed by Laravel Holdings Inc. References to Laravel are solely for factual feature comparison and benchmarking.
 :::
 
 :::tip Index-Friendly Queries
-Because Seroni omits `whereDate()` and `whereYear()`, always filter date columns with explicit SARGable ranges: `.where("created_at", ">=", start).where("created_at", "<", end)`.
+Because Tarva omits `whereDate()` and `whereYear()`, always filter date columns with explicit SARGable ranges: `.where("created_at", ">=", start).where("created_at", "<", end)`.
 :::

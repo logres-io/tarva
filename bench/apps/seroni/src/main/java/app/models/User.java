@@ -1,6 +1,6 @@
 package app.models;
 
-import dev.seroni.database.model.Model;
+import dev.tarva.database.model.Model;
 import java.time.Instant;
 
 /// A person who writes posts and comments.

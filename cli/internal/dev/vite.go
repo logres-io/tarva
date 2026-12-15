@@ -41,7 +41,7 @@ func startVite(ctx context.Context, dir string, mu *sync.Mutex, stdout, stderr i
 		return nil
 	}
 	if !HasNodeModules(dir) {
-		writePrefixed(mu, stderr, "vite", "package.json has a dev script but node_modules is missing: run `npm install`, then start `seroni dev` again")
+		writePrefixed(mu, stderr, "vite", "package.json has a dev script but node_modules is missing: run `npm install`, then start `tarva dev` again")
 		return nil
 	}
 	npm, err := exec.LookPath("npm")

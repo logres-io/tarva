@@ -284,7 +284,7 @@ export interface Migration {
 
 /**
  * Forward-only transactional schema migrator.
- * Follows Seroni's no-down-migrations rule: every change is an idempotent forward step.
+ * Follows Tarva's no-down-migrations rule: every change is an idempotent forward step.
  */
 export class Migrator {
   private readonly schema: Schema;
@@ -292,7 +292,7 @@ export class Migrator {
   constructor(
     private readonly db: Database,
     private readonly migrations: readonly Migration[],
-    private readonly tableName = "seroni_migrations",
+    private readonly tableName = "tarva_migrations",
   ) {
     this.schema = new Schema(db);
   }

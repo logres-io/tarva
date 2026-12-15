@@ -15,12 +15,12 @@ import (
 	"syscall"
 	"time"
 
-	"seroni.dev/cli/internal/jdk"
-	"seroni.dev/cli/internal/project"
-	"seroni.dev/cli/internal/runner"
+	"tarva.dev/cli/internal/jdk"
+	"tarva.dev/cli/internal/project"
+	"tarva.dev/cli/internal/runner"
 )
 
-// Options configures `seroni dev`.
+// Options configures `tarva dev`.
 type Options struct {
 	Host         string
 	Port         int
@@ -48,7 +48,7 @@ func WatchSnapshot(dirs []string) (map[string]int64, error) {
 			}
 			if d.IsDir() {
 				name := d.Name()
-				if name == "build" || name == ".gradle" || name == ".seroni" || name == ".git" {
+				if name == "build" || name == ".gradle" || name == ".tarva" || name == ".git" {
 					return filepath.SkipDir
 				}
 				return nil

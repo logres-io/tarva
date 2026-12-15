@@ -1,10 +1,8 @@
 {
-  "name": "seroni-ts",
+  "name": "tarva-ts",
   "private": true,
   "type": "module",
-  "workspaces": [
-    "packages/*"
-  ],
+  "workspaces": ["packages/*"],
   "scripts": {
     "typecheck": "tsc -b",
     "test:bun": "bun test",

@@ -357,16 +357,16 @@ function parseMarkdown(raw: string): ParsedDoc {
 
 function renderHead(title: string, description: string, base: string): string {
   return `<!doctype html>
-<html lang="en" data-brand="seroni">
+<html lang="en" data-brand="tarva">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escapeHtml(title)}</title>
   <meta name="description" content="${escapeHtml(description)}" />
-  <link rel="icon" type="image/svg+xml" href="${base}assets/favicons/favicon-seroni.svg" />
+  <link rel="icon" type="image/svg+xml" href="${base}assets/favicons/favicon-tarva.svg" />
   <script>
     (function(){
-      var t = localStorage.getItem('seroni-theme');
+      var t = localStorage.getItem('tarva-theme');
       if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t;
       else if (matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.dataset.theme = 'dark';
     })();
@@ -394,9 +394,9 @@ function renderHeader(opts: {
           ? `<button class="icon-btn menu-btn" type="button" aria-label="Toggle navigation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>`
           : ""
       }
-      <a class="brand-lockup" href="${base}" aria-label="Seroni home">
-        <img src="${base}assets/svg/seroni-mark.svg" alt="Seroni" width="26" height="26" />
-        <span class="brand-name">SERONI</span>
+      <a class="brand-lockup" href="${base}" aria-label="Tarva home">
+        <img src="${base}assets/svg/tarva-mark.svg" alt="Tarva" width="26" height="26" />
+        <span class="brand-name">TARVA</span>
       </a>
       <a class="brand-parent" href="https://logres.io" target="_blank" rel="noopener">Logres Ecosystem ↗</a>
     </div>
@@ -404,8 +404,8 @@ function renderHeader(opts: {
       <a href="${base}docs/${version}/installation/"${isDocs ? ' aria-current="true"' : ""}>Documentation</a>
       <a href="${base}docs/${version}/benchmarks/">Benchmarks</a>
       <a href="${base}docs/${version}/post-quantum/">Post-Quantum</a>
-      <a href="https://tarva.logres.io" target="_blank" rel="noopener">Tarva</a>
-      <a href="https://github.com/logres-io/seroni" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://seroni.logres.io" target="_blank" rel="noopener">Seroni</a>
+      <a href="https://github.com/logres-io/tarva" target="_blank" rel="noopener">GitHub</a>
     </nav>
     <div class="nav-actions">
       <button class="search-trigger" type="button" aria-label="Search documentation">
@@ -439,7 +439,7 @@ function renderHeader(opts: {
 
 function renderSearchModal(): string {
   return `<div class="search-backdrop" id="search-backdrop" hidden>
-  <div class="search-modal" role="dialog" aria-modal="true" aria-label="Search Seroni documentation">
+  <div class="search-modal" role="dialog" aria-modal="true" aria-label="Search Tarva documentation">
     <div class="search-input-row">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
       <input id="search-input" type="search" placeholder="Search routes, models, queues, Passport, optimistic locking…" autocomplete="off" />
@@ -453,17 +453,17 @@ function renderSearchModal(): string {
 function renderFooter(base: string, version: string): string {
   return `<footer class="footer">
   <div class="container footer-inner">
-    <div>© 2026 Seroni · Part of the <a href="https://logres.io" target="_blank" rel="noopener" style="text-decoration:underline;">Logres</a> family · Apache 2.0</div>
+    <div>© 2026 Tarva · Part of the <a href="https://logres.io" target="_blank" rel="noopener" style="text-decoration:underline;">Logres</a> family · Apache 2.0</div>
     <div class="footer-links">
       <a href="${base}docs/${version}/installation/">Documentation</a>
-      <a href="https://github.com/logres-io/seroni/releases/latest" target="_blank" rel="noopener">Download CLI</a>
+      <a href="https://github.com/logres-io/tarva/releases/latest" target="_blank" rel="noopener">Download CLI</a>
       <a href="https://logres.io" target="_blank" rel="noopener">Logres</a>
-      <a href="https://tarva.logres.io" target="_blank" rel="noopener">Tarva</a>
-      <a href="https://github.com/logres-io/seroni" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://seroni.logres.io" target="_blank" rel="noopener">Seroni</a>
+      <a href="https://github.com/logres-io/tarva" target="_blank" rel="noopener">GitHub</a>
     </div>
   </div>
   <div class="container">
-    <p class="footer-legal">Seroni is an independent open-source project and is not affiliated with, sponsored by, or endorsed by Laravel Holdings Inc. Laravel is a registered trademark of Laravel Holdings Inc. All documentation and code examples are original works under Apache 2.0.</p>
+    <p class="footer-legal">Tarva is an independent open-source project and is not affiliated with, sponsored by, or endorsed by Laravel Holdings Inc. Laravel is a registered trademark of Laravel Holdings Inc. All documentation and code examples are original works under Apache 2.0.</p>
   </div>
 </footer>
 ${renderSearchModal()}
@@ -504,17 +504,17 @@ router.prefix("/api").group((api) => {
      .middleware(passportGuard(passport), requireScopes("posts:write"));
 });`;
 
-  const cliHero = `$ seroni new billing-portal --datastar      # Java 27 + Datastar 1.0.5
-$ seroni new edge-api --ts --runtime=bun    # TypeScript + Bun / Bun AOT
-$ seroni dev                                # auto-detects Java or TS
-$ seroni test                               # JUnit 6 or bun test / node --test
+  const cliHero = `$ tarva new billing-portal --datastar      # Java 27 + Datastar 1.0.5
+$ tarva new edge-api --ts --runtime=bun    # TypeScript + Bun / Bun AOT
+$ tarva dev                                # auto-detects Java or TS
+$ tarva test                               # JUnit 6 or bun test / node --test
 
 # Production packaging:
-$ seroni build --bundle --aot               # 54 MB jlink + JDK 27 AOT cache
-$ seroni build --target=bun-aot             # 18 ms startup single binary`;
+$ tarva build --bundle --aot               # 54 MB jlink + JDK 27 AOT cache
+$ tarva build --target=bun-aot             # 18 ms startup single binary`;
 
   return `${renderHead(
-    "Seroni — Batteries-Included Full-Stack Framework for Java 27 & TypeScript",
+    "Tarva — Batteries-Included Full-Stack Framework for Java 27 & TypeScript",
     "Opinionated full-stack application framework for Java 27 and TypeScript (Node uWebSockets.js, Bun & Bun AOT). Routing, models, optimistic locking, typed SQL, queues, Post-Quantum Passport, and Datastar 1.0.5 + Inertia v3.",
     "./",
   )}
@@ -530,11 +530,11 @@ ${renderHeader({ base: "./", isDocs: false, version: v, config })}
         <div class="cta-row">
           <a class="btn btn-primary" href="./docs/${v}/installation/">Read the Documentation</a>
           <a class="btn btn-secondary" href="./docs/${v}/benchmarks/">View Benchmarks</a>
-          <a class="btn btn-secondary" href="https://tarva.logres.io" target="_blank" rel="noopener">Need thin &amp; explicit? See Tarva →</a>
+          <a class="btn btn-secondary" href="https://seroni.logres.io" target="_blank" rel="noopener">Need thin &amp; explicit? See Seroni →</a>
         </div>
         <div class="cli-pill">
-          <span><span class="prompt">$ </span>curl -fsSL https://seroni.logres.io/install.sh | sh</span>
-          <button class="copy-mini" type="button" data-copy="curl -fsSL https://seroni.logres.io/install.sh | sh">Copy</button>
+          <span><span class="prompt">$ </span>curl -fsSL https://tarva.logres.io/install.sh | sh</span>
+          <button class="copy-mini" type="button" data-copy="curl -fsSL https://tarva.logres.io/install.sh | sh">Copy</button>
         </div>
       </div>
 
@@ -543,7 +543,7 @@ ${renderHeader({ base: "./", isDocs: false, version: v, config })}
           <div class="code-tabs" role="tablist">
             <button class="code-tab active" type="button" role="tab" aria-selected="true" data-tab="java">Java 27</button>
             <button class="code-tab" type="button" role="tab" aria-selected="false" data-tab="ts">TypeScript</button>
-            <button class="code-tab" type="button" role="tab" aria-selected="false" data-tab="cli">seroni cli</button>
+            <button class="code-tab" type="button" role="tab" aria-selected="false" data-tab="cli">tarva cli</button>
           </div>
           <button class="code-copy" type="button">Copy</button>
         </div>
@@ -560,12 +560,12 @@ ${renderHeader({ base: "./", isDocs: false, version: v, config })}
         <div class="stat-card">
           <div class="stat-val">354k/s</div>
           <div class="stat-label">Plain JSON peak (4 CPUs, Linux)</div>
-          <div class="stat-sub">Seroni Java Default JVM · +38% vs Rust</div>
+          <div class="stat-sub">Tarva Java Default JVM · +38% vs Rust</div>
         </div>
         <div class="stat-card">
           <div class="stat-val">116k/s</div>
           <div class="stat-label">Single-row PostgreSQL 18 read</div>
-          <div class="stat-sub">Seroni Native PGO · +74% vs Rust</div>
+          <div class="stat-sub">Tarva Native PGO · +74% vs Rust</div>
         </div>
         <div class="stat-card">
           <div class="stat-val">7 MB / 24 MB</div>
@@ -601,7 +601,7 @@ ${renderHeader({ base: "./", isDocs: false, version: v, config })}
         <div class="card">
           <div class="card-kicker">Two First-Class UIs</div>
           <h3>Inertia v3 &amp; Datastar 1.0.5</h3>
-          <p>Ship React, Vue 3, or Svelte 5 SPAs with Inertia v3 (defer, merge, scroll, live), or zero-Node hypermedia apps with the bundled 118-component Seroni UI Kit + <code>SeroniDashboard</code>.</p>
+          <p>Ship React, Vue 3, or Svelte 5 SPAs with Inertia v3 (defer, merge, scroll, live), or zero-Node hypermedia apps with the bundled 118-component Tarva UI Kit + <code>TarvaDashboard</code>.</p>
           <a class="card-link" href="./docs/${v}/views/">Views &amp; Datastar UI Kit →</a>
         </div>
         <div class="card">
@@ -613,13 +613,13 @@ ${renderHeader({ base: "./", isDocs: false, version: v, config })}
         <div class="card">
           <div class="card-kicker">Dual-Target TypeScript</div>
           <h3>Node uWebSockets.js &amp; Bun AOT</h3>
-          <p>Write once against <code>@seroni/*</code>. Conditional package exports bind <code>uWebSockets.js</code> + <code>postgres.js</code> on Node and native Zig <code>Bun.serve</code> + <code>Bun.SQL</code> on Bun / Bun AOT.</p>
+          <p>Write once against <code>@tarva/*</code>. Conditional package exports bind <code>uWebSockets.js</code> + <code>postgres.js</code> on Node and native Zig <code>Bun.serve</code> + <code>Bun.SQL</code> on Bun / Bun AOT.</p>
           <a class="card-link" href="./docs/${v}/runtimes/">Runtime Engines →</a>
         </div>
         <div class="card">
           <div class="card-kicker">Logres Ecosystem</div>
           <h3>Standalone or Substrate-Native</h3>
-          <p>Run Seroni completely standalone with SQLite, PostgreSQL, or MySQL — or connect seamlessly to <strong>Logres</strong> when you want central OIDC, event dispatch, and audit trails.</p>
+          <p>Run Tarva completely standalone with SQLite, PostgreSQL, or MySQL — or connect seamlessly to <strong>Logres</strong> when you want central OIDC, event dispatch, and audit trails.</p>
           <a class="card-link" href="https://logres.io" target="_blank" rel="noopener">Explore Logres ↗</a>
         </div>
       </div>
@@ -629,7 +629,7 @@ ${renderHeader({ base: "./", isDocs: false, version: v, config })}
   <section class="section" id="benchmarks">
     <div class="container">
       <h2 class="section-title">Measured Performance Across 1, 2 &amp; 4 Linux CPUs</h2>
-      <p class="section-sub">The exact same 6-endpoint PostgreSQL 18 posts API measured in pinned Linux containers (0 errors across every run). Toggle between <strong>4 CPUs</strong>, <strong>2 CPUs</strong>, and <strong>1 CPU</strong> to compare <strong>Seroni Java (Default JVM &amp; Native PGO)</strong> and <strong>Seroni TypeScript (Bun, Bun AOT &amp; Node uWebSockets.js)</strong> head-to-head against Laravel Rust, Go, and PHP.</p>
+      <p class="section-sub">The exact same 6-endpoint PostgreSQL 18 posts API measured in pinned Linux containers (0 errors across every run). Toggle between <strong>4 CPUs</strong>, <strong>2 CPUs</strong>, and <strong>1 CPU</strong> to compare <strong>Tarva Java (Default JVM &amp; Native PGO)</strong> and <strong>Tarva TypeScript (Bun, Bun AOT &amp; Node uWebSockets.js)</strong> head-to-head against Laravel Rust, Go, and PHP.</p>
       <div class="chart-mount" data-bench-chart="throughput" data-default-route="post"></div>
       <div class="charts-grid-2">
         <div class="chart-mount" data-bench-chart="memory" style="margin:0;"></div>
@@ -691,8 +691,8 @@ function renderDocPage(opts: {
       : `<aside class="docs-toc" aria-hidden="true"></aside>`;
 
   return `${renderHead(
-    `${doc.title} — Seroni ${version.id} Documentation`,
-    doc.lead || `Seroni ${version.id} documentation for ${doc.title}.`,
+    `${doc.title} — Tarva ${version.id} Documentation`,
+    doc.lead || `Tarva ${version.id} documentation for ${doc.title}.`,
     base,
   )}
 <body data-base="${base}" data-version="${version.id}" data-slug="${slug}" data-bench-v="${assetHash("assets/bench-data.json")}">
@@ -832,7 +832,7 @@ function build(): void {
   }
 
   console.log(
-    `Built Seroni site -> ${DIST_DIR} (${totalPages} versioned docs pages across ${config.versions.length} versions + landing page)`,
+    `Built Tarva site -> ${DIST_DIR} (${totalPages} versioned docs pages across ${config.versions.length} versions + landing page)`,
   );
 }
 
@@ -876,5 +876,5 @@ if (process.argv.includes("--serve")) {
       });
     },
   });
-  console.log(`Serving Seroni docs at ${srv.url}`);
+  console.log(`Serving Tarva docs at ${srv.url}`);
 }

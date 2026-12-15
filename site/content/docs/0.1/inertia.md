@@ -5,7 +5,7 @@ lead: Build modern React, Vue 3, or Svelte 5 single-page applications without wr
 
 ## Full Inertia v3 Protocol
 
-Both Seroni Java and `@seroni/ui` implement the complete Inertia v3 server protocol:
+Both Tarva Java and `@tarva/ui` implement the complete Inertia v3 server protocol:
 - Initial HTML root shell with `data-page` JSON and `Vary: X-Inertia`
 - `X-Inertia: true` JSON visits & `X-Inertia-Version` conflict reloads (`409` + `X-Inertia-Location`)
 - Automatic `302` → `303` redirect conversion on `PUT` / `PATCH` / `DELETE`

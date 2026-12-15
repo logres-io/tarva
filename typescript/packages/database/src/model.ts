@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { Current, HttpException } from "@seroni/core";
+import { Current, HttpException } from "@tarva/core";
 import { DB, type Database } from "./database.js";
 import type { SqlRow, SqlValue } from "./driver.js";
 import { OptimisticLockException } from "./optimistic-lock.js";

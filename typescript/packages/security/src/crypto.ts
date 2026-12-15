@@ -7,7 +7,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { promisify } from "node:util";
-import { Current, HttpException } from "@seroni/core";
+import { Current, HttpException } from "@tarva/core";
 
 const scrypt = promisify(scryptCb);
 const UTF8_ENC = new TextEncoder();
@@ -118,8 +118,8 @@ function getBunPassword(): BunPasswordApi | undefined {
 /**
  * Dual-target password hasher:
  * - On Bun: uses native Zig `Bun.password` (`argon2id`).
- * - On Node.js: uses built-in `node:crypto.scrypt` (`$seroni-scrypt$...`).
- * Both verify `$seroni-scrypt$` hashes cross-runtime so a database migrated between
+ * - On Node.js: uses built-in `node:crypto.scrypt` (`$tarva-scrypt$...`).
+ * Both verify `$tarva-scrypt$` hashes cross-runtime so a database migrated between
  * Node and Bun stays 100% compatible!
  */
 export const Hasher = {
@@ -130,11 +130,11 @@ export const Hasher = {
     }
     const salt = randomBytes(16);
     const derived = (await scrypt(password, salt, 32)) as Buffer;
-    return `$seroni-scrypt$v=1$${salt.toString("base64url")}$${derived.toString("base64url")}`;
+    return `$tarva-scrypt$v=1$${salt.toString("base64url")}$${derived.toString("base64url")}`;
   },
 
   async verify(password: string, storedHash: string): Promise<boolean> {
-    if (storedHash.startsWith("$seroni-scrypt$v=1$")) {
+    if (storedHash.startsWith("$tarva-scrypt$v=1$")) {
       const parts = storedHash.split("$");
       if (parts.length !== 5) return false;
       const salt = Buffer.from(parts[3]!, "base64url");
@@ -152,7 +152,7 @@ export const Hasher = {
 
 export const SignedUrl = {
   sign(url: string, secret: string, expiresAt?: Date): string {
-    const u = new URL(url, "http://seroni.local");
+    const u = new URL(url, "http://tarva.local");
     if (expiresAt) {
       u.searchParams.set("expires", String(Math.floor(expiresAt.getTime() / 1000)));
     }
@@ -165,7 +165,7 @@ export const SignedUrl = {
   },
 
   verify(url: string, secret: string, now?: Date): boolean {
-    const u = new URL(url, "http://seroni.local");
+    const u = new URL(url, "http://tarva.local");
     const sig = u.searchParams.get("signature");
     if (!sig) return false;
     const expStr = u.searchParams.get("expires");

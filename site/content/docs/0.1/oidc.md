@@ -5,11 +5,11 @@ lead: Dedicated B2B OpenID Connect authentication for Microsoft Entra ID single-
 
 ## Deliberately Separate from Social Login
 
-Consumer OAuth (`GitHub`, `Google`) issues `CustomerPrincipal`s. Enterprise SSO (`dev.seroni.oidc` / `OidcProvider`) is intentionally separate and produces strongly typed **`WorkforcePrincipal`**s carrying verified `tenantId`, `issuer`, and `roles` claims.
+Consumer OAuth (`GitHub`, `Google`) issues `CustomerPrincipal`s. Enterprise SSO (`dev.tarva.oidc` / `OidcProvider`) is intentionally separate and produces strongly typed **`WorkforcePrincipal`**s carrying verified `tenantId`, `issuer`, and `roles` claims.
 
 ## Microsoft Entra ID Single-Tenant & Multi-Tenant
 
-In multi-tenant mode, Seroni **requires** an explicit `allowedTenantIds` allowlist and verifies both the cryptographic JWKS signature (`RS256`, `ES256`, `EdDSA`, or `ML-DSA-*`) and the `tid` claim:
+In multi-tenant mode, Tarva **requires** an explicit `allowedTenantIds` allowlist and verifies both the cryptographic JWKS signature (`RS256`, `ES256`, `EdDSA`, or `ML-DSA-*`) and the `tid` claim:
 
 :::tabs
 ```java Java 27
@@ -20,8 +20,8 @@ WorkforcePrincipal user = entra.verifyIdToken(idToken, expectedNonce);
 ```
 ```ts TypeScript
 const entra = OidcProvider.entraMultiTenant({
-  clientId: "seroni-b2b-client",
-  redirectUri: "https://app.seroni.dev/oidc/callback",
+  clientId: "tarva-b2b-client",
+  redirectUri: "https://app.tarva.dev/oidc/callback",
   allowedTenantIds: ["tenant-acme-001", "tenant-globex-002"],
 });
 

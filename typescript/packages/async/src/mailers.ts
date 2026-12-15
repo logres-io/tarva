@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
-import { Current } from "@seroni/core";
-import { Schema, type Database } from "@seroni/database";
+import { Current } from "@tarva/core";
+import { Schema, type Database } from "@tarva/database";
 import { signAwsRequest, type AwsCredentials } from "./aws-sigv4.js";
 import type { MailMessage, Mailer } from "./storage-mail.js";
 
@@ -29,7 +29,7 @@ function formatRfc5322(msg: MailMessage, defaultFrom: string): string {
     `To: ${to}`,
     `Subject: ${sanitizeHeader(msg.subject)}`,
     `Date: ${new Date().toUTCString()}`,
-    `Message-ID: <${randomUUID()}@seroni.local>`,
+    `Message-ID: <${randomUUID()}@tarva.local>`,
     "MIME-Version: 1.0",
   ];
   if (msg.cc && msg.cc.length > 0) {
@@ -38,7 +38,7 @@ function formatRfc5322(msg: MailMessage, defaultFrom: string): string {
 
   let body: string;
   if (msg.html && msg.text) {
-    const boundary = `seroni_${randomUUID().replace(/-/g, "")}`;
+    const boundary = `tarva_${randomUUID().replace(/-/g, "")}`;
     headers.push(`Content-Type: multipart/alternative; boundary="${boundary}"`);
     body =
       `--${boundary}\r\n` +
@@ -69,7 +69,7 @@ export class SmtpMailer implements Mailer {
 
   async send(message: MailMessage): Promise<void> {
     const port = this.opts.port ?? (this.opts.secure ? 465 : 587);
-    const defaultFrom = this.opts.defaultFrom ?? "noreply@seroni.local";
+    const defaultFrom = this.opts.defaultFrom ?? "noreply@tarva.local";
     const from = message.from ?? defaultFrom;
     const ehlo = this.opts.ehloDomain ?? "localhost";
 
@@ -383,7 +383,7 @@ export class DatabaseNotificationChannel implements NotificationChannel {
   readonly name = "database";
   constructor(
     private readonly db: Database,
-    private readonly tableName = "seroni_notifications",
+    private readonly tableName = "tarva_notifications",
   ) {}
 
   async ensureTable(): Promise<void> {

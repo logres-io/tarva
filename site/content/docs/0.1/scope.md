@@ -5,7 +5,7 @@ lead: Zero reflection, zero DI container — bind strongly typed services with S
 
 ## Why No Dependency Injection Container?
 
-Reflection-based DI containers slow startup, break GraalVM native images, and hide dependency graphs until runtime. Seroni binds services explicitly in `bootstrap/App` using typed `ServiceKey<T>` handles backed by Java 27 `ScopedValue` and Node/Bun `AsyncLocalStorage`.
+Reflection-based DI containers slow startup, break GraalVM native images, and hide dependency graphs until runtime. Tarva binds services explicitly in `bootstrap/App` using typed `ServiceKey<T>` handles backed by Java 27 `ScopedValue` and Node/Bun `AsyncLocalStorage`.
 
 :::tabs
 ```java Java 27

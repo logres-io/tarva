@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// CreateTypeScript scaffolds a complete, runnable, testable Seroni TypeScript application
+// CreateTypeScript scaffolds a complete, runnable, testable Tarva TypeScript application
 // targeting either Bun (Bun.serve / Bun AOT) or Node.js (uWebSockets.js with node:http fallback).
 func CreateTypeScript(opts Options) (*Result, error) {
 	name := strings.TrimSpace(opts.Name)
@@ -49,10 +49,10 @@ func CreateTypeScript(opts Options) (*Result, error) {
 		return nil, err
 	}
 
-	// Resolve package version specs (either local file: links when --seroni-dir is provided, or ^0.1.0).
+	// Resolve package version specs (either local file: links when --tarva-dir is provided, or ^0.1.0).
 	depSpec := func(pkg string) string {
-		if opts.SeroniDir != "" {
-			tsPkgDir := filepath.Join(opts.SeroniDir, "typescript", "packages", pkg)
+		if opts.TarvaDir != "" {
+			tsPkgDir := filepath.Join(opts.TarvaDir, "typescript", "packages", pkg)
 			if st, err := os.Stat(tsPkgDir); err == nil && st.IsDir() {
 				return "file:" + filepath.ToSlash(tsPkgDir)
 			}
@@ -75,18 +75,18 @@ func CreateTypeScript(opts Options) (*Result, error) {
 	}
 
 	overridesBlock := ""
-	if opts.SeroniDir != "" {
+	if opts.TarvaDir != "" {
 		overridesBlock = fmt.Sprintf(`,
   "overrides": {
-    "@seroni/async": %q,
-    "@seroni/core": %q,
-    "@seroni/database": %q,
-    "@seroni/runtime": %q,
-    "@seroni/runtime-bun": %q,
-    "@seroni/runtime-node": %q,
-    "@seroni/security": %q,
-    "@seroni/testing": %q,
-    "@seroni/ui": %q
+    "@tarva/async": %q,
+    "@tarva/core": %q,
+    "@tarva/database": %q,
+    "@tarva/runtime": %q,
+    "@tarva/runtime-bun": %q,
+    "@tarva/runtime-node": %q,
+    "@tarva/security": %q,
+    "@tarva/testing": %q,
+    "@tarva/ui": %q
   }`,
 			depSpec("async"), depSpec("core"), depSpec("database"), depSpec("runtime"),
 			depSpec("runtime-bun"), depSpec("runtime-node"), depSpec("security"), depSpec("testing"), depSpec("ui"))
@@ -97,7 +97,7 @@ func CreateTypeScript(opts Options) (*Result, error) {
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "seroni": {
+  "tarva": {
     "runtime": %q
   },
   "scripts": {
@@ -107,15 +107,15 @@ func CreateTypeScript(opts Options) (*Result, error) {
     "build": %q
   },
   "dependencies": {
-    "@seroni/async": %q,
-    "@seroni/core": %q,
-    "@seroni/database": %q,
-    "@seroni/runtime": %q,
-    "@seroni/security": %q,
-    "@seroni/ui": %q
+    "@tarva/async": %q,
+    "@tarva/core": %q,
+    "@tarva/database": %q,
+    "@tarva/runtime": %q,
+    "@tarva/security": %q,
+    "@tarva/ui": %q
   },
   "devDependencies": {
-    "@seroni/testing": %q,
+    "@tarva/testing": %q,
     "@types/node": "^24.0.0",
     "typescript": "^5.8.3"
   }%s
@@ -147,15 +147,15 @@ HTTP_PORT=8000
 DATABASE_URL=%s
 `, name, appKey, dbUrl)
 
-	appTS := fmt.Sprintf(`import { Application, Datastar, Env, SeroniResponse, healthCheck } from "@seroni/core";
-import { Tracer } from "@seroni/async";
-import { defaultServer, runtimeInfo } from "@seroni/runtime";
-import { Kit, SeroniDashboard, UiAssets, html } from "@seroni/ui";
+	appTS := fmt.Sprintf(`import { Application, Datastar, Env, TarvaResponse, healthCheck } from "@tarva/core";
+import { Tracer } from "@tarva/async";
+import { defaultServer, runtimeInfo } from "@tarva/runtime";
+import { Kit, TarvaDashboard, UiAssets, html } from "@tarva/ui";
 
 export function createApp(env: Env = Env.system()): Application {
   const tracer = new Tracer();
   const info = runtimeInfo();
-  const dashboard = new SeroniDashboard({
+  const dashboard = new TarvaDashboard({
     title: "%s Dashboard",
     runtimeName: info.runtime === "bun" ? "Bun" : "Node.js",
     healthProbes: { app: () => {} },
@@ -175,16 +175,16 @@ export function createApp(env: Env = Env.system()): Application {
 
       r.get("/", () =>
         Kit.page({
-          title: "%s — Seroni TypeScript",
+          title: "%s — Tarva TypeScript",
           body: Kit.appShell({
             brand: "%s",
             subtitle: ` + "`${info.runtime} (${info.preferredEngine})`" + `,
             nav: [
               { label: "Home", href: "/", active: true, icon: "home" },
-              { label: "Dashboard", href: "/_seroni", icon: "activity" },
+              { label: "Dashboard", href: "/_tarva", icon: "activity" },
             ],
             content: Kit.card({
-              title: "Welcome to Seroni TypeScript",
+              title: "Welcome to Tarva TypeScript",
               subtitle: "Datastar 1.0.5 reactive hypermedia + dual-target Bun / Node.js engine",
               body: html` + "`" + `<div id="greeting">Ready on <strong>${info.preferredEngine}</strong>.</div>
                 <div style="margin-top:1rem;">
@@ -197,7 +197,7 @@ export function createApp(env: Env = Env.system()): Application {
 
       r.get("/ping-sse", (req) =>
         Datastar.stream(req, async (sse) => {
-          await sse.patchElements('<div id="greeting">Live SSE reply from Seroni TypeScript!</div>');
+          await sse.patchElements('<div id="greeting">Live SSE reply from Tarva TypeScript!</div>');
         }),
       ).name("ping.sse");
     })
@@ -213,7 +213,7 @@ async function main(): Promise<void> {
   const host = app.config.string("HTTP_HOST", "127.0.0.1");
   const port = app.config.int("HTTP_PORT", 8000);
   const running = await app.serve({ host, port });
-  app.logger.info("Seroni TypeScript listening", {
+  app.logger.info("Tarva TypeScript listening", {
     url: running.url,
     engine: running.engine,
   });
@@ -232,19 +232,19 @@ void main();
 
 	testTS := `import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Env } from "@seroni/core";
-import { TestClient } from "@seroni/testing";
+import { Env } from "@tarva/core";
+import { TestClient } from "@tarva/testing";
 import { createApp } from "../src/app.js";
 
-describe("Seroni TypeScript starter app", () => {
+describe("Tarva TypeScript starter app", () => {
   it("renders the home page, health check, dashboard, and Datastar SSE", async () => {
     const app = createApp(Env.of({ APP_ENV: "testing" }));
     const client = TestClient.of(app);
 
-    (await client.get("/")).assertOk().assertSee("Welcome to Seroni TypeScript");
+    (await client.get("/")).assertOk().assertSee("Welcome to Tarva TypeScript");
     (await client.getJson("/up")).assertOk().assertJsonPath("status", "ok");
-    (await client.get("/_seroni")).assertOk().assertSee("System Overview");
-    (await client.get("/ping-sse")).assertOk().assertSee("Live SSE reply from Seroni TypeScript!");
+    (await client.get("/_tarva")).assertOk().assertSee("System Overview");
+    (await client.get("/ping-sse")).assertOk().assertSee("Live SSE reply from Tarva TypeScript!");
 
     await app.close();
   });

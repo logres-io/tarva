@@ -1,16 +1,16 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Application } from "./application.js";
-import type { SeroniRequest } from "./http/types.js";
+import type { TarvaRequest } from "./http/types.js";
 
 /**
  * Strongly-typed key for a service bound inside an Application's ambient AsyncLocalStorage scope
- * (matching Seroni Java's `ServiceKey<T>` on `ScopedValue` — zero reflection, zero DI container).
+ * (matching Tarva Java's `ServiceKey<T>` on `ScopedValue` — zero reflection, zero DI container).
  */
 export class ServiceKey<T> {
   readonly id: symbol;
 
   private constructor(readonly name: string) {
-    this.id = Symbol.for(`seroni.service.${name}`);
+    this.id = Symbol.for(`tarva.service.${name}`);
   }
 
   static create<T>(name: string): ServiceKey<T> {
@@ -27,7 +27,7 @@ export class ServiceKey<T> {
 }
 
 export interface RequestScope {
-  request: SeroniRequest;
+  request: TarvaRequest;
   readonly requestId: string;
   readonly attributes: Map<string, unknown>;
 }
@@ -45,7 +45,7 @@ export interface ScopeFrame {
   readonly contextBag: ContextBag;
 }
 
-const GLOBAL_SCOPE_KEY = Symbol.for("seroni.core.scope");
+const GLOBAL_SCOPE_KEY = Symbol.for("tarva.core.scope");
 const g = globalThis as Record<symbol, unknown>;
 export const SCOPE: AsyncLocalStorage<ScopeFrame> =
   (g[GLOBAL_SCOPE_KEY] as AsyncLocalStorage<ScopeFrame> | undefined) ??
@@ -80,7 +80,7 @@ export const Current = {
     return SCOPE.getStore()?.requestScope !== undefined;
   },
 
-  request(): SeroniRequest {
+  request(): TarvaRequest {
     const req = SCOPE.getStore()?.requestScope?.request;
     if (!req) {
       throw new Error("no request in scope");
@@ -92,7 +92,7 @@ export const Current = {
     return SCOPE.getStore()?.requestScope?.requestId;
   },
 
-  updateRequest(updated: SeroniRequest): void {
+  updateRequest(updated: TarvaRequest): void {
     const rs = SCOPE.getStore()?.requestScope;
     if (rs) {
       rs.request = updated;
@@ -122,7 +122,7 @@ export const Current = {
 
 /**
  * Request-scoped structured logging & async-job context (matching Laravel's `Context::` and
- * Seroni Java's `dev.seroni.context.Context`).
+ * Tarva Java's `dev.tarva.context.Context`).
  */
 export const Context = {
   add(key: string, value: unknown): void {

@@ -1,6 +1,6 @@
 # Performance rules
 
-Seroni aims to be the leanest Laravel: lowest memory, fewest thread hand-offs, least garbage.
+Tarva aims to be the leanest Laravel: lowest memory, fewest thread hand-offs, least garbage.
 These are the rules, the reasons, and the numbers that hold us to them. Thread roles are in
 [threads-and-memory.md](threads-and-memory.md).
 
@@ -38,9 +38,9 @@ result; the caller never sees a future.
 - **Vert.x futures directly, no Mutiny or Reactor.** A reactive wrapper is a second object per
   operation and a deeper stack to debug, and its API would never be shown to users anyway.
 - **Chosen by measurement.** Both backends sit behind the same blocking `SqlExecutor` seam:
-  JDBC on virtual threads with Seroni's own pool (`Database::boot`), and the non-blocking Vert.x 5 SQL
+  JDBC on virtual threads with Tarva's own pool (`Database::boot`), and the non-blocking Vert.x 5 SQL
   client with prepared-statement caching (`VertxDatabase::boot` in
-  `seroni-database-vertx`). See the PostgreSQL 18 benchmark below.
+  `tarva-database-vertx`). See the PostgreSQL 18 benchmark below.
 
 ## 3. Generate code ahead of time; never weave at run time
 
@@ -67,7 +67,7 @@ writes ordinary source files during `javac`: model metadata, validators, route r
 
 ## 5. Start the JVM with native access
 
-**Every Seroni JVM is started with `--enable-native-access=ALL-UNNAMED`.** Leaving it out
+**Every Tarva JVM is started with `--enable-native-access=ALL-UNNAMED`.** Leaving it out
 does not fail and prints nothing useful, and it can cost two thirds of an app's throughput.
 
 On Java 25 and later Netty 4.2 no longer uses `sun.misc.Unsafe` to manage direct buffers. It
@@ -98,10 +98,10 @@ short of CPU, all 16 connections were in use, and each statement held its connec
 times as long as on JDBC. Three thread dumps under load each showed the SQL client's event
 loop in `Arena.close()` (`ScopedMemoryAccess.closeScope0`).
 
-Where the flag is set: `seroni` (`runner.go`), the `applicationDefaultJvmArgs` of a scaffolded
-app and of `examples/hello` (so `gradlew run` and the scripts `seroni build` produces have it),
+Where the flag is set: `tarva` (`runner.go`), the `applicationDefaultJvmArgs` of a scaffolded
+app and of `examples/hello` (so `gradlew run` and the scripts `tarva build` produces have it),
 the test JVMs, and every JVM manifest in `bench/`. A JVM started some other way gets a
-warning from Seroni when the HTTP server or the Vert.x SQL backend starts. A GraalVM native
+warning from Tarva when the HTTP server or the Vert.x SQL backend starts. A GraalVM native
 image cannot link to `free` this way at all; see the native-image results below.
 
 ## Measured
@@ -125,7 +125,7 @@ figure.
 
 Bytes allocated per query on SQLite (Java 27, one warm thread), beside plain JDBC preparing a
 statement per call. With the per-connection prepared-statement cache (`StatementCache`, default
-256 statements via `DB_STATEMENT_CACHE_SIZE`), Seroni allocates **less** than uncached plain
+256 statements via `DB_STATEMENT_CACHE_SIZE`), Tarva allocates **less** than uncached plain
 JDBC on raw queries, `Models.find`, `DB.exec`, and `Models.save`.
 
 | Query | Plain JDBC (uncached) | First version (JDK 21) | Before stmt cache (Java 27) | Now (Java 27 + stmt cache) |
@@ -143,7 +143,7 @@ JDBC on raw queries, `Models.find`, `DB.exec`, and `Models.save`.
 What made the difference:
 
 - **Per-connection prepared-statement cache (`StatementCache`):** SQLite's JDBC driver has no
-  built-in cache; Seroni keeps an LRU cache per physical connection with zero-allocation
+  built-in cache; Tarva keeps an LRU cache per physical connection with zero-allocation
   borrow/release slots, automatic invalidation on DDL/schema changes, and safe fallback on
   re-entrant execution within a transaction. PostgreSQL (`preparedStatementCacheQueries`) and
   MySQL/MariaDB (`cachePrepStmts`, `prepStmtCacheSize`, `prepStmtCacheSqlLimit`) enable their
@@ -157,7 +157,7 @@ What made the difference:
 - Column labels and types are read from the driver lazily; on SQLite each label costs a native
   call and 136 B.
 
-Seroni's own connection pool (13 December 2026) takes a further 40–50 B off every row of
+Tarva's own connection pool (13 December 2026) takes a further 40–50 B off every row of
 the table: HikariCP wrapped each borrowed connection in a proxy, and the pool hands out the
 driver's own.
 
@@ -165,17 +165,17 @@ What is left: the driver's own boxing, and for `select *` through
 the builder the column labels the driver must be asked for (544 B), which is why that row stays
 highest. Selecting named columns, or using a model, avoids it.
 
-`QueryAllocationBudgetTest` compares each Seroni call against reused-statement plain JDBC and
+`QueryAllocationBudgetTest` compares each Tarva call against reused-statement plain JDBC and
 fails the build if the framework's overhead regresses.
 
 ### PostgreSQL 18: JDBC (HikariCP + pgjdbc) vs Vert.x 5 PG Client
 
-This table predates Seroni's own connection pool, which replaced HikariCP and took away
+This table predates Tarva's own connection pool, which replaced HikariCP and took away
 most of the tail-latency difference it shows (see "The connection pool" below).
 
 Measured on live Docker `postgres:18-alpine` (Java 27, Apple Silicon, pool size 10, statement cache
 256, Vert.x PG 1 event loop + pipelining limit 256) via
-`mise exec -- ./gradlew :seroni-database-vertx:test -Dseroni.benchmark=true`:
+`mise exec -- ./gradlew :tarva-database-vertx:test -Dtarva.benchmark=true`:
 
 | Workload | JDBC (HikariCP + pgjdbc) | Vert.x 5 PG Client | Comparison |
 |---|---:|---:|---|
@@ -210,14 +210,14 @@ three rounds, and no run had an error. The contract is
 [bench/results/results.json](../bench/results/results.json), and the full tables are in
 [bench/results/results.md](../bench/results/results.md). Measured 12 December 2026 against
 `go.laravel.com` 0.3.0, `laravel-rust` 0.3.0 and Laravel 13.46 on Octane 2.27 with Swoole.
-This run has not been repeated since: its Seroni figures are from before the changes of
-13 December (Seroni's own connection pool and the larger young generation), which the
+This run has not been repeated since: its Tarva figures are from before the changes of
+13 December (Tarva's own connection pool and the larger young generation), which the
 four-CPU run further down includes.
 
-Seroni appears four times: on JDBC and on the Vert.x SQL client with the JVM settings below
+Tarva appears four times: on JDBC and on the Vert.x SQL client with the JVM settings below
 ("lean"), on JDBC with no JVM flags at all, and on JDBC compiled to a native binary by GraalVM.
 
-| | Seroni JDBC | Seroni Vert.x SQL | Seroni, no JVM flags | Seroni native image | Laravel Go | Laravel Rust | Laravel PHP (Octane) |
+| | Tarva JDBC | Tarva Vert.x SQL | Tarva, no JVM flags | Tarva native image | Laravel Go | Laravel Rust | Laravel PHP (Octane) |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | `GET /api/text`, requests/s | 110,577 | **133,297** | 127,019 | 88,666 | 108,723 | 131,045 | 18,067 |
 | CPU cores used for it | **1.5** | **1.5** | **1.5** | **1.5** | 6.0 | 2.8 | — |
@@ -242,7 +242,7 @@ system compresses a process's memory.
 
 ### Throughput, cold and warm
 
-- **Warm: level with Rust, ahead of Go, several times PHP.** Reading one post, Seroni on the
+- **Warm: level with Rust, ahead of Go, several times PHP.** Reading one post, Tarva on the
   Vert.x SQL client is 2% ahead of Laravel Rust and 24% ahead of Laravel Go; on JDBC it is 8%
   behind Rust and 11% ahead of Go. On the paginated read it is 12% behind Rust and 8% ahead of
   Go (JDBC). On the write it is ahead of both (JDBC), though the write is the noisiest route:
@@ -253,7 +253,7 @@ system compresses a process's memory.
 - **Cold: the JVM is at full speed within three seconds.** The first five seconds after
   start-up measure between 84% and 114% of the warm figure on every read route for every JVM
   variant, which is inside the noise. (The write route's first five seconds are 20–35% lower
-  for Go and Rust as well as Seroni, so that is the database, not the runtime.) In
+  for Go and Rust as well as Tarva, so that is the database, not the runtime.) In
   one-second windows from a cold start (one run each):
 
   | Requests/s in second… | 1 | 2 | 3 | 4 | 5 | 6–12 (mean) |
@@ -281,7 +281,7 @@ system compresses a process's memory.
 Counted by the kernel for the server process over the measured run, divided by the requests
 served (macOS `proc_pidinfo`; PHP is left out because its 33 processes come and go).
 
-| Per request | Seroni JDBC | Seroni Vert.x SQL | Seroni native image | Laravel Go | Laravel Rust |
+| Per request | Tarva JDBC | Tarva Vert.x SQL | Tarva native image | Laravel Go | Laravel Rust |
 |---|---:|---:|---:|---:|---:|
 | Context switches, `GET /api/text` | 0.8 | 0.8 | 1.2 | 2.2 | **0.7** |
 | Context switches, `GET /api/posts/{post}` | 4.5 | 2.3 | 4.9 | 4.9 | **1.8** |
@@ -292,17 +292,17 @@ served (macOS `proc_pidinfo`; PHP is left out because its 33 processes come and 
 | System calls, `GET /api/posts?page=N` | 50.8 | 38.7 | 54.5 | 42.7 | **20.7** |
 | System calls, `POST …/comments` | 61.2 | 55.6 | 67.0 | 61.2 | **32.5** |
 
-- **Without a database Seroni switches less than once per request**, level with Rust and a
+- **Without a database Tarva switches less than once per request**, level with Rust and a
   third of Go. Two hand-offs per request (rule 1) would be two switches if each woke a
   sleeping thread; under load they do not, because the event loop is already awake when the
   next request arrives.
-- **Seroni uses few cores because it has one event loop, and on the plain routes that loop
+- **Tarva uses few cores because it has one event loop, and on the plain routes that loop
   is the limit.** Per-thread CPU under load (`jcmd Thread.print`, five seconds): on
   `GET /api/text` the event loop thread uses 1.05 cores, which is all of one, and fourteen
   carrier threads share another 0.5. So about 120,000 requests per second is what one event
   loop does here, not what the machine does; Rust reaches the same rate on 2.8 cores and Go
   on 6.0 because they spread it. More throughput on plain routes needs a second event loop,
-  which Seroni has had since this run (`HTTP_EVENT_LOOPS`, measured in the next section). On `GET /api/posts/{post}` the event loop uses
+  which Tarva has had since this run (`HTTP_EVENT_LOOPS`, measured in the next section). On `GET /api/posts/{post}` the event loop uses
   0.7 of a core and the carriers 2.5 between them, each one busy 18% of the time.
 - **That 18% is where JDBC's context switches come from.** The JVM starts one carrier thread
   per core, fourteen here. A virtual thread that parks on database I/O is resumed on whichever
@@ -362,11 +362,11 @@ served (macOS `proc_pidinfo`; PHP is left out because its 33 processes come and 
   | `MallocSpaceEfficient=1` (macOS environment variable) | About 35 MB more off the peak: the allocator returns freed memory. No throughput lost. |
   | AOT cache (`-XX:AOTCacheOutput=` in a training run, then `-XX:AOTCache=`) | Start-up from 440 ms to 165 ms; idle from 82 MB to about 65 MB (classes come mapped from the cache file instead of being parsed into memory). Adds 53 MB to the package and half a minute to the build. |
   | `-XX:+UseSerialGC -Xmx64m` | The heap cannot grow past what the app needs. Small effect on its own. |
-  | `-Xmn32m` (benchmark) or `-XX:NewSize=32m` (`seroni`) | Added 13 December: without it Serial GC collects hundreds of times a second on Linux ("The young generation" below). 5 MB more idle. |
+  | `-Xmn32m` (benchmark) or `-XX:NewSize=32m` (`tarva`) | Added 13 December: without it Serial GC collects hundreds of times a second on Linux ("The young generation" below). 5 MB more idle. |
   | `-XX:+UseCompactObjectHeaders` | Already the default on Java 27 (the JVM reports `true` with no flag given); passed anyway so that it cannot go off unnoticed. |
 
-  `seroni`, the scaffold and the example app now pass the compiler-thread and compact-header
-  flags, and `seroni` sets `MallocSpaceEfficient=1` on macOS.
+  `tarva`, the scaffold and the example app now pass the compiler-thread and compact-header
+  flags, and `tarva` sets `MallocSpaceEfficient=1` on macOS.
 - **What did not help**: `-Xms`, heap free ratios, Netty's unpooled allocator,
   `-XX:ActiveProcessorCount=4`, mapping the AOT cache without relocation. C1-only compilation
   (`-XX:TieredStopAtLevel=1`) lowers memory further but cuts the plain routes from about
@@ -382,7 +382,7 @@ served (macOS `proc_pidinfo`; PHP is left out because its 33 processes come and 
   read back in; on a machine this short of memory that is most of a first launch, and it is
   what the benchmark's earlier start-up column showed. The harness now reports both.
 - **What the JVM did in those 440 ms** (no AOT cache, one cold run, milliseconds; measured
-  when the app still logged through Logback, which `seroni-logging` has since replaced):
+  when the app still logged through Logback, which `tarva-logging` has since replaced):
 
   | Phase | Time |
   |---|---:|
@@ -397,7 +397,7 @@ served (macOS `proc_pidinfo`; PHP is left out because its 33 processes come and 
   Nearly all of it is class loading and first-time initialisation, which is what the AOT
   cache and the native image remove; the same work takes the native image under 30 ms.
 - **What is done at compile time and what at start.** `@Model`, `@Input` and their relatives
-  are processed at compile time by `seroni-processor`, which writes plain source; nothing
+  are processed at compile time by `tarva-processor`, which writes plain source; nothing
   reads them when the app runs. Three things still look at classes at run time: picocli reads
   `@Command` and `@Option` by reflection whenever a command runs (33 ms cold on the JVM, most
   of it loading picocli itself); `Models` and the input binder find the generated
@@ -418,7 +418,7 @@ served (macOS `proc_pidinfo`; PHP is left out because its 33 processes come and 
 - **The Mac was short of memory throughout**: 67.8 GB of its 68.6 GB of swap was in use when
   the run began. That adds noise to every figure and is why memory is reported as physical
   footprint. A rerun with other programs closed would be cleaner.
-- For the paginated route Seroni and Laravel PHP issue three statements; Laravel Go and
+- For the paginated route Tarva and Laravel PHP issue three statements; Laravel Go and
   Laravel Rust issue four (they count comments in a separate query).
 - The native image was compiled from the same source at Java 25 class-file level, because
   Oracle GraalVM 25 is the newest release and cannot read Java 27 class files. It used the
@@ -429,10 +429,10 @@ served (macOS `proc_pidinfo`; PHP is left out because its 33 processes come and 
   would lower its memory.
 - **Four times the connections change nothing.** One round at `wrk -t8 -c256` (not in the
   results file) gave the same throughput as `-t4 -c64` for every app: plain routes 111,000
-  for Seroni, 114,000 for Go, 126,000 for Rust; one post 40,000–44,000, 39,000 and 45,000.
-  For Seroni the limit on plain routes is its one event loop (above). Go and Rust stop at
+  for Tarva, 114,000 for Go, 126,000 for Rust; one post 40,000–44,000, 39,000 and 45,000.
+  For Tarva the limit on plain routes is its one event loop (above). Go and Rust stop at
   about the same rate with cores to spare, so for them it is the load generator or loopback.
-  Peak memory with 256 connections: Seroni 141 MB (unchanged), native image 37 MB, Go
+  Peak memory with 256 connections: Tarva 141 MB (unchanged), native image 37 MB, Go
   51 MB, Rust 69 MB.
 - **Nothing is pinned to cores.** macOS has no way to do it. Every runtime sized itself for
   14 cores, and the load generator and PostgreSQL had the rest. A run with each app held to
@@ -445,16 +445,16 @@ each app in a Linux container held to four CPUs, with the load generator on four
 PostgreSQL on five more (cpusets in one 14-CPU Linux VM on the same Mac). This is what each
 framework does with a small server's CPU, which the Mac run above cannot show. Every app has a
 pool of 16 database connections. Figures are medians of three rounds; no run had an error.
-Measured 13 December 2026, after the changes described below (Seroni's own connection
+Measured 13 December 2026, after the changes described below (Tarva's own connection
 pool, the young generation, `= any`, the timestamp writer); every round is in
 [bench/results/linux-4cpu/results.json](../bench/results/linux-4cpu/results.json) and the full
 tables in [results.md](../bench/results/linux-4cpu/results.md). The first pinned run, of
 12 December, is in the history of those files; what moved since is at the end of this list.
 
-Seroni appears five times: the four of the Mac run, and the native image built a second
+Tarva appears five times: the four of the Mac run, and the native image built a second
 time with profile-guided optimisation and `-march=native`.
 
-| | Seroni JDBC | Seroni Vert.x SQL | Seroni, no JVM flags | Native image | Native image, profile-guided | Laravel Go | Laravel Rust | Laravel PHP (Octane) |
+| | Tarva JDBC | Tarva Vert.x SQL | Tarva, no JVM flags | Native image | Native image, profile-guided | Laravel Go | Laravel Rust | Laravel PHP (Octane) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `GET /api/text`, requests/s | 382,561 | 394,127 | **477,963** | 260,616 | 343,100 | 107,450 | 390,436 | 8,689 |
 | p99 | 2.48 ms | 2.52 ms | 455 µs | 1.47 ms | 1.95 ms | 15.32 ms | **443 µs** | 157.34 ms |
@@ -478,7 +478,7 @@ Memory is the Linux counterpart of the Mac figure: the anonymous, shared-memory 
 pages the process tree is charged for (`Pss_Anon + Pss_Shmem + SwapPss` from `smaps_rollup`).
 Start-up includes starting the container, which is most of the 40 ms.
 
-- **On the lean JVM, Seroni is level with Laravel Rust on the plain routes and ahead of it
+- **On the lean JVM, Tarva is level with Laravel Rust on the plain routes and ahead of it
   on the database reads**: 2% behind on plain text, 32% ahead reading one post, 14% ahead
   on the paginated read; 2 to 3.6 times Laravel Go. Rust still has the better tail on every
   read (p99 of 0.4, 1.3 and 4.8 ms against 2.5, 2.0 and 6.5 ms).
@@ -502,12 +502,12 @@ Start-up includes starting the container, which is most of the 40 ms.
   peak (116 MB against 131 MB). Its pool is strictly first-come-first-served, which is
   where the throughput goes ("The connection pool" below).
 - **Laravel Go and Rust barely switch at all**: 0.1 context switches per request reading one
-  post and under one on the paginated read, where Seroni has 1.5–1.8 and 5.0–8.3. That is
+  post and under one on the paginated read, where Tarva has 1.5–1.8 and 5.0–8.3. That is
   the clearest thing left to learn from them.
 - **Laravel Go stops at 1.7 of its four cores on the plain routes**, with a p99 of 15 ms. It
   ran with Go's stock garbage-collector settings; `GOGC=400` doubled its rate in a one-round
   check and is not in these figures.
-- **The JVM's peak moves between rounds**: Seroni on JDBC peaked at 131 MB in two rounds
+- **The JVM's peak moves between rounds**: Tarva on JDBC peaked at 131 MB in two rounds
   and 201 MB in the third at the same throughput. The other apps' peaks are within 6 MB.
 - **The write route is noise at this pool size**: most rounds have a p99 between 100 and
   310 ms and one app's rounds differ by a factor of two (JDBC: 8,632, 4,121 and 4,223),
@@ -531,7 +531,7 @@ Start-up includes starting the container, which is most of the 40 ms.
 ### Event loops
 
 A Vert.x HTTP server runs on one event loop however many the instance has; to use more, one
-server per loop has to listen on the same port. Seroni does that (`HTTP_EVENT_LOOPS`),
+server per loop has to listen on the same port. Tarva does that (`HTTP_EVENT_LOOPS`),
 and starts two on a machine with four or more cores and one below that. One round each on
 four CPUs:
 
@@ -560,7 +560,7 @@ Rule 5 above in full, through the harness (one round, lean JVM; "pooled" is
 - For the Vert.x SQL client either fix is worth a factor of 2.5. Native access is the default
   because it costs nothing; the pooled allocator peaked 8 MB higher.
 - **A native image has no such flag**, and Netty there can only close the arena. So in a
-  native image Seroni selects the pooled allocator itself (unless
+  native image Tarva selects the pooled allocator itself (unless
   `io.netty.allocator.type` is set). One 10-second run each, native image:
 
   | Native image, `GET /api/posts?page=N` | Requests/s | p99 |
@@ -617,7 +617,7 @@ on the lean JVM, at the same throughput:
 | …and `-XX:TrimNativeHeapInterval=1000` | 63 MB | 113 MB |
 | …and `-XX:+UnlockDiagnosticVMOptions -XX:ArchiveRelocationMode=0` | 43 MB | about 95 MB |
 
-`seroni` sets the first two on Linux, as it sets `MallocSpaceEfficient=1` on macOS. The last maps
+`tarva` sets the first two on Linux, as it sets `MallocSpaceEfficient=1` on macOS. The last maps
 the AOT cache at a fixed address, so its pages stay shared with the file instead of being
 copied to be relocated; it is a diagnostic flag and gives up address randomisation for the
 cache, so it is not a default.
@@ -645,9 +645,9 @@ safepoints.
 | G1 with the same 64 MB limit | +27% | +17% | +7% | +25 MB |
 | No flags at all | +45% | +32% | +12% | 260–540 MB |
 
-- **`-Xmn32m` is now part of the lean settings** in the benchmark, and `seroni`, the scaffold
+- **`-Xmn32m` is now part of the lean settings** in the benchmark, and `tarva`, the scaffold
   and the example app pass `-XX:NewSize=32m` (a floor, since they size the heap from the
-  machine's memory instead of a fixed limit). With `seroni`'s settings that is 365,000 to
+  machine's memory instead of a fixed limit). With `tarva`'s settings that is 365,000 to
   440,000 requests/s on the plain route, 128,000 to 141,000 reading one post and 24,400 to
   25,800 on the paginated read. Through the harness: p99 from 3.6 to 2.6 ms, 3.7 to 2.1 ms
   and 7.6 to 6.5 ms, 5 MB more idle, the same peak.
@@ -666,7 +666,7 @@ Until 13 December 2026 JDBC connections came from HikariCP, as in the Mac run an
 first pinned run. It is
 built for platform threads: it remembers per thread which connections that thread used last,
 and wraps every connection, statement and result set in a proxy. A virtual thread borrows a
-few times and ends. Seroni now has its own pool (`ConnectionPool`,
+few times and ends. Tarva now has its own pool (`ConnectionPool`,
 [design/database.md](design/database.md)): a semaphore and a stack of idle connections, no
 per-thread state, no proxies, no thread.
 
@@ -677,15 +677,15 @@ Three interleaved runs each, lean JVM on four CPUs, 64 connections sharing a poo
 |---|---:|---:|
 | HikariCP | 23,143 | 11.73 ms |
 | HikariCP, eager loading with `= any` (below) | 23,936 | 11.32 ms |
-| Seroni's pool, strictly first-come-first-served, `= any` | 21,031 | 7.09 ms |
-| **Seroni's pool, not strictly fair, `= any`** | 23,562 | 7.34 ms |
+| Tarva's pool, strictly first-come-first-served, `= any` | 21,031 | 7.09 ms |
+| **Tarva's pool, not strictly fair, `= any`** | 23,562 | 7.34 ms |
 | Vert.x SQL client (its pool is first-come-first-served) | 20,006 | 7.40 ms |
 
 | `GET /api/posts/{post}` | Requests/s | p99 |
 |---|---:|---:|
 | HikariCP | 111,924 | 3.89 ms |
-| Seroni's pool, strictly first-come-first-served | 110,375 | 3.44 ms |
-| **Seroni's pool, not strictly fair** | 115,785 | 3.56 ms |
+| Tarva's pool, strictly first-come-first-served | 110,375 | 3.44 ms |
+| **Tarva's pool, not strictly fair** | 115,785 | 3.56 ms |
 
 - **The pool keeps HikariCP's throughput and takes a third off the tail** of the paginated
   read (p99 7.3 ms against 11.7 ms). Together with the two changes below, the route went
@@ -700,7 +700,7 @@ Three interleaved runs each, lean JVM on four CPUs, 64 connections sharing a poo
   and the Vert.x pool is strictly fair.
 - **What made no difference:** pgjdbc's `prepareThreshold=1` (+1%) and
   `assumeMinServerVersion` (0%), both inside the noise of about 2%; they change what a new
-  connection does, not a warm one. Seroni's own statement cache on top of pgjdbc's was 3–4%
+  connection does, not a warm one. Tarva's own statement cache on top of pgjdbc's was 3–4%
   slower and stays SQLite-only.
 
 ### `where id = any(?)` on PostgreSQL
@@ -728,15 +728,15 @@ threads, each attributed to the innermost library on its stack):
 | Netty and Vert.x (nearly all of it writing the response) | 35% | 17% |
 | Jackson | 6% | 18% |
 | Virtual-thread scheduling and the JDK's socket poller | 14% | 12% |
-| Seroni's database layer, the pool included | 4% | 11% |
-| Seroni's HTTP layer and the app | 4% | 3% |
+| Tarva's database layer, the pool included | 4% | 11% |
+| Tarva's HTTP layer and the app | 4% | 3% |
 
 - **Reading one post is the kernel's time**: the write to PostgreSQL is 19% of the CPU, the
-  write of the response 17%, polling and reading 16%. Seroni and Jackson together are 14%.
+  write of the response 17%, polling and reading 16%. Tarva and Jackson together are 14%.
   There is no large saving left in the framework on that route.
 - **Timestamps were 5–8% of the paginated read.** Jackson writes an `Instant` through
   `DateTimeFormatter`, which builds a `LocalDateTime`, a `StringBuilder` and a `String`
-  each time, and a page of 15 posts with their authors has dozens of them. Seroni's mapper
+  each time, and a page of 15 posts with their authors has dozens of them. Tarva's mapper
   now writes the same characters by arithmetic (`IsoInstant`); a property with its own
   `@JsonFormat` still gets Jackson's serializer. Throughput on that route did not move
   (24,258 against 23,906, inside the noise), because the database sets its pace; what it
@@ -761,7 +761,7 @@ threads, each attributed to the innermost library on its stack):
   their own directly after the other seven apps.
 - An earlier attempt at this run was thrown away: a macOS daemon (`fseventsd`) had grown to
   68 GB and was using a core. Check `sysctl vm.swapusage` and the load average before a run.
-- The paginated route is three statements for Seroni and PHP and four for Go and Rust, and
+- The paginated route is three statements for Tarva and PHP and four for Go and Rust, and
   the native images are compiled at Java 25 class-file level, as in the Mac run.
 
 ## Still to measure
@@ -770,5 +770,5 @@ threads, each attributed to the innermost library on its stack):
 - Writing a JSON response without the final copy into one array.
 - Why Laravel Go and Rust need a tenth of the context switches on database routes.
 - The Vert.x SQL client on the HTTP server's own event loops instead of its own.
-- The benchmark again once `seroni build` produces a `jlink` runtime and an AOT cache itself
+- The benchmark again once `tarva build` produces a `jlink` runtime and an AOT cache itself
   (decided; not built yet): package and image size, and start-up on the linked runtime.

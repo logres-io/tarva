@@ -1,5 +1,5 @@
 import { createPublicKey, createVerify, randomBytes, type JsonWebKey } from "node:crypto";
-import { Current, HttpException } from "@seroni/core";
+import { Current, HttpException } from "@tarva/core";
 import type { SigningKeyRing } from "./pq.js";
 import type { WorkforcePrincipal } from "./principal.js";
 

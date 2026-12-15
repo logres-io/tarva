@@ -1,9 +1,0 @@
-{
-  "resources": {
-    "includes": [
-      {
-        "pattern": "^seroni-ui/.*"
-      }
-    ]
-  }
-}

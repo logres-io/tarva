@@ -1,0 +1,12 @@
+{
+  "resources": {
+    "includes": [
+      {
+        "pattern": "\\Qtarva-ui/datastar.js\\E"
+      },
+      {
+        "pattern": "\\Qtarva-ui/LICENSE-datastar.md\\E"
+      }
+    ]
+  }
+}

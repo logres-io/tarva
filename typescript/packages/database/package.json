@@ -1,5 +1,5 @@
 {
-  "name": "@seroni/database",
+  "name": "@tarva/database",
   "version": "0.1.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -11,6 +11,6 @@
     }
   },
   "dependencies": {
-    "@seroni/core": "workspace:*"
+    "@tarva/core": "workspace:*"
   }
 }

@@ -5,7 +5,7 @@ lead: Forward-only transactional schema migrations with dialect-aware column bui
 
 ## Forward-Only Philosophy
 
-Seroni migrations intentionally do **not** implement `down()`. Rollbacks in production rarely undo data transformations safely — instead, every schema change is a transactional forward step recorded in `seroni_migrations`.
+Tarva migrations intentionally do **not** implement `down()`. Rollbacks in production rarely undo data transformations safely — instead, every schema change is a transactional forward step recorded in `tarva_migrations`.
 
 :::tabs
 ```java Java 27

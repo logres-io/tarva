@@ -1,9 +1,9 @@
 package app.handlers;
 
-import dev.seroni.foundation.Tasks;
-import dev.seroni.http.HttpException;
-import dev.seroni.http.Request;
-import dev.seroni.http.Response;
+import dev.tarva.foundation.Tasks;
+import dev.tarva.http.HttpException;
+import dev.tarva.http.Request;
+import dev.tarva.http.Response;
 import java.util.Map;
 
 /// A CPU-heavy handler: counting primes is pure computation, so it runs on the platform CPU pool

@@ -1,5 +1,5 @@
 import type { MiddlewareRegistry } from "./middleware.js";
-import type { Handler, HttpMethod, Middleware, MiddlewareRef, SeroniRequest, SeroniResponse } from "./types.js";
+import type { Handler, HttpMethod, Middleware, MiddlewareRef, TarvaRequest, TarvaResponse } from "./types.js";
 import { HttpException } from "./types.js";
 
 export interface CompiledRoute {
@@ -172,7 +172,7 @@ export class RouteTable {
 
   fallbackFor(method: HttpMethod, path: string): Handler | undefined {
     if (method !== "GET" && method !== "HEAD") return undefined;
-    // Deliberate Seroni rule: a root fallback leaves `/api` alone so unknown API routes get JSON 404.
+    // Deliberate Tarva rule: a root fallback leaves `/api` alone so unknown API routes get JSON 404.
     for (const fb of this.fallbacks) {
       if (fb.prefix === "/") {
         if (path === "/api" || path.startsWith("/api/")) continue;
@@ -281,7 +281,7 @@ export function composeMiddleware(middleware: readonly Middleware[], handler: Ha
   for (let i = middleware.length - 1; i >= 0; i--) {
     const mw = middleware[i]!;
     const downstream = next;
-    next = (req: SeroniRequest): SeroniResponse | Promise<SeroniResponse> => mw(req, downstream);
+    next = (req: TarvaRequest): TarvaResponse | Promise<TarvaResponse> => mw(req, downstream);
   }
   return next;
 }

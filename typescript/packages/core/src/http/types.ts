@@ -8,7 +8,7 @@ export interface HeaderPair {
 }
 
 export class HttpException extends Error {
-  readonly isSeroniHttpException = true;
+  readonly isTarvaHttpException = true;
   readonly status: number;
   readonly headers: readonly HeaderPair[];
 
@@ -74,7 +74,7 @@ export class HttpException extends Error {
 }
 
 export class ValidationException extends HttpException {
-  readonly isSeroniValidationException = true;
+  readonly isTarvaValidationException = true;
   readonly errors: Readonly<Record<string, readonly string[]>>;
 
   constructor(errors: Record<string, string | readonly string[]>, message?: string) {
@@ -109,7 +109,7 @@ const EMPTY_BYTES = new Uint8Array(0);
 const UTF8_DECODER = new TextDecoder();
 const UTF8_ENCODER = new TextEncoder();
 
-export class SeroniRequest {
+export class TarvaRequest {
   readonly method: HttpMethod;
   readonly path: string;
   readonly rawQuery: string | undefined;
@@ -144,14 +144,14 @@ export class SeroniRequest {
     }
   }
 
-  static of(method: HttpMethod, target: string, init: Partial<RequestInitData> = {}): SeroniRequest {
-    return new SeroniRequest({ method, target, ...init });
+  static of(method: HttpMethod, target: string, init: Partial<RequestInitData> = {}): TarvaRequest {
+    return new TarvaRequest({ method, target, ...init });
   }
 
-  withRoute(routeName: string | undefined, params: Record<string, string>): SeroniRequest {
+  withRoute(routeName: string | undefined, params: Record<string, string>): TarvaRequest {
     const headers: Record<string, string[]> = {};
     for (const [k, v] of this.headerMap) headers[k] = [...v];
-    return new SeroniRequest({
+    return new TarvaRequest({
       method: this.method,
       target: this.rawQuery !== undefined ? `${this.path}?${this.rawQuery}` : this.path,
       headers,
@@ -281,7 +281,7 @@ export type ResponseBody =
   | { readonly kind: "bytes"; readonly bytes: Uint8Array }
   | { readonly kind: "stream"; readonly callback: StreamCallback };
 
-export class SeroniResponse {
+export class TarvaResponse {
   readonly status: number;
   readonly headers: readonly HeaderPair[];
   readonly body: ResponseBody;
@@ -292,79 +292,79 @@ export class SeroniResponse {
     this.body = body;
   }
 
-  static text(body: string, status = 200): SeroniResponse {
-    return new SeroniResponse(
+  static text(body: string, status = 200): TarvaResponse {
+    return new TarvaResponse(
       status,
       [{ name: "Content-Type", value: "text/plain; charset=utf-8" }],
       { kind: "bytes", bytes: UTF8_ENCODER.encode(body) },
     );
   }
 
-  static html(body: string, status = 200): SeroniResponse {
-    return new SeroniResponse(
+  static html(body: string, status = 200): TarvaResponse {
+    return new TarvaResponse(
       status,
       [{ name: "Content-Type", value: "text/html; charset=utf-8" }],
       { kind: "bytes", bytes: UTF8_ENCODER.encode(body) },
     );
   }
 
-  static json(payload: unknown, status = 200): SeroniResponse {
-    return new SeroniResponse(
+  static json(payload: unknown, status = 200): TarvaResponse {
+    return new TarvaResponse(
       status,
       [{ name: "Content-Type", value: "application/json; charset=utf-8" }],
       { kind: "bytes", bytes: UTF8_ENCODER.encode(JSON.stringify(payload)) },
     );
   }
 
-  static bytes(status: number, bytes: Uint8Array, contentType: string): SeroniResponse {
-    return new SeroniResponse(
+  static bytes(status: number, bytes: Uint8Array, contentType: string): TarvaResponse {
+    return new TarvaResponse(
       status,
       [{ name: "Content-Type", value: contentType }],
       { kind: "bytes", bytes },
     );
   }
 
-  static status(status: number): SeroniResponse {
-    return new SeroniResponse(status, [], { kind: "empty" });
+  static status(status: number): TarvaResponse {
+    return new TarvaResponse(status, [], { kind: "empty" });
   }
 
-  static noContent(): SeroniResponse {
-    return SeroniResponse.status(204);
+  static noContent(): TarvaResponse {
+    return TarvaResponse.status(204);
   }
 
-  static redirect(location: string, status = 302): SeroniResponse {
-    return new SeroniResponse(status, [{ name: "Location", value: location }], { kind: "empty" });
+  static redirect(location: string, status = 302): TarvaResponse {
+    return new TarvaResponse(status, [{ name: "Location", value: location }], { kind: "empty" });
   }
 
-  static stream(contentType: string, callback: StreamCallback, status = 200): SeroniResponse {
-    return new SeroniResponse(
+  static stream(contentType: string, callback: StreamCallback, status = 200): TarvaResponse {
+    return new TarvaResponse(
       status,
       [{ name: "Content-Type", value: contentType }],
       { kind: "stream", callback },
     );
   }
 
-  withStatus(status: number): SeroniResponse {
-    return new SeroniResponse(status, this.headers, this.body);
+  withStatus(status: number): TarvaResponse {
+    return new TarvaResponse(status, this.headers, this.body);
   }
 
-  withHeader(name: string, value: string): SeroniResponse {
+  withHeader(name: string, value: string): TarvaResponse {
     const lower = name.toLowerCase();
     const filtered = this.headers.filter((h) => h.name.toLowerCase() !== lower);
     filtered.push({ name, value });
-    return new SeroniResponse(this.status, filtered, this.body);
+    return new TarvaResponse(this.status, filtered, this.body);
   }
 
-  withAddedHeader(name: string, value: string): SeroniResponse {
-    return new SeroniResponse(this.status, [...this.headers, { name, value }], this.body);
+  withAddedHeader(name: string, value: string): TarvaResponse {
+    return new TarvaResponse(this.status, [...this.headers, { name, value }], this.body);
   }
 
-  withCookie(cookie: Cookie): SeroniResponse {
+  withCookie(cookie: Cookie): TarvaResponse {
     return this.withAddedHeader("Set-Cookie", cookie.toSetCookieHeader());
   }
 
-  withoutBody(): SeroniResponse {
-    return new SeroniResponse(this.status, this.headers, { kind: "empty" });
+  withoutBody(): TarvaResponse {
+    return new TarvaResponse(this.status, this.headers, { kind: "empty" });
   }
 
   header(name: string): string | undefined {
@@ -405,11 +405,11 @@ export class SeroniResponse {
   }
 }
 
-export type Handler = (request: SeroniRequest) => SeroniResponse | Promise<SeroniResponse>;
+export type Handler = (request: TarvaRequest) => TarvaResponse | Promise<TarvaResponse>;
 
 export type Middleware = (
-  request: SeroniRequest,
+  request: TarvaRequest,
   next: Handler,
-) => SeroniResponse | Promise<SeroniResponse>;
+) => TarvaResponse | Promise<TarvaResponse>;
 
 export type MiddlewareRef = string | Middleware;

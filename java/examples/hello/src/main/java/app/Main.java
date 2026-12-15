@@ -2,10 +2,10 @@ package app;
 
 import app.bootstrap.App;
 import app.database.migrations.Migrations;
-import dev.seroni.config.Env;
-import dev.seroni.console.Console;
-import dev.seroni.database.migrations.DatabaseCommands;
-import dev.seroni.foundation.Application;
+import dev.tarva.config.Env;
+import dev.tarva.console.Console;
+import dev.tarva.database.migrations.DatabaseCommands;
+import dev.tarva.foundation.Application;
 import java.nio.file.Path;
 
 /// The command line: `serve`, `route:list`, `about`, `migrate`, `migrate:fresh`,

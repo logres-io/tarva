@@ -1,6 +1,6 @@
 # Cross-framework benchmark
 
-The contract for `bench/`: the same small posts API built four times — on Seroni, Laravel Go,
+The contract for `bench/`: the same small posts API built four times — on Tarva, Laravel Go,
 Laravel Rust and Laravel PHP — against one PostgreSQL 18 server, driven by one harness on one
 machine. It answers the "Still to measure" list in [performance.md](../performance.md): requests
 per second cold and warm, latency, memory idle and under load, context switches and system
@@ -11,7 +11,7 @@ calls per request, threads, start-up time, build time and package size.
 | Path | What it holds |
 |---|---|
 | `bench/db/schema.sql`, `bench/db/seed.sql` | The one schema and the deterministic seed every app uses |
-| `bench/apps/seroni` | Seroni app (Gradle subproject `:bench:apps:seroni`), built in four variants by `bench-build.sh` |
+| `bench/apps/tarva` | Tarva app (Gradle subproject `:bench:apps:tarva`), built in four variants by `bench-build.sh` |
 | `bench/apps/laravel-go` | Stock `laravel new --go` app plus the benchmark routes |
 | `bench/apps/laravel-rust` | Stock `laravel new --rust` app plus the benchmark routes |
 | `bench/apps/laravel-php` | Stock `laravel new --php` app (no starter kit) plus the benchmark routes, served by Octane |
@@ -26,13 +26,13 @@ or changed, so memory, size and start-up are those of a real stock application.
 
 ## Database
 
-PostgreSQL 18 (`postgres:18-alpine`) in Docker, container `seroni-bench-pg`, published on
+PostgreSQL 18 (`postgres:18-alpine`) in Docker, container `tarva-bench-pg`, published on
 `127.0.0.1:55432`, user `postgres`, trust authentication, no password. One database per app,
 each created from the same template so every app starts from identical data:
 
 | App | Database | `DATABASE_URL` |
 |---|---|---|
-| Seroni | `bench_seroni` | `postgres://postgres@127.0.0.1:55432/bench_seroni` |
+| Tarva | `bench_tarva` | `postgres://postgres@127.0.0.1:55432/bench_tarva` |
 | Laravel Go | `bench_go` | `postgres://postgres@127.0.0.1:55432/bench_go` |
 | Laravel Rust | `bench_rust` | `postgres://postgres@127.0.0.1:55432/bench_rust` |
 | Laravel PHP | `bench_php` | `postgres://postgres@127.0.0.1:55432/bench_php` |
@@ -65,7 +65,7 @@ measure the framework as its users use it.
 
 - Production mode: `APP_ENV=production`, `APP_DEBUG=false`, release/optimised build.
 - Request logging off; log level `warn` or higher. Nothing is written per request.
-- Bound to `127.0.0.1`. Ports: Seroni 8101, Laravel Go 8102, Laravel Rust 8103, Laravel PHP 8104.
+- Bound to `127.0.0.1`. Ports: Tarva 8101, Laravel Go 8102, Laravel Rust 8103, Laravel PHP 8104.
 - A pool of 16 database connections per app, the same for all. For PHP under Octane each
   worker holds one connection, so it runs 16 workers. In the pinned run the harness counts
   each app's connections in `pg_stat_activity` while it is under load and reports the peak,
@@ -104,7 +104,7 @@ measure the framework as its users use it.
 - `setup` (optional) runs after the database is reset, for an app that needs tables of its own.
 - `notes` is free text carried into the results.
 
-Seroni has four manifests for the one app. `bench-build.sh` builds each into its own
+Tarva has four manifests for the one app. `bench-build.sh` builds each into its own
 `out/<variant>/`, so no variant runs from files another one built or cleaned:
 
 | Manifest | What it is |
@@ -115,9 +115,9 @@ Seroni has four manifests for the one app. `bench-build.sh` builds each into its
 | `bench.native.json` | A GraalVM `native-image` of the JDBC app: default optimisation, no profile-guided optimisation, `-Xmx64m`. Needs `GRAALVM_HOME`. |
 
 The native image is compiled from the same source at Java 25 class-file level
-(`-Pseroni.release=25`, into `build/release25`), because GraalVM 25 is the newest GraalVM and
+(`-Ptarva.release=25`, into `build/release25`), because GraalVM 25 is the newest GraalVM and
 cannot read Java 27 class files. Its reachability metadata
-(`bench/apps/seroni/native/reachability-metadata.json`) was recorded by GraalVM's tracing agent
+(`bench/apps/tarva/native/reachability-metadata.json`) was recorded by GraalVM's tracing agent
 while every route was exercised on both database backends; nothing in it was written by hand.
 
 The AOT training run is part of the timed build and its cache is part of the package size.
@@ -133,7 +133,7 @@ every runtime then sees: the JVM, Go and Tokio each size themselves for four.
 |---|---|---|
 | `lb-app` | 0–3 | The app, from the image its manifest names, on the host network, with the manifest's `env` and `start` |
 | `lb-load` | 4–7 | `wrk` and the `curl` loop that times start-up, on the host network |
-| `seroni-bench-pg` | 8–12 | PostgreSQL, pinned for the run with `docker update` and released afterwards |
+| `tarva-bench-pg` | 8–12 | PostgreSQL, pinned for the run with `docker update` and released afterwards |
 | `lb-probe` | 13 | Owns the process namespace the app joins, so the harness can read the app's `/proc` |
 
 A manifest in `bench/docker` is a `bench.json` with an `image`. Its `build` commands build
@@ -154,14 +154,14 @@ PostgreSQL's container address. What differs from the run on the Mac:
 - **Context switches** are summed over every thread's `voluntary_ctxt_switches` and
   `nonvoluntary_ctxt_switches`. Linux does not count system calls per process, so that
   column is empty.
-- **Images.** The Seroni images are the stock `eclipse-temurin:27-jdk` image plus the jars
+- **Images.** The Tarva images are the stock `eclipse-temurin:27-jdk` image plus the jars
   (and the AOT cache, recorded by that image's own JDK on the same four CPUs); the native
   image is compiled in Oracle GraalVM's Linux image and copied onto `debian:bookworm-slim`.
-  `seroni-native-pgo.json` compiles it twice: first with `--pgo-instrument`, then, after
+  `tarva-native-pgo.json` compiles it twice: first with `--pgo-instrument`, then, after
   that binary has served the benchmark's routes on the app's four CPUs and written its
   profile, with `--pgo` and `-march=native`.
 - **Every JVM is started with `--enable-native-access=ALL-UNNAMED`**, the unflagged one
-  included, because that is how `seroni` and the generated launch scripts start an app and
+  included, because that is how `tarva` and the generated launch scripts start an app and
   leaving it out changes what is measured (`docs/performance.md`, rule 5).
   Go is cross-compiled on the Mac and Rust is compiled in `rust:1.100.1-slim-bookworm`, both
   onto `debian:bookworm-slim`. PHP runs in `serversideup/php:8.4-cli` with Swoole added.
@@ -197,7 +197,7 @@ for each number is the median of the three rounds.
   launch also pays for reading the program back from disk after the other apps have run,
   which on a machine short of memory can be several times the app's own start-up.
 - Build: wall time of `build` after `clean`. Each app compiles everything from source that its
-  toolchain compiles — for Go, Rust and Seroni that includes the framework — with dependencies
+  toolchain compiles — for Go, Rust and Tarva that includes the framework — with dependencies
   already downloaded.
 - CPU: processor time the server used during the measured run, as cores. Not reported for apps
   that run as several processes, because recycled workers take their CPU time and their
@@ -213,8 +213,8 @@ random posts with random valid users.
   other on this machine; they are not capacity figures.
 - PostgreSQL runs in Docker's VM, so every database round trip pays the same VM network cost,
   which narrows the gap between frameworks on endpoints 4–6.
-- The three routes without a database stop near 125,000 requests per second for Seroni, Go
-  and Rust alike, whatever the load shape. For Seroni that is its one event loop, which is
+- The three routes without a database stop near 125,000 requests per second for Tarva, Go
+  and Rust alike, whatever the load shape. For Tarva that is its one event loop, which is
   using a whole core at that rate; Go and Rust have cores to spare, so for them it is the
   load generator or loopback. These routes show how much CPU each framework spends per
   request, not how far it could go.

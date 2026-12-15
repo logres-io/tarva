@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
-import { Current } from "@seroni/core";
-import { DB } from "@seroni/database";
+import { Current } from "@tarva/core";
+import { DB } from "@tarva/database";
 
 export type EventListener<T = unknown> = (payload: T) => void | Promise<void>;
 
@@ -82,8 +82,8 @@ export class BroadcastManager {
   readonly sent: BroadcastEvent[] = [];
 
   constructor(
-    private readonly appKey = "seroni-key",
-    private readonly appSecret = "seroni-secret",
+    private readonly appKey = "tarva-key",
+    private readonly appSecret = "tarva-secret",
   ) {}
 
   async publish(channel: string, event: string, data: unknown): Promise<void> {

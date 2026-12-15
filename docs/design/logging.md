@@ -1,12 +1,12 @@
 # Logging
 
-`seroni-logging` is Seroni's own SLF4J backend. An application has no logging configuration
+`tarva-logging` is Tarva's own SLF4J backend. An application has no logging configuration
 file: the `LOG_*` variables say everything, as they do in Laravel.
 
 ## Why not Logback
 
 Libraries log through the SLF4J 2 API, and that does not change. What changed is the backend
-an application ships with. Logback was the wrong choice for Seroni for four reasons:
+an application ships with. Logback was the wrong choice for Tarva for four reasons:
 
 - **XML.** Its ordinary configuration is `logback.xml`. Laravel configures logging with
   environment variables; an XML file in every application is foreign to it.
@@ -21,12 +21,12 @@ an application ships with. Logback was the wrong choice for Seroni for four reas
 
 The alternatives were Logback with a programmatic `Configurator` (no XML, but the same jars,
 start-up classes and metadata), `slf4j-simple` (configured by system properties, no JSON, and
-it drops the key-value pairs that Seroni's logging rule depends on), and the JDK's
-`System.Logger` (no structured pairs). A backend of about 500 lines that does what Seroni
+it drops the key-value pairs that Tarva's logging rule depends on), and the JDK's
+`System.Logger` (no structured pairs). A backend of about 500 lines that does what Tarva
 needs is smaller than the configuration any of them would take.
 
 An application that wants Logback, Log4j or anything else swaps the dependency: nothing in the
-framework refers to `seroni-logging`.
+framework refers to `tarva-logging`.
 
 ## Settings
 
@@ -89,5 +89,5 @@ to another stream; tests use it to read what was written.
   retention rule, and is a later piece of work.
 - **Request context.** Laravel's `Log::withContext` and `Context` facade add fields to every
   line of a request. The Java equivalent is a `ScopedValue` the writer reads; the SLF4J MDC is
-  a `ThreadLocal`, which Seroni does not use, so MDC values are accepted and not written.
+  a `ThreadLocal`, which Tarva does not use, so MDC values are accepted and not written.
 - **Markers** are accepted and not written.

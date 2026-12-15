@@ -5,7 +5,7 @@ lead: Batch-load belongsTo, hasMany, hasOne, and polymorphic relationships with 
 
 ## Batch Eager Loading (Zero N+1)
 
-Seroni resolves eager relations in **one `WHERE ... IN (...)` query per relation** (using `= any(?::bigint[])` on PostgreSQL in Java) and normalizes PostgreSQL `bigint` string keys automatically in TypeScript:
+Tarva resolves eager relations in **one `WHERE ... IN (...)` query per relation** (using `= any(?::bigint[])` on PostgreSQL in Java) and normalizes PostgreSQL `bigint` string keys automatically in TypeScript:
 
 :::tabs
 ```java Java 27

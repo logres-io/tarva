@@ -1,14 +1,14 @@
 #!/usr/bin/env sh
-# Seroni CLI installer — https://seroni.logres.io
-# Usage: curl -fsSL https://seroni.logres.io/install.sh | sh
+# Tarva CLI installer — https://tarva.logres.io
+# Usage: curl -fsSL https://tarva.logres.io/install.sh | sh
 # Optional env vars:
-#   SERONI_VERSION=v0.1.0        Pin a specific release tag (default: latest)
-#   SERONI_INSTALL_DIR=/usr/local/bin  Override install directory
+#   TARVA_VERSION=v0.1.0        Pin a specific release tag (default: latest)
+#   TARVA_INSTALL_DIR=/usr/local/bin  Override install directory
 
 set -eu
 
-REPO="logres-io/seroni"
-VERSION="${SERONI_VERSION:-latest}"
+REPO="logres-io/tarva"
+VERSION="${TARVA_VERSION:-latest}"
 
 uname_s=$(uname -s | tr '[:upper:]' '[:lower:]')
 uname_m=$(uname -m)
@@ -18,7 +18,7 @@ case "$uname_s" in
   linux)  OS="linux" ;;
   *)
     echo "Unsupported OS: $uname_s" >&2
-    echo "For Windows, run: irm https://seroni.logres.io/install.ps1 | iex" >&2
+    echo "For Windows, run: irm https://tarva.logres.io/install.ps1 | iex" >&2
     exit 1
     ;;
 esac
@@ -32,7 +32,7 @@ case "$uname_m" in
     ;;
 esac
 
-ARCHIVE="seroni_${OS}_${ARCH}.tar.gz"
+ARCHIVE="tarva_${OS}_${ARCH}.tar.gz"
 if [ "$VERSION" = "latest" ]; then
   BASE_URL="https://github.com/${REPO}/releases/latest/download"
 else
@@ -42,7 +42,7 @@ fi
 TMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TMP_DIR"' EXIT INT TERM
 
-echo "Downloading seroni (${OS}/${ARCH}) from ${BASE_URL}/${ARCHIVE}..."
+echo "Downloading tarva (${OS}/${ARCH}) from ${BASE_URL}/${ARCHIVE}..."
 curl -fsSL "${BASE_URL}/${ARCHIVE}" -o "${TMP_DIR}/${ARCHIVE}"
 curl -fsSL "${BASE_URL}/checksums.txt" -o "${TMP_DIR}/checksums.txt"
 
@@ -66,8 +66,8 @@ fi
 
 tar -xzf "${TMP_DIR}/${ARCHIVE}" -C "${TMP_DIR}"
 
-if [ -n "${SERONI_INSTALL_DIR:-}" ]; then
-  INSTALL_DIR="$SERONI_INSTALL_DIR"
+if [ -n "${TARVA_INSTALL_DIR:-}" ]; then
+  INSTALL_DIR="$TARVA_INSTALL_DIR"
 elif [ -w "/usr/local/bin" ]; then
   INSTALL_DIR="/usr/local/bin"
 else
@@ -75,11 +75,11 @@ else
 fi
 
 mkdir -p "$INSTALL_DIR"
-install -m 755 "${TMP_DIR}/seroni" "${INSTALL_DIR}/seroni"
+install -m 755 "${TMP_DIR}/tarva" "${INSTALL_DIR}/tarva"
 
 echo ""
-echo "Installed seroni to ${INSTALL_DIR}/seroni"
-"${INSTALL_DIR}/seroni" version
+echo "Installed tarva to ${INSTALL_DIR}/tarva"
+"${INSTALL_DIR}/tarva" version
 
 case ":${PATH}:" in
   *":${INSTALL_DIR}:"*) ;;

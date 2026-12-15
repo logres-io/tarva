@@ -1,7 +1,7 @@
 # Design: models (phase 2, second slice)
 
-Packages `dev.seroni.database.model` (runtime, in `seroni-database`) and module
-`seroni-processor` (the annotation processor). Reference: Laravel Go's Models and
+Packages `dev.tarva.database.model` (runtime, in `tarva-database`) and module
+`tarva-processor` (the annotation processor). Reference: Laravel Go's Models and
 Relationships docs. Read [database.md](database.md) first; its house rules apply here.
 
 ## The shape
@@ -26,7 +26,7 @@ public record Post(
     @HasMany @Nullable List<Comment> comments) {}
 ```
 
-| Laravel Go | Seroni |
+| Laravel Go | Tarva |
 |---|---|
 | `model.Query[models.Post]().WhereNotNull("published_at").Latest("published_at").Limit(10).Get(r)` | `Models.query(Post.class).whereNotNull(Post_.PUBLISHED_AT).latest(Post_.PUBLISHED_AT).limit(10).get()` |
 | `model.Find[models.Post](r, id)` | `Models.find(Post.class, id)` |
@@ -43,13 +43,13 @@ Column arguments are `String`s, as in Go, so `"title"` works; the generated cons
 column name against the model's columns when the query is built and throw
 `IllegalArgumentException` for an unknown one (Go panics).
 
-## Annotations (package `dev.seroni.database.model`)
+## Annotations (package `dev.tarva.database.model`)
 
 - `@Model` on a record; `table` optional. Default table: snake_case plural of the record name
   (`Post` → `posts`, `BlogPost` → `blog_posts`, `Category` → `categories`), from a small
   `Inflector` (regular rules plus common irregulars: person/people, child/children, …).
 - Columns: every component that is not a relationship or aggregate. Column name: snake_case of
-  the component name; `@Column("name")` overrides (reuse `dev.seroni.database.Column`).
+  the component name; `@Column("name")` overrides (reuse `dev.tarva.database.Column`).
 - Primary key: the component named `id`, `long` (database-assigned) or `UUID` (a v7 UUID is
   generated on create). `0`/null means not saved.
 - `createdAt` / `updatedAt` (`Instant`): set on create; `updatedAt` refreshed on update. Time
@@ -152,6 +152,6 @@ builder for `create`.
 
 ## Verifying
 
-`/home/claude/verify/verify.sh` compiles `seroni-processor` first, then compiles everything
+`/home/claude/verify/verify.sh` compiles `tarva-processor` first, then compiles everything
 else with it on the processor path, then runs every test. Tests for this slice define their
 model records in the test tree (one record per file) and use them against SQLite.

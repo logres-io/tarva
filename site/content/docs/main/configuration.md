@@ -5,7 +5,7 @@ lead: Manage environment variables, typed configuration values, and multi-enviro
 
 ## Environment Files
 
-Every Seroni application reads `.env` at startup alongside OS environment variables (OS variables always win in production). Never commit `.env` to source control — commit `.env.example` instead.
+Every Tarva application reads `.env` at startup alongside OS environment variables (OS variables always win in production). Never commit `.env` to source control — commit `.env.example` instead.
 
 ```sh
 APP_NAME=BillingPortal

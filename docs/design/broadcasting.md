@@ -1,7 +1,7 @@
 # Design: Broadcasting & WebSockets (Reverb-Compatible)
 
-Packages `dev.seroni.broadcast` (`seroni-core`), `dev.seroni.http.vertx`
-(`ReverbWebSocket`), and `dev.seroni.redis` (`RedisBroadcaster`).
+Packages `dev.tarva.broadcast` (`tarva-core`), `dev.tarva.http.vertx`
+(`ReverbWebSocket`), and `dev.tarva.redis` (`RedisBroadcaster`).
 
 ## Core API
 
@@ -21,7 +21,7 @@ Packages `dev.seroni.broadcast` (`seroni-core`), `dev.seroni.http.vertx`
   - `BroadcastFake`: per-app test fake (`BroadcastFake.on(app)`, `assertBroadcast`, `assertBroadcastOn`,
     `assertNothingBroadcast`).
 
-## Reverb / Pusher WebSocket Server (`seroni-http-vertx`)
+## Reverb / Pusher WebSocket Server (`tarva-http-vertx`)
 
 - Upgrades WebSocket connections at `/app/{appKey}` on the existing Vert.x HTTP server.
 - Implements Pusher Protocol v7 JSON frames:
@@ -30,7 +30,7 @@ Packages `dev.seroni.broadcast` (`seroni-core`), `dev.seroni.http.vertx`
     `pusher_internal:subscription_succeeded`, `pusher_internal:member_added`, `pusher_internal:member_removed`)
   - `pusher:unsubscribe`, `client-*` whisper events, and `exceptSocketId` exclusion for `toOthers`.
 
-## Redis Pub/Sub Fan-Out (`seroni-redis`)
+## Redis Pub/Sub Fan-Out (`tarva-redis`)
 
 - `RedisBroadcaster`: publishes serialized `BroadcastMessage` payloads via Redis `PUBLISH` and
   runs one virtual-thread subscriber (`SUBSCRIBE`) feeding received messages into the node's

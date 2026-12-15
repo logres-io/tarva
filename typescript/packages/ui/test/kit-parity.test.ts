@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Kit, KitClasses, html } from "@seroni/ui";
+import { Kit, KitClasses, html } from "@tarva/ui";
 
-describe("@seroni/ui — Kit Parity & kit.css Alignment", () => {
+describe("@tarva/ui — Kit Parity & kit.css Alignment", () => {
   it("renders aligned kit.css component classes and auto-escapes untrusted inputs", () => {
     const page = Kit.container({
       maxWidth: "48rem",
@@ -34,7 +34,7 @@ describe("@seroni/ui — Kit Parity & kit.css Alignment", () => {
       ),
     }).value;
 
-    // Exact kit.css tokens matching Seroni Java
+    // Exact kit.css tokens matching Tarva Java
     assert.ok(page.includes("bg-tag-info text-tag-info-foreground"));
     assert.ok(page.includes("bg-tag-success text-tag-success-foreground"));
     assert.ok(page.includes("bg-tag-danger text-tag-danger-foreground"));

@@ -1,6 +1,6 @@
-import dev.seroni.config.Env;
-import dev.seroni.foundation.Application;
-import dev.seroni.http.*;
+import dev.tarva.config.Env;
+import dev.tarva.foundation.Application;
+import dev.tarva.http.*;
 import java.lang.management.ManagementFactory;
 import java.util.Map;
 

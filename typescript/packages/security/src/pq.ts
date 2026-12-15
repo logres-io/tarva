@@ -10,7 +10,7 @@ import {
 } from "node:crypto";
 import { ml_dsa44, ml_dsa65, ml_dsa87 } from "@noble/post-quantum/ml-dsa";
 import { ml_kem1024, ml_kem768 } from "@noble/post-quantum/ml-kem";
-import { Current } from "@seroni/core";
+import { Current } from "@tarva/core";
 
 export type SigningAlgorithm =
   | "Ed25519"
@@ -66,7 +66,7 @@ export class SigningKeyPair {
     if (this.algorithm === "ML-DSA-44" || this.algorithm === "ML-DSA-65" || this.algorithm === "ML-DSA-87") {
       return mldsaSigner(this.algorithm).sign(this.pqSecret!, message);
     }
-    // Hybrid wire format: [4-byte BE edSigLen][edSig][mldsaSig] (matches Seroni Java!)
+    // Hybrid wire format: [4-byte BE edSigLen][edSig][mldsaSig] (matches Tarva Java!)
     const edSig = new Uint8Array(cryptoSign(null, message, this.edPrivate!));
     const pqSig = ml_dsa65.sign(this.pqSecret!, message);
     const out = new Uint8Array(4 + edSig.byteLength + pqSig.byteLength);
@@ -158,7 +158,7 @@ export class SigningKeyRing {
 }
 
 export interface ExportSignatureManifest {
-  readonly format: "seroni-signed-export/v1";
+  readonly format: "tarva-signed-export/v1";
   readonly kid: string;
   readonly algorithm: SigningAlgorithm;
   readonly contentName: string;
@@ -181,8 +181,8 @@ export function canonicalExportSigningInput(m: Omit<ExportSignatureManifest, "si
 }
 
 /**
- * Detached signed-export generator & verifier (wire-compatible with Seroni Java
- * `seroni-signed-export/v1` for classical Ed25519, ML-DSA-44/65/87, and Ed25519+ML-DSA-65 hybrid).
+ * Detached signed-export generator & verifier (wire-compatible with Tarva Java
+ * `tarva-signed-export/v1` for classical Ed25519, ML-DSA-44/65/87, and Ed25519+ML-DSA-65 hybrid).
  */
 export const ExportSigner = {
   signBytes(
@@ -196,7 +196,7 @@ export const ExportSigner = {
     const sha256 = createHash("sha256").update(data).digest("hex");
     const ts = (signedAt ?? (Current.hasApp() ? Current.app().clock.now() : new Date())).toISOString();
     const unsigned: Omit<ExportSignatureManifest, "signature"> = {
-      format: "seroni-signed-export/v1",
+      format: "tarva-signed-export/v1",
       kid: key.kid,
       algorithm: key.algorithm,
       contentName,
@@ -218,7 +218,7 @@ export const ExportSigner = {
     data: Uint8Array,
     manifest: ExportSignatureManifest,
   ): boolean {
-    if (manifest.format !== "seroni-signed-export/v1") return false;
+    if (manifest.format !== "tarva-signed-export/v1") return false;
     const key = keys.find(manifest.kid);
     if (!key || key.algorithm !== manifest.algorithm) return false;
     if (data.byteLength !== manifest.contentLength) return false;
@@ -237,7 +237,7 @@ export interface KemKeyPair {
 }
 
 export interface EncryptedEnvelope {
-  readonly format: "seroni-pq-envelope/v1";
+  readonly format: "tarva-pq-envelope/v1";
   readonly kid: string;
   readonly kem: KemAlgorithm;
   readonly enc: string;
@@ -271,7 +271,7 @@ export const PqEnvelope = {
     const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
     const tag = cipher.getAuthTag();
     return {
-      format: "seroni-pq-envelope/v1",
+      format: "tarva-pq-envelope/v1",
       kid: recipient.kid,
       kem: recipient.algorithm,
       enc: Buffer.from(cipherText).toString("base64url"),
@@ -282,7 +282,7 @@ export const PqEnvelope = {
   },
 
   open(recipient: KemKeyPair, envelope: EncryptedEnvelope): Uint8Array {
-    if (envelope.format !== "seroni-pq-envelope/v1" || envelope.kem !== recipient.algorithm) {
+    if (envelope.format !== "tarva-pq-envelope/v1" || envelope.kem !== recipient.algorithm) {
       throw new Error("Incompatible PQ envelope format or KEM algorithm.");
     }
     const kem = recipient.algorithm === "ML-KEM-1024" ? ml_kem1024 : ml_kem768;

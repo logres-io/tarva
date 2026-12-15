@@ -4,8 +4,8 @@ import { SystemClock } from "./clock.js";
 import { Config, Env } from "./env.js";
 import { MiddlewareRegistry } from "./http/middleware.js";
 import { composeMiddleware, Router, RouteTable } from "./http/router.js";
-import type { Handler, Middleware, SeroniRequest } from "./http/types.js";
-import { HttpException, SeroniResponse, ValidationException } from "./http/types.js";
+import type { Handler, Middleware, TarvaRequest } from "./http/types.js";
+import { HttpException, TarvaResponse, ValidationException } from "./http/types.js";
 import { Logger } from "./logging.js";
 import type { ScopeFrame, ServiceKey } from "./scope.js";
 import { createContextBag, SCOPE } from "./scope.js";
@@ -121,7 +121,7 @@ export class Application {
     private readonly closeHooks: Array<() => void | Promise<void>>,
     private readonly serverFactory?: ServerFactory,
   ) {
-    this.name = config.string("APP_NAME", "Seroni");
+    this.name = config.string("APP_NAME", "Tarva");
     this.env = config.string("APP_ENV", "local");
     this.debug = config.bool("APP_DEBUG", this.env !== "production");
     this.logRequests = config.bool("LOG_REQUESTS", this.env !== "testing");
@@ -158,7 +158,7 @@ export class Application {
   }
 
   /** Serves one HTTP request inside an isolated `AsyncLocalStorage` scope with Laravel error shapes. */
-  async handle(request: SeroniRequest): Promise<SeroniResponse> {
+  async handle(request: TarvaRequest): Promise<TarvaResponse> {
     const started = performance.now();
     const requestId = request.header("x-request-id") ?? randomUUID();
     const frame: ScopeFrame = {
@@ -172,7 +172,7 @@ export class Application {
       contextBag: createContextBag(),
     };
 
-    let response: SeroniResponse;
+    let response: TarvaResponse;
     try {
       response = await SCOPE.run(frame, () => this.pipeline(request));
     } catch (err) {
@@ -195,7 +195,7 @@ export class Application {
     return response;
   }
 
-  /** Starts the configured HTTP server (`@seroni/runtime` → uWebSockets.js on Node, Bun.serve on Bun). */
+  /** Starts the configured HTTP server (`@tarva/runtime` → uWebSockets.js on Node, Bun.serve on Bun). */
   async serve(options?: ServeOptions): Promise<RunningServer> {
     if (!this.serverFactory) {
       throw new Error("no HTTP server configured: call .withServer(defaultServer()) on ApplicationBuilder");
@@ -212,7 +212,7 @@ export class Application {
     }
   }
 
-  private async dispatch(request: SeroniRequest): Promise<SeroniResponse> {
+  private async dispatch(request: TarvaRequest): Promise<TarvaResponse> {
     const match = this.routeTable.match(request.method, request.path);
     if (match.kind === "found") {
       const routed = request.withRoute(match.route.name, match.params);
@@ -234,29 +234,29 @@ export class Application {
     throw HttpException.notFound();
   }
 
-  private renderError(request: SeroniRequest, err: unknown): SeroniResponse {
+  private renderError(request: TarvaRequest, err: unknown): TarvaResponse {
     const valErr =
       err instanceof ValidationException
         ? err
-        : err && typeof err === "object" && (err as { isSeroniValidationException?: boolean }).isSeroniValidationException
+        : err && typeof err === "object" && (err as { isTarvaValidationException?: boolean }).isTarvaValidationException
           ? (err as ValidationException)
           : undefined;
     if (valErr) {
       if (request.wantsJson()) {
-        return SeroniResponse.json({ message: valErr.message, errors: valErr.errors }, 422);
+        return TarvaResponse.json({ message: valErr.message, errors: valErr.errors }, 422);
       }
-      return SeroniResponse.text(valErr.message, 422);
+      return TarvaResponse.text(valErr.message, 422);
     }
     const httpErr =
       err instanceof HttpException
         ? err
-        : err && typeof err === "object" && (err as { isSeroniHttpException?: boolean }).isSeroniHttpException
+        : err && typeof err === "object" && (err as { isTarvaHttpException?: boolean }).isTarvaHttpException
           ? (err as HttpException)
           : undefined;
     if (httpErr) {
       let res = request.wantsJson()
-        ? SeroniResponse.json({ message: httpErr.message }, httpErr.status)
-        : SeroniResponse.html(
+        ? TarvaResponse.json({ message: httpErr.message }, httpErr.status)
+        : TarvaResponse.html(
             `<!doctype html><html><head><meta charset="utf-8"><title>${httpErr.status}</title></head><body><h1>${httpErr.status}</h1><p>${escapeHtml(httpErr.message)}</p></body></html>`,
             httpErr.status,
           );
@@ -272,10 +272,10 @@ export class Application {
         payload["error"] = error.message;
         payload["exception"] = error.name;
       }
-      return SeroniResponse.json(payload, 500);
+      return TarvaResponse.json(payload, 500);
     }
     const detail = this.debug ? `<pre>${escapeHtml(error.stack ?? error.message)}</pre>` : "";
-    return SeroniResponse.html(
+    return TarvaResponse.html(
       `<!doctype html><html><head><meta charset="utf-8"><title>500 Server Error</title></head><body><h1>500</h1><p>Server Error</p>${detail}</body></html>`,
       500,
     );

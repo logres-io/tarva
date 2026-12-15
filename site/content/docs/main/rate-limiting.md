@@ -5,7 +5,7 @@ lead: Throttle API and authentication endpoints with atomic Memory, Database, or
 
 ## Route Throttling
 
-Seroni's throttle middleware sets `X-RateLimit-Limit` and `X-RateLimit-Remaining` on every response, and rejects excess traffic with HTTP **`429 Too Many Requests`** + `Retry-After`:
+Tarva's throttle middleware sets `X-RateLimit-Limit` and `X-RateLimit-Remaining` on every response, and rejects excess traffic with HTTP **`429 Too Many Requests`** + `Retry-After`:
 
 :::tabs
 ```java Java 27

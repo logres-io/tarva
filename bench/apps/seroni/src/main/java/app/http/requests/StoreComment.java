@@ -1,14 +1,14 @@
 package app.http.requests;
 
-import static dev.seroni.validation.Rule.field;
-import static dev.seroni.validation.Rule.required;
+import static dev.tarva.validation.Rule.field;
+import static dev.tarva.validation.Rule.required;
 
 import app.models.User;
-import dev.seroni.database.validation.ModelRules;
-import dev.seroni.validation.Authorization;
-import dev.seroni.validation.FormRequest;
-import dev.seroni.validation.Input;
-import dev.seroni.validation.Rules;
+import dev.tarva.database.validation.ModelRules;
+import dev.tarva.validation.Authorization;
+import dev.tarva.validation.FormRequest;
+import dev.tarva.validation.Input;
+import dev.tarva.validation.Rules;
 
 /// The body of `POST /api/posts/{post}/comments`.
 @Input

@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// Project describes a discovered Seroni application (Java/Gradle or TypeScript/Node/Bun).
+// Project describes a discovered Tarva application (Java/Gradle or TypeScript/Node/Bun).
 type Project struct {
 	// Kind is "java" or "typescript".
 	Kind string
@@ -29,12 +29,12 @@ type Project struct {
 	ModulePath string
 }
 
-// IsTypeScript reports whether this project is a Seroni TypeScript application.
+// IsTypeScript reports whether this project is a Tarva TypeScript application.
 func (p *Project) IsTypeScript() bool {
 	return p.Kind == "typescript"
 }
 
-// Discover walks upward from startDir to locate the nearest Seroni application directory
+// Discover walks upward from startDir to locate the nearest Tarva application directory
 // (Java Gradle or TypeScript package.json).
 func Discover(startDir string) (*Project, error) {
 	abs, err := filepath.Abs(startDir)
@@ -73,7 +73,7 @@ func Discover(startDir string) (*Project, error) {
 		}, nil
 	}
 
-	return nil, fmt.Errorf("not inside a Seroni project (no build.gradle.kts or @seroni/* package.json found above %s)", abs)
+	return nil, fmt.Errorf("not inside a Tarva project (no build.gradle.kts or @tarva/* package.json found above %s)", abs)
 }
 
 func findTypeScriptDir(start string) (string, string) {
@@ -84,28 +84,28 @@ func findTypeScriptDir(start string) (string, string) {
 			var parsed struct {
 				Dependencies    map[string]string `json:"dependencies"`
 				DevDependencies map[string]string `json:"devDependencies"`
-				Seroni          struct {
+				Tarva          struct {
 					Runtime string `json:"runtime"`
-				} `json:"seroni"`
+				} `json:"tarva"`
 			}
 			if json.Unmarshal(raw, &parsed) == nil {
-				hasSeroni := false
+				hasTarva := false
 				for k := range parsed.Dependencies {
-					if strings.HasPrefix(k, "@seroni/") {
-						hasSeroni = true
+					if strings.HasPrefix(k, "@tarva/") {
+						hasTarva = true
 						break
 					}
 				}
-				if !hasSeroni {
+				if !hasTarva {
 					for k := range parsed.DevDependencies {
-						if strings.HasPrefix(k, "@seroni/") {
-							hasSeroni = true
+						if strings.HasPrefix(k, "@tarva/") {
+							hasTarva = true
 							break
 						}
 					}
 				}
-				if hasSeroni {
-					rt := strings.ToLower(strings.TrimSpace(parsed.Seroni.Runtime))
+				if hasTarva {
+					rt := strings.ToLower(strings.TrimSpace(parsed.Tarva.Runtime))
 					if rt != "node" && rt != "bun" {
 						rt = "bun"
 					}
@@ -180,9 +180,9 @@ func (p *Project) WrapperCommand() (string, error) {
 	return "", errors.New("neither ./gradlew nor gradle on PATH was found")
 }
 
-// CacheFile returns the path to `.seroni/classpath.json` for this project.
+// CacheFile returns the path to `.tarva/classpath.json` for this project.
 func (p *Project) CacheFile() string {
-	return filepath.Join(p.Dir, ".seroni", "classpath.json")
+	return filepath.Join(p.Dir, ".tarva", "classpath.json")
 }
 
 // BuildHash hashes the Gradle build definition files that affect runtime classpath or mainClass.

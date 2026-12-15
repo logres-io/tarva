@@ -1,6 +1,6 @@
 ---
 title: Cross-Framework Benchmarks
-lead: Apples-to-apples Linux container benchmarks across 1 CPU, 2 CPUs, and 4 CPUs comparing Seroni Java (Default JVM & Native PGO) and Seroni TypeScript (Bun, Bun AOT & Node uWebSockets.js) against Laravel Rust, Go, and PHP.
+lead: Apples-to-apples Linux container benchmarks across 1 CPU, 2 CPUs, and 4 CPUs comparing Tarva Java (Default JVM & Native PGO) and Tarva TypeScript (Bun, Bun AOT & Node uWebSockets.js) against Laravel Rust, Go, and PHP.
 ---
 
 ## Methodology & Hardware
@@ -9,15 +9,15 @@ Every variant ran inside an isolated **Linux container** against the identical 6
 - **CPU Pinning:** App container pinned strictly to **4 CPUs (`0–3`)**, **2 CPUs (`0–1`)**, or **1 CPU (`0`)**; `wrk -t4 -c64 --latency` pinned to **CPUs `4–7`**; **PostgreSQL 18.6** pinned to **CPUs `8–12`**; `/proc` probe on **CPU `13`**.
 - **Zero Errors:** Every reported measurement had **0 non-2xx responses and 0 socket errors**.
 
-:::note Comparing Against Tarva (Optional Toggle) & Caveats
-Click **"+ Compare Tarva"** on any chart below to overlay Logres's **Tarva** application framework (**Tarva Java**, **Tarva Go**, and **Tarva Rust**) measured on the same harness and hardware. Keep three caveats in mind when comparing numbers directly:
-- **Observability defaults differ:** Seroni and Laravel run with zero-overhead default middleware (no per-request correlation IDs, tracing spans, or Prometheus histograms). Tarva runs with its production middleware stack active by default — correlation IDs, Prometheus HTTP/DB/pool metrics, health/drain guards, and JDBC/pgx statement instrumentation (only access log output lowered to `WARN`).
+:::note Comparing Against Seroni (Optional Toggle) & Caveats
+Click **"+ Compare Seroni"** on any chart below to overlay Logres's **Seroni** application framework (**Seroni Java**, **Seroni Go**, and **Seroni Rust**) measured on the same harness and hardware. Keep three caveats in mind when comparing numbers directly:
+- **Observability defaults differ:** Tarva and Laravel run with zero-overhead default middleware (no per-request correlation IDs, tracing spans, or Prometheus histograms). Seroni runs with its production middleware stack active by default — correlation IDs, Prometheus HTTP/DB/pool metrics, health/drain guards, and JDBC/pgx statement instrumentation (only access log output lowered to `WARN`).
 - **Write-route WAL ceiling:** On `POST /api/posts/{id}/comments`, all stacks share the same `synchronous_commit=on` PostgreSQL container (`0.3–0.8` app cores used), so write throughput reflects PostgreSQL disk `fsync` latency rather than framework CPU.
-- **Runtime configuration:** Tarva Java uses Netty Linux `io_uring` + `VirtualConnectionPool`; Tarva Go runs with `GOGC=400, GOMEMLIMIT=256MiB`; Tarva Rust runs on `hyper` + `sqlx` (`before_acquire` validation after 500 ms idle).
+- **Runtime configuration:** Seroni Java uses Netty Linux `io_uring` + `VirtualConnectionPool`; Seroni Go runs with `GOGC=400, GOMEMLIMIT=256MiB`; Seroni Rust runs on `hyper` + `sqlx` (`before_acquire` validation after 500 ms idle).
 :::
 
 :::tip AOT Cache on Default JVM
-Adding a JDK 27 AOT cache (`seroni build --bundle --aot`) to Default JVM preserves G1GC peak throughput while cutting cold start-up from `426 ms` down to `~160 ms`.
+Adding a JDK 27 AOT cache (`tarva build --bundle --aot`) to Default JVM preserves G1GC peak throughput while cutting cold start-up from `426 ms` down to `~160 ms`.
 :::
 
 ## Interactive Throughput Explorer (Switch 4 CPUs · 2 CPUs · 1 CPU)
@@ -28,7 +28,7 @@ Changing the CPU tier on any chart synchronizes all charts and the summary table
 
 ## Multi-Core Scaling (1 CPU → 2 CPUs → 4 CPUs)
 
-Single-process TypeScript (`Bun.serve + Bun.SQL`, `Bun AOT`, and `Node uWebSockets.js`) reaches full throughput at 1–2 cores — **beating Laravel Rust and Go on 1-CPU single-row PostgreSQL reads** (`54.8k` Bun AOT / `49.6k` Bun vs `47.4k` Rust / `31.3k` Go) — while Seroni Java JVM and Native PGO scale cleanly across 2 and 4 cores:
+Single-process TypeScript (`Bun.serve + Bun.SQL`, `Bun AOT`, and `Node uWebSockets.js`) reaches full throughput at 1–2 cores — **beating Laravel Rust and Go on 1-CPU single-row PostgreSQL reads** (`54.8k` Bun AOT / `49.6k` Bun vs `47.4k` Rust / `31.3k` Go) — while Tarva Java JVM and Native PGO scale cleanly across 2 and 4 cores:
 
 :::chart scaling
 

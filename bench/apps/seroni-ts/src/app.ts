@@ -3,9 +3,9 @@ import {
   Current,
   Env,
   HttpException,
-  SeroniResponse,
+  TarvaResponse,
   ValidationException,
-} from "@seroni/core";
+} from "@tarva/core";
 import {
   DB,
   DB_KEY,
@@ -13,8 +13,8 @@ import {
   defineModel,
   type Database,
   type SqlRow,
-} from "@seroni/database";
-import { defaultServer, openDatabase } from "@seroni/runtime";
+} from "@tarva/database";
+import { defaultServer, openDatabase } from "@tarva/runtime";
 
 interface User {
   [key: string]: unknown;
@@ -120,7 +120,7 @@ export async function createBenchApp(env: Env = Env.system()): Promise<{
   app: Application;
   db: Database;
 }> {
-  const dbUrl = env.get("DATABASE_URL") ?? "postgres://postgres@127.0.0.1:55432/bench_seroni_ts";
+  const dbUrl = env.get("DATABASE_URL") ?? "postgres://postgres@127.0.0.1:55432/bench_tarva_ts";
   const db = await openDatabase(dbUrl);
   const manager = new DatabaseManager(db);
 
@@ -132,13 +132,13 @@ export async function createBenchApp(env: Env = Env.system()): Promise<{
     })
     .withRouting((router) => {
       router.prefix("/api").group((api) => {
-        api.get("/text", () => SeroniResponse.text("Hello World")).name("api.text");
+        api.get("/text", () => TarvaResponse.text("Hello World")).name("api.text");
 
-        api.get("/json", () => SeroniResponse.json({ message: "Hello World" })).name("api.json");
+        api.get("/json", () => TarvaResponse.json({ message: "Hello World" })).name("api.json");
 
         api
           .get("/echo/{name}/{number}", (req) =>
-            SeroniResponse.text(`name=${req.param("name")} number=${req.param("number")}`),
+            TarvaResponse.text(`name=${req.param("name")} number=${req.param("number")}`),
           )
           .whereNumber("number")
           .name("api.echo");
@@ -185,7 +185,7 @@ export async function createBenchApp(env: Env = Env.system()): Promise<{
               };
             });
 
-            return SeroniResponse.json({
+            return TarvaResponse.json({
               data,
               current_page: page.page,
               per_page: page.perPage,
@@ -201,7 +201,7 @@ export async function createBenchApp(env: Env = Env.system()): Promise<{
           .get("/posts/{post}", async (req) => {
             const id = parsePositiveId(req.param("post"));
             const post = await Posts.findOrFail(id);
-            return SeroniResponse.json(post);
+            return TarvaResponse.json(post);
           })
           .name("api.posts.show");
 
@@ -254,7 +254,7 @@ export async function createBenchApp(env: Env = Env.system()): Promise<{
               return comment;
             });
 
-            return SeroniResponse.json(created, 201);
+            return TarvaResponse.json(created, 201);
           })
           .name("api.comments.store");
       });

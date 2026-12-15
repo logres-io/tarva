@@ -1,7 +1,7 @@
-import dev.seroni.config.Env;
-import dev.seroni.database.*;
-import dev.seroni.database.model.Models;
-import dev.seroni.foundation.Application;
+import dev.tarva.config.Env;
+import dev.tarva.database.*;
+import dev.tarva.database.model.Models;
+import dev.tarva.foundation.Application;
 import java.nio.file.*;
 import java.util.Map;
 

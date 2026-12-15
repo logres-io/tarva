@@ -1,7 +1,7 @@
 package app.bootstrap;
 
-import dev.seroni.inertia.InertiaRoot;
-import dev.seroni.view.ViewEngine;
+import dev.tarva.inertia.InertiaRoot;
+import dev.tarva.view.ViewEngine;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 

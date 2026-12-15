@@ -6,16 +6,16 @@ import app.models.Post;
 import app.models.Post_;
 import app.models.User;
 import app.models.User_;
-import dev.seroni.config.Env;
-import dev.seroni.console.Console;
-import dev.seroni.database.Database;
-import dev.seroni.database.Values;
-import dev.seroni.database.migrations.DatabaseCommands;
-import dev.seroni.database.migrations.Migrator;
-import dev.seroni.database.model.Models;
-import dev.seroni.foundation.Application;
-import dev.seroni.testing.MutableClock;
-import dev.seroni.testing.TestClient;
+import dev.tarva.config.Env;
+import dev.tarva.console.Console;
+import dev.tarva.database.Database;
+import dev.tarva.database.Values;
+import dev.tarva.database.migrations.DatabaseCommands;
+import dev.tarva.database.migrations.Migrator;
+import dev.tarva.database.model.Models;
+import dev.tarva.foundation.Application;
+import dev.tarva.testing.MutableClock;
+import dev.tarva.testing.TestClient;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -43,7 +43,7 @@ final class TestApp implements AutoCloseable {
 
   TestApp() {
     try {
-      dir = Files.createTempDirectory("seroni-hello");
+      dir = Files.createTempDirectory("tarva-hello");
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }

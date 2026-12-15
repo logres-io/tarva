@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
-import { Current, HttpException, SeroniResponse, type Middleware } from "@seroni/core";
-import { Schema, type Database } from "@seroni/database";
+import { Current, HttpException, TarvaResponse, type Middleware } from "@tarva/core";
+import { Schema, type Database } from "@tarva/database";
 import { constantTimeEquals } from "./crypto.js";
 import { Session } from "./session.js";
 
@@ -104,7 +104,7 @@ export const Totp = {
   },
 } as const;
 
-const TWO_FACTOR_KEY = "_seroni_2fa_confirmed_at";
+const TWO_FACTOR_KEY = "_tarva_2fa_confirmed_at";
 
 export const TwoFactor = {
   markConfirmed(session: Session = Session.current()): void {
@@ -135,7 +135,7 @@ export function requireTwoFactor(opts?: { redirectTo?: string; maxAgeSeconds?: n
     if (req.wantsJson()) {
       throw HttpException.forbidden("Two-factor authentication confirmation required.");
     }
-    return SeroniResponse.redirect(redirectTo, 302);
+    return TarvaResponse.redirect(redirectTo, 302);
   };
 }
 

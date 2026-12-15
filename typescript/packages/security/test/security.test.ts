@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash, createSign, generateKeyPairSync } from "node:crypto";
 import { describe, it } from "node:test";
-import { Application, Env, fixedClock, SeroniResponse } from "@seroni/core";
-import { openSqlite } from "@seroni/runtime";
+import { Application, Env, fixedClock, TarvaResponse } from "@tarva/core";
+import { openSqlite } from "@tarva/runtime";
 import {
   ApplicationIdentityService,
   Auth,
@@ -35,10 +35,10 @@ import {
   startSession,
   verifyWebhookSignature,
   webhookSignatureToHeaders,
-} from "@seroni/security";
-import { TestClient } from "@seroni/testing";
+} from "@tarva/security";
+import { TestClient } from "@tarva/testing";
 
-describe("@seroni/security — Crypto, Sessions, Validation, PQ Passport, OIDC, Webhooks, TOTP", () => {
+describe("@tarva/security — Crypto, Sessions, Validation, PQ Passport, OIDC, Webhooks, TOTP", () => {
   it("encrypts with APP_KEY rotation, hashes passwords dual-target, and verifies signed URLs", async () => {
     const k1 = Encrypter.generateKey();
     const k2 = Encrypter.generateKey();
@@ -85,14 +85,14 @@ describe("@seroni/security — Crypto, Sessions, Validation, PQ Passport, OIDC, 
           r.middleware("web").group((w) => {
             w.get("/csrf", () => {
               Session.current().flash("notice", "welcome");
-              return SeroniResponse.json({ token: Session.current().csrfToken });
+              return TarvaResponse.json({ token: Session.current().csrfToken });
             });
             w.get("/flash", () =>
-              SeroniResponse.json({ notice: Session.current().get("notice") ?? null }),
+              TarvaResponse.json({ notice: Session.current().get("notice") ?? null }),
             );
             w.post("/projects", async (req) => {
               const data = await CreateProjectRequest.validate(req);
-              return SeroniResponse.json({ created: data }, 201);
+              return TarvaResponse.json({ created: data }, 201);
             });
           });
         })
@@ -108,13 +108,13 @@ describe("@seroni/security — Crypto, Sessions, Validation, PQ Passport, OIDC, 
       (await client.getJson("/flash")).assertOk().assertJsonPath("notice", null);
 
       // Missing CSRF -> 419
-      (await client.postJson("/projects", { name: "Seroni" })).assertStatus(419);
+      (await client.postJson("/projects", { name: "Tarva" })).assertStatus(419);
 
       // Valid CSRF but authorize() fails -> 403
       (
         await client
           .withHeader("X-CSRF-Token", token)
-          .postJson("/projects", { name: "Seroni", email: "a@b.com", seats: 5 })
+          .postJson("/projects", { name: "Tarva", email: "a@b.com", seats: 5 })
       ).assertStatus(403);
 
       // Authorized but invalid payload -> 422 Laravel format
@@ -130,8 +130,8 @@ describe("@seroni/security — Crypto, Sessions, Validation, PQ Passport, OIDC, 
       // Authorized + valid payload -> 201
       const ok = await client
         .withHeaders({ "X-CSRF-Token": token, "X-Role": "admin" })
-        .postJson("/projects", { name: "  Seroni TS  ", email: "Admin@Seroni.Dev", seats: 10 });
-      ok.assertStatus(201).assertJsonPath("created.name", "Seroni TS").assertJsonPath("created.email", "admin@seroni.dev");
+        .postJson("/projects", { name: "  Tarva TS  ", email: "Admin@Tarva.Dev", seats: 10 });
+      ok.assertStatus(201).assertJsonPath("created.name", "Tarva TS").assertJsonPath("created.email", "admin@tarva.dev");
     } finally {
       await db.close();
     }
@@ -151,7 +151,7 @@ describe("@seroni/security — Crypto, Sessions, Validation, PQ Passport, OIDC, 
         { tenant: "acme", region: "za" },
         new Date("2026-12-14T00:00:00.000Z"),
       );
-      assert.equal(manifest.format, "seroni-signed-export/v1");
+      assert.equal(manifest.format, "tarva-signed-export/v1");
       assert.equal(manifest.algorithm, alg);
       assert.equal(ExportSigner.verifyBytes(ring, payload, manifest), true);
 
@@ -160,7 +160,7 @@ describe("@seroni/security — Crypto, Sessions, Validation, PQ Passport, OIDC, 
       tampered[0] ^= 0xff;
       assert.equal(ExportSigner.verifyBytes(ring, tampered, manifest), false);
 
-      // Canonical signing input matches Seroni Java's sorted-metadata newline contract
+      // Canonical signing input matches Tarva Java's sorted-metadata newline contract
       const canonicalText = new TextDecoder().decode(canonicalExportSigningInput(manifest));
       assert.ok(canonicalText.includes("region=za\ntenant=acme\n"));
     }
@@ -177,14 +177,14 @@ describe("@seroni/security — Crypto, Sessions, Validation, PQ Passport, OIDC, 
     for (const kemAlg of ["ML-KEM-768", "ML-KEM-1024"] as const) {
       const kemPair = PqEnvelope.generateKeyPair(kemAlg);
       const env = PqEnvelope.seal(kemPair, payload);
-      assert.equal(env.format, "seroni-pq-envelope/v1");
+      assert.equal(env.format, "tarva-pq-envelope/v1");
       assert.equal(env.kem, kemAlg);
       const opened = PqEnvelope.open(kemPair, env);
       assert.deepEqual(opened, payload);
     }
   });
 
-  it("enforces ApplicationIdentity dual-secret rotation and Post-Quantum Seroni Passport flows on SQLite", async () => {
+  it("enforces ApplicationIdentity dual-secret rotation and Post-Quantum Tarva Passport flows on SQLite", async () => {
     const db = await openSqlite(":memory:");
     try {
       const appIdStore = new DatabaseApplicationIdentityStore(db);
@@ -214,7 +214,7 @@ describe("@seroni/security — Crypto, Sessions, Validation, PQ Passport, OIDC, 
       // Post-Quantum Hybrid Passport Server
       const keys = new SigningKeyRing(SigningKeyPair.generate("Ed25519+ML-DSA-65", "pq-active"));
       const passport = new PassportServer({
-        issuer: "https://auth.seroni.dev",
+        issuer: "https://auth.tarva.dev",
         keys,
         store: passportStore,
         appIdentities: appIdSvc,
@@ -232,12 +232,12 @@ describe("@seroni/security — Crypto, Sessions, Validation, PQ Passport, OIDC, 
       const customer = {
         kind: "customer" as const,
         id: "cust_42",
-        email: "ada@seroni.dev",
+        email: "ada@tarva.dev",
         scopes: ["orders:read", "orders:write"],
       };
       const code = await passport.createAuthorizationCode({
         clientId: "web-spa",
-        redirectUri: "https://app.seroni.dev/callback",
+        redirectUri: "https://app.tarva.dev/callback",
         principal: customer,
         scopes: ["orders:read"],
         codeChallenge: challenge,
@@ -246,7 +246,7 @@ describe("@seroni/security — Crypto, Sessions, Validation, PQ Passport, OIDC, 
       const tokens1 = await passport.exchangeAuthorizationCode({
         code,
         clientId: "web-spa",
-        redirectUri: "https://app.seroni.dev/callback",
+        redirectUri: "https://app.tarva.dev/callback",
         codeVerifier: verifier,
       });
       const tokens2 = await passport.rotateRefreshToken(tokens1.refreshToken);
@@ -264,10 +264,10 @@ describe("@seroni/security — Crypto, Sessions, Validation, PQ Passport, OIDC, 
         .withRouting((r) => {
           r.get("/api/orders", async () => {
             await gate.authorize("view-orders");
-            return SeroniResponse.json({ principal: Auth.require().id });
+            return TarvaResponse.json({ principal: Auth.require().id });
           }).middleware(passportGuard(passport), requireScopes("orders:read"));
 
-          r.post("/api/orders", () => SeroniResponse.json({ ok: true })).middleware(
+          r.post("/api/orders", () => TarvaResponse.json({ ok: true })).middleware(
             passportGuard(passport),
             requireScopes("orders:write"),
           );
@@ -301,8 +301,8 @@ describe("@seroni/security — Crypto, Sessions, Validation, PQ Passport, OIDC, 
     const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 });
     const pubJwk = { ...(rsa.publicKey.export({ format: "jwk" }) as Record<string, unknown>), kid: "entra-1", alg: "RS256" };
     const entra = OidcProvider.entraMultiTenant({
-      clientId: "seroni-b2b-client",
-      redirectUri: "https://app.seroni.dev/oidc/callback",
+      clientId: "tarva-b2b-client",
+      redirectUri: "https://app.tarva.dev/oidc/callback",
       allowedTenantIds: ["tenant-allowed-1"],
       staticJwks: [pubJwk],
     });
@@ -318,7 +318,7 @@ describe("@seroni/security — Crypto, Sessions, Validation, PQ Passport, OIDC, 
     const validIdToken = signRs256Jwt({
       iss: "https://login.microsoftonline.com/tenant-allowed-1/v2.0",
       sub: "entra-user-99",
-      aud: "seroni-b2b-client",
+      aud: "tarva-b2b-client",
       tid: "tenant-allowed-1",
       email: "cfo@acme.com",
       roles: ["Finance.Admin"],
@@ -329,7 +329,7 @@ describe("@seroni/security — Crypto, Sessions, Validation, PQ Passport, OIDC, 
     const badTenantToken = signRs256Jwt({
       iss: "https://login.microsoftonline.com/evil-tenant/v2.0",
       sub: "attacker",
-      aud: "seroni-b2b-client",
+      aud: "tarva-b2b-client",
       tid: "evil-tenant",
       nonce: "n-123",
       exp,
@@ -351,18 +351,18 @@ describe("@seroni/security — Crypto, Sessions, Validation, PQ Passport, OIDC, 
           m.group("web", startSession({ store: sessions }));
         })
         .withRouting((r) => {
-          r.post("/webhooks/hmac", () => SeroniResponse.json({ ok: true })).middleware(
+          r.post("/webhooks/hmac", () => TarvaResponse.json({ ok: true })).middleware(
             verifyWebhookSignature({ mode: "hmac", secret: "sec-new", previousSecret: "sec-old" }),
           );
-          r.post("/webhooks/pq", () => SeroniResponse.json({ ok: true })).middleware(
+          r.post("/webhooks/pq", () => TarvaResponse.json({ ok: true })).middleware(
             verifyWebhookSignature({ mode: "key", keys: whKeys }),
           );
           r.middleware("web").group((w) => {
             w.post("/2fa/confirm", () => {
               TwoFactor.markConfirmed();
-              return SeroniResponse.json({ confirmed: true });
+              return TarvaResponse.json({ confirmed: true });
             });
-            w.get("/admin/vault", () => SeroniResponse.json({ secret: "gold" })).middleware(
+            w.get("/admin/vault", () => TarvaResponse.json({ secret: "gold" })).middleware(
               requireTwoFactor(),
             );
           });
@@ -386,7 +386,7 @@ describe("@seroni/security — Crypto, Sessions, Validation, PQ Passport, OIDC, 
         assert.equal(code.length, 6);
         assert.equal(Totp.verify(totpSecret, code, clock.now()), true);
         assert.equal(Totp.verify(totpSecret, "000000", clock.now()), false);
-        assert.ok(Totp.otpauthUri("Seroni", "cfo@acme.com", totpSecret).startsWith("otpauth://totp/"));
+        assert.ok(Totp.otpauthUri("Tarva", "cfo@acme.com", totpSecret).startsWith("otpauth://totp/"));
         assert.equal(Totp.generateRecoveryCodes(8).length, 8);
 
         // Single-use password reset token

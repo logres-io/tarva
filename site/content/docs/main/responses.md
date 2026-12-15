@@ -10,18 +10,18 @@ lead: Return JSON, HTML, plain text, redirects, files with HTTP Byte Ranges (206
 Response.json(post);
 Response.json(201, created);
 Response.text("Hello World");
-Response.html("<h1>Seroni</h1>");
+Response.html("<h1>Tarva</h1>");
 Response.redirect("/dashboard", 303);
 Response.noContent();
 Response.file(Path.of("exports/report.pdf"), request); // supports HTTP 206 Range!
 ```
 ```ts TypeScript
-SeroniResponse.json(post);
-SeroniResponse.json(created, 201);
-SeroniResponse.text("Hello World");
-SeroniResponse.html("<h1>Seroni</h1>");
-SeroniResponse.redirect("/dashboard", 303);
-SeroniResponse.noContent();
+TarvaResponse.json(post);
+TarvaResponse.json(created, 201);
+TarvaResponse.text("Hello World");
+TarvaResponse.html("<h1>Tarva</h1>");
+TarvaResponse.redirect("/dashboard", 303);
+TarvaResponse.noContent();
 ```
 :::
 
@@ -36,7 +36,7 @@ return Response.json(order)
     .withCookie(Cookie.of("theme", "dark").httpOnly(true).sameSite(SameSite.LAX));
 ```
 ```ts TypeScript
-return SeroniResponse.json(order)
+return TarvaResponse.json(order)
   .withHeader("ETag", OptimisticLock.etag(order.version))
   .withCookie(new Cookie("theme", "dark", { httpOnly: true, sameSite: "Lax" }));
 ```

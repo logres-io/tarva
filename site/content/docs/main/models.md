@@ -5,7 +5,7 @@ lead: Immutable record-based models with compile-time column metadata, soft dele
 
 ## Defining Immutable Models
 
-Seroni models are immutable value records (`@Model` in Java 27; `defineModel<T>` in TypeScript). Updates return a freshly reloaded record rather than mutating shared state.
+Tarva models are immutable value records (`@Model` in Java 27; `defineModel<T>` in TypeScript). Updates return a freshly reloaded record rather than mutating shared state.
 
 :::tabs
 ```java Java 27
@@ -22,7 +22,7 @@ public record Author(
 
 Author ada = Models.create(Author.class, Values.of(
     Author_.NAME, "Ada Lovelace",
-    Author_.EMAIL, "ada@seroni.dev"));
+    Author_.EMAIL, "ada@tarva.dev"));
 ```
 ```ts TypeScript
 const Authors = defineModel<Author>({
@@ -32,7 +32,7 @@ const Authors = defineModel<Author>({
   timestamps: true,
 });
 
-const ada = await Authors.create({ name: "Ada Lovelace", email: "ada@seroni.dev" });
+const ada = await Authors.create({ name: "Ada Lovelace", email: "ada@tarva.dev" });
 ```
 :::
 

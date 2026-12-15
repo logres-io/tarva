@@ -1,5 +1,5 @@
-import type { SeroniRequest, StreamWriter } from "./http/types.js";
-import { HttpException, SeroniResponse, ValidationException } from "./http/types.js";
+import type { TarvaRequest, StreamWriter } from "./http/types.js";
+import { HttpException, TarvaResponse, ValidationException } from "./http/types.js";
 import { Current, SCOPE } from "./scope.js";
 
 export type ElementPatchMode =
@@ -144,11 +144,11 @@ export const Datastar = {
   MAX_SIGNAL_BYTES: 1 << 20,
   REQUEST_HEADER: "Datastar-Request",
 
-  isDatastarRequest(req: SeroniRequest): boolean {
+  isDatastarRequest(req: TarvaRequest): boolean {
     return req.header("datastar-request")?.toLowerCase() === "true";
   },
 
-  signals<T = Record<string, unknown>>(req: SeroniRequest): T {
+  signals<T = Record<string, unknown>>(req: TarvaRequest): T {
     const inQuery = req.method === "GET" || req.method === "HEAD" || req.method === "DELETE";
     const field = inQuery ? "datastar" : "body";
     let raw: string;
@@ -177,11 +177,11 @@ export const Datastar = {
   },
 
   stream(
-    _req: SeroniRequest,
+    _req: TarvaRequest,
     events: (sse: ServerSentEventGenerator) => void | Promise<void>,
-  ): SeroniResponse {
+  ): TarvaResponse {
     const capturedScope = SCOPE.getStore();
-    return SeroniResponse.stream("text/event-stream; charset=utf-8", async (writer) => {
+    return TarvaResponse.stream("text/event-stream; charset=utf-8", async (writer) => {
       const run = async (): Promise<void> => {
         const sse = new ServerSentEventGenerator(writer);
         try {

@@ -8,7 +8,7 @@ classes; `@NullMarked` on every package; `@ValueBased` on records; `ScopedValue`
 time from `InstantSource`; CPU-heavy hashing runs on `Threads.compute(...)` so virtual-thread carriers
 never block; SLF4J key-value logging (never log passwords, hashes, tokens or secrets).
 
-## 1. Hashing (`dev.seroni.hash`, in `seroni-core`)
+## 1. Hashing (`dev.tarva.hash`, in `tarva-core`)
 
 - `Bcrypt` (package-private pure Java OpenBSD `$2b$` / `$2a$` / `$2y$` EksBlowfish):
   - Enforces bcrypt's 72-byte UTF-8 password limit (throws `PasswordTooLongException` on `make`,
@@ -33,7 +33,7 @@ never block; SLF4J key-value logging (never log passwords, hashes, tokens or sec
   - `Hash.passwordRule()` returns a `Rule` checking UTF-8 byte length <= 72 with message
     `"The :attribute field must not be greater than 72 bytes."`.
 
-## 2. Signed URLs (`dev.seroni.routing`, in `seroni-core`)
+## 2. Signed URLs (`dev.tarva.routing`, in `tarva-core`)
 
 - `UrlGenerator` / `Urls` static facade:
   - `Urls.to(String path)` — absolute URL using current request's scheme+host or `APP_URL`.
@@ -46,10 +46,10 @@ never block; SLF4J key-value logging (never log passwords, hashes, tokens or sec
   - `Urls.hasValidSignature(Request)` (checks expiration against `InstantSource`, verifies HMAC
     in constant time with current or previous keys).
 - `Request.hasValidSignature()`, `Request.bearerToken()`, `Request.fullUrl()`.
-- `ValidateSignature` middleware (`dev.seroni.http.ValidateSignature`): rejects requests
+- `ValidateSignature` middleware (`dev.tarva.http.ValidateSignature`): rejects requests
   without a valid signature with `403 Forbidden` (`"Invalid signature."`).
 
-## 3. Authentication (`dev.seroni.auth` in `seroni-core`, model provider in `seroni-database`)
+## 3. Authentication (`dev.tarva.auth` in `tarva-core`, model provider in `tarva-database`)
 
 - `Authenticatable` interface:
   - `String authIdentifier()`
@@ -64,7 +64,7 @@ never block; SLF4J key-value logging (never log passwords, hashes, tokens or sec
   - `void updatePassword(U user, String hashedPassword)`
   - `void updateRememberToken(U user, @Nullable String token)`
   - `default void markEmailAsVerified(U user, Instant verifiedAt) {}`
-- `ModelUserProvider<U extends Record & Authenticatable>` in `seroni-database`:
+- `ModelUserProvider<U extends Record & Authenticatable>` in `tarva-database`:
   - Works with any `@Model` record implementing `Authenticatable` (configurable username column,
     default `"email"`).
 - `AuthContext` (per-request mutable auth state bound via `ScopedValue` by `AuthSession` or
@@ -109,7 +109,7 @@ never block; SLF4J key-value logging (never log passwords, hashes, tokens or sec
   - `Auth.currentPasswordRule()` — `Rule` checking against the logged-in user's password hash.
 - `Request.user(Class<U>)` convenience method.
 
-## 4. Authorization (`dev.seroni.auth`, in `seroni-core`)
+## 4. Authorization (`dev.tarva.auth`, in `tarva-core`)
 
 Following Laravel Go's compile-time typed `Ability` / `GuestAbility` functions + Laravel's
 `Authorization` outcomes:
@@ -117,7 +117,7 @@ Following Laravel Go's compile-time typed `Ability` / `GuestAbility` functions +
   - `AuthResponse.allow()`, `AuthResponse.allow(boolean condition)`, `AuthResponse.deny()`,
     `AuthResponse.deny(String message)`, `AuthResponse.denyAsNotFound()`,
     `AuthResponse.denyWithStatus(int status)`.
-  - Converts cleanly to `dev.seroni.validation.Authorization` via `.toValidationAuthorization()`
+  - Converts cleanly to `dev.tarva.validation.Authorization` via `.toValidationAuthorization()`
     so forms can return `Auth.authorize(PostPolicies.update(post))` or `Auth.check(PostPolicies.update(post))`!
 - `Ability<U extends Authenticatable>` functional interface: `AuthResponse decide(U user)`
   (guests are automatically denied before `decide` runs, so `user` is guaranteed non-null!).
@@ -128,7 +128,7 @@ Following Laravel Go's compile-time typed `Ability` / `GuestAbility` functions +
 - `Auth.can(Class<U>, Ability<U>)` / `Auth.can(Class<U>, GuestAbility<U>)` -> `boolean`.
 - `Auth.cannot(...)` -> `!can(...)`.
 
-## 5. Password Resets & Email Verification (`dev.seroni.auth`)
+## 5. Password Resets & Email Verification (`dev.tarva.auth`)
 
 - `PasswordBroker` (`ServiceKey<PasswordBroker> KEY`, backed by `InstantSource` + `Hasher` +
   in-memory/pluggable `PasswordTokenStore` with 60-min TTL & 60-sec throttle):
@@ -139,14 +139,14 @@ Following Laravel Go's compile-time typed `Ability` / `GuestAbility` functions +
   - `resetPassword(UserProvider<U>, String email, String token, String newPassword)` -> `U`
     (verifies single-use hashed token, consumes it, updates password hash, throws
     `ValidationException` on `email`: `"This password reset token is invalid."` on failure).
-- Email verification (`EmailVerification` in `dev.seroni.auth`):
+- Email verification (`EmailVerification` in `dev.tarva.auth`):
   - `verificationUrl(MustVerifyEmail user, Duration lifetime)` -> temporary signed URL to
     `verification.verify` with `id = user.authIdentifier()` and `hash = sha1Hex(user.emailForVerification())`.
   - `verify(Request, UserProvider<U>, Class<U>)` -> checks valid signature, checks `{id}` matches
     logged-in user, checks `{hash}` matches email in constant time, calls `markEmailAsVerified`
     (idempotent if already verified!).
 
-## 6. Testing (`seroni-testing`)
+## 6. Testing (`tarva-testing`)
 
 - `TestClient.actingAs(Authenticatable user)` (sets test user override header/context so both
   session routes and stateless `AuthVia` guards authenticate as `user` without needing login!).

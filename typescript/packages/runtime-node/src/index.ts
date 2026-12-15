@@ -4,7 +4,7 @@ import type {
   ServeOptions,
   ServerAdapter,
   ServerFactory,
-} from "@seroni/core";
+} from "@tarva/core";
 import { NodeHttpServerAdapter } from "./node-http-server.js";
 import { tryLoadUws, UwsServerAdapter } from "./uws-server.js";
 

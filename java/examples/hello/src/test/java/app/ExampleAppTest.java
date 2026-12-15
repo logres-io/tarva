@@ -73,7 +73,7 @@ class ExampleAppTest {
     t.http.get("/inertia")
         .assertOk()
         .assertInertia("Hello")
-        .assertProp("greeting", "Hello from Seroni")
+        .assertProp("greeting", "Hello from Tarva")
         .assertPropMissing("stats")
         .assertDeferred("stats")
         .loadDeferredProps()

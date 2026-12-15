@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-// Options configures `seroni new <name>`.
+// Options configures `tarva new <name>`.
 type Options struct {
 	Name        string
 	TargetDir   string
@@ -20,13 +20,13 @@ type Options struct {
 	Database    string // "sqlite" (default) or "postgres"
 	Frontend    string // "react" (default), "vue", "svelte", or "datastar"
 	Auth        bool   // include pre-built auth starter pages & handlers
-	TypeScript  bool   // scaffold a Seroni TypeScript project instead of Java
+	TypeScript  bool   // scaffold a Tarva TypeScript project instead of Java
 	Runtime     string // "bun" (default) or "node" when TypeScript is true
-	SeroniDir   string // optional local Seroni checkout for includeBuild / local TS package links
+	TarvaDir   string // optional local Tarva checkout for includeBuild / local TS package links
 	Force       bool
 }
 
-// Result summarizes what `seroni new` created.
+// Result summarizes what `tarva new` created.
 type Result struct {
 	Dir         string
 	AppName     string
@@ -38,22 +38,22 @@ type Result struct {
 var validAppNameRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
 var validPkgRe = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`)
 
-// ArtisanShim is the POSIX shell wrapper written to `./artisan` in every Seroni project.
+// ArtisanShim is the POSIX shell wrapper written to `./artisan` in every Tarva project.
 const ArtisanShim = `#!/usr/bin/env sh
 set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
-if [ -n "${SERONI_CLI:-}" ] && [ -x "$SERONI_CLI" ]; then
-  exec "$SERONI_CLI" "$@"
+if [ -n "${TARVA_CLI:-}" ] && [ -x "$TARVA_CLI" ]; then
+  exec "$TARVA_CLI" "$@"
 fi
 
-if command -v seroni >/dev/null 2>&1; then
-  exec seroni "$@"
+if command -v tarva >/dev/null 2>&1; then
+  exec tarva "$@"
 fi
 
-if [ -x "$SCRIPT_DIR/../../cli/seroni" ]; then
-  exec "$SCRIPT_DIR/../../cli/seroni" "$@"
+if [ -x "$SCRIPT_DIR/../../cli/tarva" ]; then
+  exec "$SCRIPT_DIR/../../cli/tarva" "$@"
 fi
 
 GRADLE_ROOT="$SCRIPT_DIR"
@@ -67,7 +67,7 @@ elif [ -x "$SCRIPT_DIR/../../gradlew" ]; then
   MOD=":$(printf '%s' "$REL" | tr '/' ':')"
   GRADLE_TASK="$MOD:run"
 else
-  echo "Error: neither 'seroni' nor './gradlew' was found." >&2
+  echo "Error: neither 'tarva' nor './gradlew' was found." >&2
   exit 1
 fi
 
@@ -97,7 +97,7 @@ func GenerateAppKey() (string, error) {
 	return "base64:" + base64.StdEncoding.EncodeToString(buf), nil
 }
 
-// Create scaffolds a complete, runnable, testable Seroni Java 27 application.
+// Create scaffolds a complete, runnable, testable Tarva Java 27 application.
 func Create(opts Options) (*Result, error) {
 	name := strings.TrimSpace(opts.Name)
 	if name == "" || !validAppNameRe.MatchString(name) {
@@ -153,19 +153,19 @@ func Create(opts Options) (*Result, error) {
 	appTitle := titleCase(name)
 	pkgDir := filepath.FromSlash(strings.ReplaceAll(pkg, ".", "/"))
 
-	var seroniAbs string
-	if strings.TrimSpace(opts.SeroniDir) != "" {
-		seroniAbs, err = filepath.Abs(opts.SeroniDir)
+	var tarvaAbs string
+	if strings.TrimSpace(opts.TarvaDir) != "" {
+		tarvaAbs, err = filepath.Abs(opts.TarvaDir)
 		if err != nil {
 			return nil, err
 		}
-		if _, err := os.Stat(filepath.Join(seroniAbs, "java", "settings.gradle.kts")); err == nil {
-			seroniAbs = filepath.Join(seroniAbs, "java")
+		if _, err := os.Stat(filepath.Join(tarvaAbs, "java", "settings.gradle.kts")); err == nil {
+			tarvaAbs = filepath.Join(tarvaAbs, "java")
 		}
 	}
 
 	files := map[string]string{
-		"settings.gradle.kts":       settingsGradle(name, seroniAbs),
+		"settings.gradle.kts":       settingsGradle(name, tarvaAbs),
 		"build.gradle.kts":          buildGradle(pkg, db, frontend),
 		"gradle.properties":         gradleProperties(),
 		"gradle/libs.versions.toml": libsVersionsToml(),
@@ -173,7 +173,7 @@ func Create(opts Options) (*Result, error) {
 		".gitignore":                gitignore(),
 		".env":                      envFile(appTitle, appKey, db, name),
 		".env.example":              envFile(appTitle, "", db, name),
-		"seroni":                    ArtisanShim,
+		"tarva":                    ArtisanShim,
 		"artisan":                   ArtisanShim,
 		"database/.gitkeep":         "",
 		filepath.Join("src/main/java", pkgDir, "package-info.java"):                            packageInfo(pkg),
@@ -216,7 +216,7 @@ func Create(opts Options) (*Result, error) {
 			return nil, err
 		}
 		mode := os.FileMode(0o644)
-		if rel == "artisan" || rel == "seroni" {
+		if rel == "artisan" || rel == "tarva" {
 			mode = 0o755
 		}
 		if err := os.WriteFile(full, []byte(content), mode); err != nil {
@@ -225,8 +225,8 @@ func Create(opts Options) (*Result, error) {
 		written = append(written, rel)
 	}
 
-	if seroniAbs != "" {
-		if err := copyGradleWrapper(seroniAbs, absDir); err != nil {
+	if tarvaAbs != "" {
+		if err := copyGradleWrapper(tarvaAbs, absDir); err != nil {
 			return nil, err
 		}
 	}
@@ -294,11 +294,11 @@ func titleCase(name string) string {
 	return strings.Join(parts, " ")
 }
 
-func settingsGradle(name, seroniAbs string) string {
+func settingsGradle(name, tarvaAbs string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "rootProject.name = %q\n", name)
-	if seroniAbs != "" {
-		fmt.Fprintf(&b, "\nincludeBuild(%q)\n", filepath.ToSlash(seroniAbs))
+	if tarvaAbs != "" {
+		fmt.Fprintf(&b, "\nincludeBuild(%q)\n", filepath.ToSlash(tarvaAbs))
 	}
 	return b.String()
 }
@@ -310,7 +310,7 @@ func buildGradle(pkg, db, frontend string) string {
 	}
 	uiDep := ""
 	if frontend == "datastar" {
-		uiDep = "\n    implementation(\"dev.seroni:seroni-ui\")"
+		uiDep = "\n    implementation(\"dev.tarva:tarva-ui\")"
 	}
 	return fmt.Sprintf(`plugins {
     application
@@ -327,23 +327,23 @@ repositories {
 }
 
 dependencies {
-    implementation(platform("dev.seroni:seroni-bom:0.1.0-SNAPSHOT"))
-    implementation("dev.seroni:seroni-core")
-    implementation("dev.seroni:seroni-http-vertx")
-    implementation("dev.seroni:seroni-console")
-    implementation("dev.seroni:seroni-database")
-    implementation("dev.seroni:seroni-views")%s
-    annotationProcessor(platform("dev.seroni:seroni-bom:0.1.0-SNAPSHOT"))
-    annotationProcessor("dev.seroni:seroni-processor")
+    implementation(platform("dev.tarva:tarva-bom:0.1.0-SNAPSHOT"))
+    implementation("dev.tarva:tarva-core")
+    implementation("dev.tarva:tarva-http-vertx")
+    implementation("dev.tarva:tarva-console")
+    implementation("dev.tarva:tarva-database")
+    implementation("dev.tarva:tarva-views")%s
+    annotationProcessor(platform("dev.tarva:tarva-bom:0.1.0-SNAPSHOT"))
+    annotationProcessor("dev.tarva:tarva-processor")
     runtimeOnly(%s)
-    runtimeOnly("dev.seroni:seroni-logging")
+    runtimeOnly("dev.tarva:tarva-logging")
 
-    testImplementation("dev.seroni:seroni-testing")
+    testImplementation("dev.tarva:tarva-testing")
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.assertj.core)
     testRuntimeOnly(libs.junit.platform.launcher)
-    testAnnotationProcessor(platform("dev.seroni:seroni-bom:0.1.0-SNAPSHOT"))
-    testAnnotationProcessor("dev.seroni:seroni-processor")
+    testAnnotationProcessor(platform("dev.tarva:tarva-bom:0.1.0-SNAPSHOT"))
+    testAnnotationProcessor("dev.tarva:tarva-processor")
 }
 
 application {
@@ -408,7 +408,7 @@ assertj-core = { module = "org.assertj:assertj-core", version.ref = "assertj" }
 
 func gitignore() string {
 	return `.gradle/
-.seroni/
+.tarva/
 build/
 node_modules/
 public/build/
@@ -454,10 +454,10 @@ func mainJava(pkg string) string {
 
 import %s.bootstrap.App;
 import %s.database.migrations.Migrations;
-import dev.seroni.config.Env;
-import dev.seroni.console.Console;
-import dev.seroni.database.migrations.DatabaseCommands;
-import dev.seroni.foundation.Application;
+import dev.tarva.config.Env;
+import dev.tarva.console.Console;
+import dev.tarva.database.migrations.DatabaseCommands;
+import dev.tarva.foundation.Application;
 import java.nio.file.Path;
 
 /// CLI entrypoint (serve, migrate, route:list, make:*, queue:*, schedule:*, ...).
@@ -483,16 +483,16 @@ func appJava(pkg string) string {
 import %s.routes.Api;
 import %s.routes.Web;
 import %s.services.Services;
-import dev.seroni.config.Env;
-import dev.seroni.crypt.Encrypter;
-import dev.seroni.database.Database;
-import dev.seroni.foundation.Application;
-import dev.seroni.foundation.ApplicationBuilder;
-import dev.seroni.http.vertx.VertxHttpServer;
-import dev.seroni.inertia.InertiaMiddleware;
-import dev.seroni.session.SessionManager;
-import dev.seroni.view.ViewRegistry;
-import dev.seroni.views.jte.JteViews;
+import dev.tarva.config.Env;
+import dev.tarva.crypt.Encrypter;
+import dev.tarva.database.Database;
+import dev.tarva.foundation.Application;
+import dev.tarva.foundation.ApplicationBuilder;
+import dev.tarva.http.vertx.VertxHttpServer;
+import dev.tarva.inertia.InertiaMiddleware;
+import dev.tarva.session.SessionManager;
+import dev.tarva.view.ViewRegistry;
+import dev.tarva.views.jte.JteViews;
 import java.nio.file.Path;
 
 /// Configures and boots the application.
@@ -528,8 +528,8 @@ func webRoutesJava(pkg, appTitle string) string {
 	return fmt.Sprintf(`package %s.routes;
 
 import %s.handlers.Home;
-import dev.seroni.http.HttpException;
-import dev.seroni.routing.Router;
+import dev.tarva.http.HttpException;
+import dev.tarva.routing.Router;
 
 /// Browser routes for %s.
 public final class Web {
@@ -554,8 +554,8 @@ public final class Web {
 func apiRoutesJava(pkg string) string {
 	return fmt.Sprintf(`package %s.routes;
 
-import dev.seroni.http.Response;
-import dev.seroni.routing.Router;
+import dev.tarva.http.Response;
+import dev.tarva.routing.Router;
 import java.util.Map;
 
 /// API routes under /api.
@@ -575,11 +575,11 @@ public final class Api {
 func homeHandlerJava(pkg, appTitle string) string {
 	return fmt.Sprintf(`package %s.handlers;
 
-import dev.seroni.foundation.Current;
-import dev.seroni.head.Head;
-import dev.seroni.http.Request;
-import dev.seroni.http.Response;
-import dev.seroni.inertia.Inertia;
+import dev.tarva.foundation.Current;
+import dev.tarva.head.Head;
+import dev.tarva.http.Request;
+import dev.tarva.http.Response;
+import dev.tarva.inertia.Inertia;
 
 /// The landing page of %s.
 public final class Home {
@@ -600,7 +600,7 @@ public final class Home {
 func userModelJava(pkg string) string {
 	return fmt.Sprintf(`package %s.models;
 
-import dev.seroni.database.model.Model;
+import dev.tarva.database.model.Model;
 import java.time.Instant;
 
 /// Registered user.
@@ -617,7 +617,7 @@ public record User(
 func createUsersMigrationJava(pkg string) string {
 	return fmt.Sprintf(`package %s.database.migrations;
 
-import dev.seroni.database.schema.Schema;
+import dev.tarva.database.schema.Schema;
 
 /// Creates the users table.
 public final class CreateUsersTable {
@@ -639,7 +639,7 @@ public final class CreateUsersTable {
 func migrationsJava(pkg string) string {
 	return fmt.Sprintf(`package %s.database.migrations;
 
-import dev.seroni.database.migrations.Migration;
+import dev.tarva.database.migrations.Migration;
 import java.util.List;
 
 /// Ordered list of all database migrations.
@@ -656,9 +656,9 @@ public final class Migrations {
 func servicesJava(pkg string) string {
 	return fmt.Sprintf(`package %s.services;
 
-import dev.seroni.ValueBased;
-import dev.seroni.foundation.BootContext;
-import dev.seroni.foundation.ServiceKey;
+import dev.tarva.ValueBased;
+import dev.tarva.foundation.BootContext;
+import dev.tarva.foundation.ServiceKey;
 import java.time.InstantSource;
 
 /// Shared application services, bound once per request or command.
@@ -682,10 +682,10 @@ func appTestJava(pkg string) string {
 	return fmt.Sprintf(`package %s;
 
 import %s.bootstrap.App;
-import dev.seroni.config.Env;
-import dev.seroni.crypt.Encrypter;
-import dev.seroni.foundation.Application;
-import dev.seroni.testing.TestClient;
+import dev.tarva.config.Env;
+import dev.tarva.crypt.Encrypter;
+import dev.tarva.foundation.Application;
+import dev.tarva.testing.TestClient;
 import java.nio.file.Path;
 import java.util.Map;
 import org.junit.jupiter.api.Test;

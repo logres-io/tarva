@@ -4,13 +4,13 @@ import app.middleware.RequireToken;
 import app.routes.Api;
 import app.routes.Web;
 import app.services.Services;
-import dev.seroni.config.Env;
-import dev.seroni.database.Database;
-import dev.seroni.foundation.Application;
-import dev.seroni.foundation.ApplicationBuilder;
-import dev.seroni.http.vertx.VertxHttpServer;
-import dev.seroni.inertia.InertiaMiddleware;
-import dev.seroni.view.ViewRegistry;
+import dev.tarva.config.Env;
+import dev.tarva.database.Database;
+import dev.tarva.foundation.Application;
+import dev.tarva.foundation.ApplicationBuilder;
+import dev.tarva.http.vertx.VertxHttpServer;
+import dev.tarva.inertia.InertiaMiddleware;
+import dev.tarva.view.ViewRegistry;
 
 /// Boots the app, like `bootstrap/app.go` in Laravel Go.
 public final class App {

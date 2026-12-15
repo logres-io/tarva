@@ -1,7 +1,7 @@
 package app.models;
 
-import dev.seroni.database.model.HasMany;
-import dev.seroni.database.model.Model;
+import dev.tarva.database.model.HasMany;
+import dev.tarva.database.model.Model;
 import java.time.Instant;
 import java.util.List;
 import org.jspecify.annotations.Nullable;

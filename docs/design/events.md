@@ -5,14 +5,14 @@ Reference: Laravel Go (`go.laravel.com/event`, `eventtest`) and Laravel Rust (`l
 All house rules apply: Java 27 no preview; one top-level type per file, no nested/inner/local/anonymous
 classes; `@NullMarked`; `@ValueBased` records; `ScopedValue`; no `ThreadLocal`; no mocks.
 
-## Transaction Bridge (`seroni-core`, `dev.seroni.foundation.AfterCommit`)
+## Transaction Bridge (`tarva-core`, `dev.tarva.foundation.AfterCommit`)
 
 - `AfterCommit.HOOK` (`ScopedValue<Consumer<Runnable>>`), bound by `Database.outermost(...)` in
-  `seroni-database` to `this::afterCommit`.
+  `tarva-database` to `this::afterCommit`.
 - `AfterCommit.isActive()` and `AfterCommit.runOrDefer(Runnable)`: runs immediately outside a
   transaction, or defers until the outermost transaction commits (discarded on rollback).
 
-## Events (`seroni-core`, package `dev.seroni.event`)
+## Events (`tarva-core`, package `dev.tarva.event`)
 
 1. **`EventListener<E>`** (`@FunctionalInterface`: `void handle(E event) throws Exception`).
 2. **`AtDispatchEvent`** (marker interface: events implementing this always run listeners at dispatch

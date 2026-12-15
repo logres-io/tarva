@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { Context, Current } from "@seroni/core";
-import { DB, Schema, type Database } from "@seroni/database";
+import { Context, Current } from "@tarva/core";
+import { DB, Schema, type Database } from "@tarva/database";
 
 export interface JobContextSnapshot {
   readonly visible: Record<string, unknown>;
@@ -173,8 +173,8 @@ export class MemoryQueueDriver implements QueueDriver {
 export class DatabaseQueueDriver implements QueueDriver {
   constructor(
     private readonly db: Database,
-    private readonly jobsTable = "seroni_jobs",
-    private readonly failedTable = "seroni_failed_jobs",
+    private readonly jobsTable = "tarva_jobs",
+    private readonly failedTable = "tarva_failed_jobs",
   ) {}
 
   async ensureTables(): Promise<void> {

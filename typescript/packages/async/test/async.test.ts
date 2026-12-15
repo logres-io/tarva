@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { Application, Context, Env, MutableClock, SeroniResponse } from "@seroni/core";
+import { Application, Context, Env, MutableClock, TarvaResponse } from "@tarva/core";
 import {
   BroadcastManager,
   CronExpression,
@@ -25,12 +25,12 @@ import {
   WayfinderGenerator,
   WorkflowEngine,
   throttle,
-} from "@seroni/async";
-import { DB, DB_KEY, DatabaseManager, Schema } from "@seroni/database";
-import { openSqlite } from "@seroni/runtime";
-import { TestClient } from "@seroni/testing";
+} from "@tarva/async";
+import { DB, DB_KEY, DatabaseManager, Schema } from "@tarva/database";
+import { openSqlite } from "@tarva/runtime";
+import { TestClient } from "@tarva/testing";
 
-describe("@seroni/async — Cache, Queues, Scheduler, Workflows, Events, Storage, Mail, Tracing, Codegen", () => {
+describe("@tarva/async — Cache, Queues, Scheduler, Workflows, Events, Storage, Mail, Tracing, Codegen", () => {
   it("supports DatabaseCacheStore TTL, atomic CacheLocks, and throttle HTTP 429 middleware", async () => {
     const db = await openSqlite(":memory:");
     const clock = new MutableClock(new Date("2026-12-14T10:00:00Z"));
@@ -41,7 +41,7 @@ describe("@seroni/async — Cache, Queues, Scheduler, Workflows, Events, Storage
       const app = Application.configure(Env.of({ APP_ENV: "testing" }))
         .withClock(clock)
         .withRouting((r) => {
-          r.get("/api/ping", () => SeroniResponse.json({ pong: true })).middleware(
+          r.get("/api/ping", () => TarvaResponse.json({ pong: true })).middleware(
             throttle({ cache, maxAttempts: 2, decaySeconds: 60 }),
           );
         })
@@ -302,7 +302,7 @@ describe("@seroni/async — Cache, Queues, Scheduler, Workflows, Events, Storage
     await memDisk.put("reports/q4.txt", "revenue=100");
     assert.equal(await memDisk.getText("reports/q4.txt"), "revenue=100");
 
-    const tmpDir = await mkdtemp(path.join(os.tmpdir(), "seroni-disk-"));
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), "tarva-disk-"));
     try {
       const local = new LocalDisk(tmpDir);
       await local.put("a/b.txt", "hello");
@@ -314,7 +314,7 @@ describe("@seroni/async — Cache, Queues, Scheduler, Workflows, Events, Storage
 
     // MailFake & ProcessFake
     const mail = new MailFake();
-    await mail.send({ to: ["ada@seroni.dev"], subject: "Welcome", text: "Hi Ada" });
+    await mail.send({ to: ["ada@tarva.dev"], subject: "Welcome", text: "Hi Ada" });
     mail.assertSent((m) => m.subject === "Welcome");
 
     const proc = new ProcessFake().stub("git status", { stdout: "clean\n", exitCode: 0 });
@@ -327,9 +327,9 @@ describe("@seroni/async — Cache, Queues, Scheduler, Workflows, Events, Storage
       .withMiddleware((m) => m.append(tracer.middleware()))
       .withRouting((r) => {
         r.get("/api/users/{id}", (req) =>
-          SeroniResponse.json({ id: req.param("id"), trace: Context.get("trace_id") }),
+          TarvaResponse.json({ id: req.param("id"), trace: Context.get("trace_id") }),
         ).name("users.show");
-        r.post("/api/users", () => SeroniResponse.json({ created: true }, 201)).name("users.store");
+        r.post("/api/users", () => TarvaResponse.json({ created: true }, 201)).name("users.store");
       })
       .build();
 
@@ -346,7 +346,7 @@ describe("@seroni/async — Cache, Queues, Scheduler, Workflows, Events, Storage
     assert.ok(wayfinder.includes("usersShow: (params: { id: string | number })"));
     assert.ok(wayfinder.includes("usersStore: () =>"));
 
-    const openapi = OpenApiGenerator.generate(app.routes(), { title: "Seroni API", version: "1.0.0" });
+    const openapi = OpenApiGenerator.generate(app.routes(), { title: "Tarva API", version: "1.0.0" });
     assert.equal(openapi.openapi, "3.1.0");
     assert.ok(openapi.paths["/api/users/{id}"]?.["get"]);
     assert.ok(openapi.paths["/api/users"]?.["post"]);

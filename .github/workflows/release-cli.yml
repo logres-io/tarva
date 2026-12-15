@@ -1,4 +1,4 @@
-name: Release Seroni CLI
+name: Release Tarva CLI
 
 on:
   push:
@@ -66,22 +66,22 @@ jobs:
 
           for target in "${TARGETS[@]}"; do
             read -r GOOS GOARCH EXT <<< "${target}"
-            BIN="seroni"
+            BIN="tarva"
             if [ "${GOOS}" = "windows" ]; then
-              BIN="seroni.exe"
+              BIN="tarva.exe"
             fi
 
             STAGE=$(mktemp -d)
-            echo "Building seroni ${VERSION} for ${GOOS}/${GOARCH}..."
+            echo "Building tarva ${VERSION} for ${GOOS}/${GOARCH}..."
             GOOS="${GOOS}" GOARCH="${GOARCH}" go build \
               -trimpath \
               -ldflags "-s -w -X main.version=${VERSION}" \
               -o "${STAGE}/${BIN}" \
-              ./cmd/seroni
+              ./cmd/tarva
 
             cp "${GITHUB_WORKSPACE}/README.md" "${STAGE}/README.md"
 
-            ARCHIVE="seroni_${GOOS}_${GOARCH}.${EXT}"
+            ARCHIVE="tarva_${GOOS}_${GOARCH}.${EXT}"
             if [ "${EXT}" = "zip" ]; then
               (cd "${STAGE}" && zip -q "${OUT}/${ARCHIVE}" "${BIN}" README.md)
             else
@@ -90,7 +90,7 @@ jobs:
             rm -rf "${STAGE}"
           done
 
-          (cd "${OUT}" && sha256sum seroni_* > checksums.txt)
+          (cd "${OUT}" && sha256sum tarva_* > checksums.txt)
           ls -lh "${OUT}"
           cat "${OUT}/checksums.txt"
 
@@ -104,33 +104,33 @@ jobs:
           set -euo pipefail
           OUT="${GITHUB_WORKSPACE}/dist-cli"
           NOTES=$(cat <<EOF
-          ## Seroni CLI ${TAG}
+          ## Tarva CLI ${TAG}
 
-          Unified native CLI for **Seroni Java 27** and **Seroni TypeScript** (Node \`uWebSockets.js\`, Bun, and Bun AOT).
+          Unified native CLI for **Tarva Java 27** and **Tarva TypeScript** (Node \`uWebSockets.js\`, Bun, and Bun AOT).
 
           ### Quick Install
 
           **macOS & Linux:**
           \`\`\`sh
-          curl -fsSL https://seroni.logres.io/install.sh | sh
+          curl -fsSL https://tarva.logres.io/install.sh | sh
           \`\`\`
 
           **Windows (PowerShell):**
           \`\`\`powershell
-          irm https://seroni.logres.io/install.ps1 | iex
+          irm https://tarva.logres.io/install.ps1 | iex
           \`\`\`
 
-          - Website & Documentation: https://seroni.logres.io
-          - Benchmarks: https://seroni.logres.io/docs/0.1/benchmarks/
+          - Website & Documentation: https://tarva.logres.io
+          - Benchmarks: https://tarva.logres.io/docs/0.1/benchmarks/
           EOF
           )
 
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" "${OUT}"/* --clobber
-            gh release edit "${TAG}" --title "Seroni ${TAG}" --notes "${NOTES}"
+            gh release edit "${TAG}" --title "Tarva ${TAG}" --notes "${NOTES}"
           else
             gh release create "${TAG}" "${OUT}"/* \
-              --title "Seroni ${TAG}" \
+              --title "Tarva ${TAG}" \
               --notes "${NOTES}" \
               --latest
           fi

@@ -2,9 +2,9 @@ package app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.seroni.config.Env;
-import dev.seroni.console.Console;
-import dev.seroni.foundation.Application;
+import dev.tarva.config.Env;
+import dev.tarva.console.Console;
+import dev.tarva.foundation.Application;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;

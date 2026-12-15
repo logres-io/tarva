@@ -1,4 +1,4 @@
-import type { ServerFactory } from "@seroni/core";
+import type { ServerFactory } from "@tarva/core";
 import { BunServerAdapter } from "./bun-server.js";
 
 export { BunServerAdapter } from "./bun-server.js";

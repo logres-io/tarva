@@ -1,11 +1,11 @@
 ---
 title: Views & Datastar UI Kit
-lead: Build zero-Node reactive hypermedia applications using Datastar 1.0.5 SSE and the bundled Seroni UI Kit.
+lead: Build zero-Node reactive hypermedia applications using Datastar 1.0.5 SSE and the bundled Tarva UI Kit.
 ---
 
 ## Bundled UI Kit & Assets
 
-Seroni ships an accessible, design-token-driven UI kit (`seroni-ui` with 118 precompiled JTE components in Java; `@seroni/ui` with XSS-safe `html` tagged templates and `Kit` components in TypeScript) alongside `kit.css`, `datastar.js` 1.0.5, `lucide-sprite.svg`, `tokens.json`, and `en`/`af` message bundles — all served with SHA-256 ETags and `Cache-Control: public, max-age=31536000, immutable`.
+Tarva ships an accessible, design-token-driven UI kit (`tarva-ui` with 118 precompiled JTE components in Java; `@tarva/ui` with XSS-safe `html` tagged templates and `Kit` components in TypeScript) alongside `kit.css`, `datastar.js` 1.0.5, `lucide-sprite.svg`, `tokens.json`, and `en`/`af` message bundles — all served with SHA-256 ETags and `Cache-Control: public, max-age=31536000, immutable`.
 
 :::tabs
 ```java Java 27

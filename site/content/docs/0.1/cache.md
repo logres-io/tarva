@@ -5,7 +5,7 @@ lead: Cache computed values, coordinate exclusive work with atomic locks, and ca
 
 ## Cache Operations
 
-Seroni provides `Memory`, `Database`, and `Redis` cache backends behind one unified API with deterministic injected `Clock` TTL expiration:
+Tarva provides `Memory`, `Database`, and `Redis` cache backends behind one unified API with deterministic injected `Clock` TTL expiration:
 
 :::tabs
 ```java Java 27

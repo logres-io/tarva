@@ -3,13 +3,13 @@
 Reference: Laravel Rust (`models`, `validation`, `encryption`).
 
 All house rules apply: Java 27 no preview; one top-level type per file, no nested/inner/local/anonymous
-classes; `@NullMarked`; `@ValueBased` records; compile-time code generation in `seroni-processor`
+classes; `@NullMarked`; `@ValueBased` records; compile-time code generation in `tarva-processor`
 writing plain readable Java source; zero runtime reflection.
 
-## 1. Compile-time typed model columns & predicates (`seroni-database` + `seroni-processor`)
+## 1. Compile-time typed model columns & predicates (`tarva-database` + `tarva-processor`)
 
 In addition to the existing `String` column constants on `<Model>_` (`Post_.TITLE`, `Post_.USER_ID`,
-preserving 100% backwards compatibility!), `seroni-processor` generates typed column descriptors
+preserving 100% backwards compatibility!), `tarva-processor` generates typed column descriptors
 on `<Model>_`:
 
 - `Post_.title` (`StringColumn<Post>`)
@@ -18,7 +18,7 @@ on `<Model>_`:
 - `Post_.githubToken` (`EncryptedColumn<Post>` — intentionally has ONLY `isNull()` / `isNotNull()`,
   NO `eq()` / `lt()` / `like()`, so filtering on an encrypted column fails at compile time!)
 
-Type hierarchy (in `dev.seroni.database.model`):
+Type hierarchy (in `dev.tarva.database.model`):
 - `Predicate<M>` (sealed interface): `ComparePredicate`, `InPredicate`, `BetweenPredicate`,
   `NullPredicate`, `LikePredicate`, `ColumnComparePredicate`, `AndPredicate`, `OrPredicate`,
   `NotPredicate` — composable with `.and(Predicate<M>)`, `.or(Predicate<M>)`, `.not()`!
@@ -37,11 +37,11 @@ Type hierarchy (in `dev.seroni.database.model`):
   - `orderBy(ColumnOrder<M> order)`
   - `pluck(TypedColumn<M, V> column)` -> `List<V>` (no `Class<V>` needed!)
 
-## 2. Automatic `Encrypted<T>` and `PasswordHash` model columns (`seroni-database` + `seroni-processor`)
+## 2. Automatic `Encrypted<T>` and `PasswordHash` model columns (`tarva-database` + `tarva-processor`)
 
 - `@Model` records may declare components of type `Encrypted<String>`, `Encrypted<SomeRecord>`,
   `Encrypted<List<String>>`, or `PasswordHash` (nullable or non-nullable).
-- `seroni-processor` detects `Encrypted<T>` and `PasswordHash`:
+- `tarva-processor` detects `Encrypted<T>` and `PasswordHash`:
   - Reading from DB (`<Model>_Rows`): decrypts `Encrypted<T>` via `Crypt.decryptStringResult`
     (preserving `usesPreviousKey()`!) and wraps `PasswordHash` directly from the text column.
   - Writing to DB (`Models.create`, `Models.update`, `Models.save`):
@@ -53,27 +53,27 @@ Type hierarchy (in `dev.seroni.database.model`):
     and `PasswordHash` columns — wait: matching Rust, `Encrypted<T>` and `PasswordHash` are NEVER
     emitted in model JSON!).
 
-## 3. Fill structs (`@Input(fills = Post.class)`) (`seroni-core` + `seroni-database` + `seroni-processor`)
+## 3. Fill structs (`@Input(fills = Post.class)`) (`tarva-core` + `tarva-database` + `tarva-processor`)
 
 - `@Input` gains optional `Class<?> fills() default void.class;` (default `void.class` = no fill target).
-- `@Fill` annotation (`dev.seroni.validation.Fill`):
+- `@Fill` annotation (`dev.tarva.validation.Fill`):
   - `String column() default "";` — overrides target column name
   - `boolean skip() default false;` — excludes field from fill values (e.g. `tagIds`)
 - When `@Input(fills = Post.class)` is set:
-  - `seroni-processor` validates at compile time that every non-skipped field corresponds to a
+  - `tarva-processor` validates at compile time that every non-skipped field corresponds to a
     real column on `Post` (compile error on unknown column!).
   - Generated `<Input>_` implements `FillValues` / generates `toValues(Input instance)` returning
     `Map<String, @Nullable Object>` (handling `Sometimes<T>` by omitting absent fields!), AND
     `Values.from(form)` / `Models.create(Post.class, form)` / `Models.update(post, form)` work
     directly with zero boilerplate and compile-time mass-assignment safety!
 
-## 4. Input transforms (`@Transform`) & lenient query filters (`@QueryInput`) (`seroni-core` + `seroni-processor`)
+## 4. Input transforms (`@Transform`) & lenient query filters (`@QueryInput`) (`tarva-core` + `tarva-processor`)
 
-- `@Transform` (`dev.seroni.validation.Transform`):
+- `@Transform` (`dev.tarva.validation.Transform`):
   - `TransformKind[] value()` where `TransformKind` has `LOWERCASE`, `UPPERCASE`, `TRIM`, `SQUISH`.
   - Runs during generated `<Input>_` binding BEFORE validation rules and database `unique`/`exists`
     checks see the value (so `"Taylor@Example.com"` becomes `"taylor@example.com"` before `unique`!).
-- `@QueryInput` (`dev.seroni.validation.QueryInput`):
+- `@QueryInput` (`dev.tarva.validation.QueryInput`):
   - Equivalent of Laravel Rust's `#[laravel::query]`: marks a query-filter record bound via
     `request.queryInput(IssueFilters.class)`.
   - Lenient binding: nullable components (`@Nullable`) and `@Default("...")` components silently

@@ -1,9 +1,9 @@
-import { HttpException, type SeroniRequest, type SeroniResponse } from "@seroni/core";
+import { HttpException, type TarvaRequest, type TarvaResponse } from "@tarva/core";
 
 /**
  * Thrown when an optimistic-locking update fails because the row was modified
  * or deleted concurrently (WHERE id = ? AND version = ? matched 0 rows).
- * Automatically maps to HTTP 409 Conflict through Seroni's exception handler.
+ * Automatically maps to HTTP 409 Conflict through Tarva's exception handler.
  */
 export class OptimisticLockException extends HttpException {
   readonly table: string;
@@ -30,7 +30,7 @@ export const OptimisticLock = {
   },
 
   /** Attaches the strong `ETag` header for `version` to a response. */
-  withEtag(res: SeroniResponse, version: number): SeroniResponse {
+  withEtag(res: TarvaResponse, version: number): TarvaResponse {
     return res.withHeader("ETag", OptimisticLock.etag(version));
   },
 
@@ -39,7 +39,7 @@ export const OptimisticLock = {
    * Throws HTTP 412 Precondition Failed if `If-Match` is present and does not match.
    * When `requireHeader` is true, also rejects requests missing `If-Match` with 428.
    */
-  checkIfMatch(req: SeroniRequest, currentVersion: number, requireHeader = false): void {
+  checkIfMatch(req: TarvaRequest, currentVersion: number, requireHeader = false): void {
     const raw = req.header("if-match");
     if (!raw) {
       if (requireHeader) {

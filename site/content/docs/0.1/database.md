@@ -7,7 +7,7 @@ lead: Configure SQLite, PostgreSQL 18, and MySQL 8.4 with ambient transactions, 
 
 All three SQL dialects are live-tested across both stacks:
 - **SQLite:** `sqlite-jdbc` (Java), built-in `node:sqlite` (Node 22.5+/26), native Zig `bun:sqlite` (Bun).
-- **PostgreSQL 18:** Seroni's own virtual-thread JDBC pool OR non-blocking Vert.x 5 SQL (`seroni-database-vertx`) in Java; `postgres.js` (Node) and native Zig `Bun.SQL` (Bun).
+- **PostgreSQL 18:** Tarva's own virtual-thread JDBC pool OR non-blocking Vert.x 5 SQL (`tarva-database-vertx`) in Java; `postgres.js` (Node) and native Zig `Bun.SQL` (Bun).
 - **MySQL 8.4:** JDBC pool (Java), `mysql2` (Node), and `Bun.SQL` (Bun).
 
 ## Transactions, Savepoints & `afterCommit`

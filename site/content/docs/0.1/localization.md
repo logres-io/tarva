@@ -5,7 +5,7 @@ lead: Negotiate request locales and format translated strings with placeholder i
 
 ## Message Bundles & Locale Negotiation
 
-Both `seroni-core` / `seroni-ui` (Java) and `@seroni/ui` (TypeScript) ship built-in `en` and `af` UI kit message bundles, `{placeholder}` interpolation, `en` fallback, and `Accept-Language` / cookie / query locale resolution:
+Both `tarva-core` / `tarva-ui` (Java) and `@tarva/ui` (TypeScript) ship built-in `en` and `af` UI kit message bundles, `{placeholder}` interpolation, `en` fallback, and `Accept-Language` / cookie / query locale resolution:
 
 :::tabs
 ```java Java 27

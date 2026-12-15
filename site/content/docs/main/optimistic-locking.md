@@ -13,7 +13,7 @@ SET "name" = ?, "version" = ?
 WHERE "id" = ? AND "version" = ?
 ```
 
-If another request modified or deleted the row concurrently (`affectedRows === 0`), Seroni throws **`OptimisticLockException`**, which renders directly as HTTP **`409 Conflict`**.
+If another request modified or deleted the row concurrently (`affectedRows === 0`), Tarva throws **`OptimisticLockException`**, which renders directly as HTTP **`409 Conflict`**.
 
 :::tabs
 ```java Java 27
@@ -32,7 +32,7 @@ Author saved = Models.updateWithRetry(Author.class, id, current ->
 const author = await Authors.findOrFail(id);
 OptimisticLock.checkIfMatch(req, author.version);
 const updated = await Authors.update(author, { name: body.name });
-return OptimisticLock.withEtag(SeroniResponse.json(updated), updated.version);
+return OptimisticLock.withEtag(TarvaResponse.json(updated), updated.version);
 
 // Or retry automatically on concurrent contention:
 const saved = await Authors.updateWithRetry(id, (curr) => ({

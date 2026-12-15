@@ -5,12 +5,12 @@ import app.models.Comment;
 import app.models.Comment_;
 import app.models.Post;
 import app.models.Post_;
-import dev.seroni.database.DB;
-import dev.seroni.database.Values;
-import dev.seroni.database.model.Models;
-import dev.seroni.foundation.Current;
-import dev.seroni.http.Request;
-import dev.seroni.http.Response;
+import dev.tarva.database.DB;
+import dev.tarva.database.Values;
+import dev.tarva.database.model.Models;
+import dev.tarva.foundation.Current;
+import dev.tarva.http.Request;
+import dev.tarva.http.Response;
 
 /// Comment handlers.
 public final class Comments {

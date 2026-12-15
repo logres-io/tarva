@@ -8,4 +8,4 @@ export {
   openSqliteDriver,
   runtimeInfo,
   type RuntimeInfo,
-} from "@seroni/runtime-bun";
+} from "@tarva/runtime-bun";

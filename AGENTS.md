@@ -1,17 +1,17 @@
-# Working rules for Seroni
+# Working rules for Tarva
 
-Monorepo containing **Seroni Java** (`java/`, Java 27 + Vert.x 5 + Gradle), **Seroni TypeScript**
-(`typescript/`, dual-target Bun + Node.js/uWebSockets.js), the **Seroni CLI** (`cli/`, Go), and the
-versioned **website & documentation** (`site/`, Bun build deployed to <https://seroni.logres.io>).
+Monorepo containing **Tarva Java** (`java/`, Java 27 + Vert.x 5 + Gradle), **Tarva TypeScript**
+(`typescript/`, dual-target Bun + Node.js/uWebSockets.js), the **Tarva CLI** (`cli/`, Go), and the
+versioned **website & documentation** (`site/`, Bun build deployed to <https://tarva.logres.io>).
 
 ## Java style & `var` guidelines
 
 Follow modern Java 27 idioms (records, sealed interfaces, pattern-matching `switch`, `ScopedValue`,
-virtual threads, Markdown `///` Javadoc, and `@ValueBased` on every record in `seroni-*`).
+virtual threads, Markdown `///` Javadoc, and `@ValueBased` on every record in `tarva-*`).
 
 For local variable type inference (`var`), follow OpenJDK's LVTI guidelines:
 
-- **Framework internals (`java/seroni-*/src/main/java/`)**: prefer **explicit local types** so git
+- **Framework internals (`java/tarva-*/src/main/java/`)**: prefer **explicit local types** so git
   diffs, interface contracts (`List<T>`, `QueueDriver`), and nullability remain clear without an IDE.
   Use `var` selectively for noisy nested generics (`for (var entry : map.entrySet())`) or obvious
   constructors.
@@ -37,11 +37,11 @@ For local variable type inference (`var`), follow OpenJDK's LVTI guidelines:
 - Docs live in `site/content/docs/main/` and version snapshots (e.g. `site/content/docs/0.1/`).
   Keep shared pages synchronized across active versions unless documenting a version-specific change.
 - Build and verify the site with `cd site && bun scripts/build.ts`.
-- Never copy-paste Laravel prose; keep navigation familiar while authoring original Seroni docs.
+- Never copy-paste Laravel prose; keep navigation familiar while authoring original Tarva docs.
 
 ## Build & test
 
-- **Seroni Java**: `cd java && mise exec -- ./gradlew test --console=plain`
-- **Seroni TypeScript**: `cd typescript && pnpm run typecheck && pnpm run test:bun && pnpm run test:node`
-- **Seroni CLI**: `cd cli && go test ./...`
+- **Tarva Java**: `cd java && mise exec -- ./gradlew test --console=plain`
+- **Tarva TypeScript**: `cd typescript && pnpm run typecheck && pnpm run test:bun && pnpm run test:node`
+- **Tarva CLI**: `cd cli && go test ./...`
 - **Site**: `cd site && bun scripts/build.ts`

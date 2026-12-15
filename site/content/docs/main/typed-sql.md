@@ -5,7 +5,7 @@ lead: Write real SQL with named :param bindings, automatic IN (:ids) array expan
 
 ## Why Typed SQL?
 
-Complex reporting queries, CTEs, and window functions are clearest in plain SQL. Seroni's Typed SQL layer (`@SqlQueries` compile-time processor in Java; `defineQueries` in TypeScript) pre-parses `:param` templates while safely ignoring `'...'` string literals, `--` / `/* */` comments, and PostgreSQL `::type` casts.
+Complex reporting queries, CTEs, and window functions are clearest in plain SQL. Tarva's Typed SQL layer (`@SqlQueries` compile-time processor in Java; `defineQueries` in TypeScript) pre-parses `:param` templates while safely ignoring `'...'` string literals, `--` / `/* */` comments, and PostgreSQL `::type` casts.
 
 :::tabs
 ```java Java 27

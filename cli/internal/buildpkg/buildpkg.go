@@ -15,12 +15,12 @@ import (
 	"syscall"
 	"time"
 
-	"seroni.dev/cli/internal/jdk"
-	"seroni.dev/cli/internal/project"
-	"seroni.dev/cli/internal/runner"
+	"tarva.dev/cli/internal/jdk"
+	"tarva.dev/cli/internal/project"
+	"tarva.dev/cli/internal/runner"
 )
 
-// Options controls production packaging via `seroni build --bundle` or `seroni build --native`.
+// Options controls production packaging via `tarva build --bundle` or `tarva build --native`.
 type Options struct {
 	Mode           string // "bundle" or "native"
 	OutDir         string // defaults to dist/<app>
@@ -78,7 +78,7 @@ var BaselineModules = []string{
 	"jdk.unsupported",
 }
 
-// Run executes `seroni build --bundle` or `seroni build --native`.
+// Run executes `tarva build --bundle` or `tarva build --native`.
 func Run(ctx context.Context, proj *project.Project, j *jdk.JDK, opts Options, stdin io.Reader, stdout, stderr io.Writer) (*Result, error) {
 	if opts.Port <= 0 {
 		opts.Port = 18101
@@ -213,9 +213,9 @@ func buildNative(ctx context.Context, proj *project.Project, j *jdk.JDK, appName
 	}
 
 	fmt.Fprintf(stdout, "==> Compiling release 25 jars for GraalVM native-image...\n")
-	code, err := runner.RunGradle(ctx, proj, j, []string{"--no-build-cache", "-Pseroni.release=25", proj.Task("installDist"), "--console=plain"}, stdin, stdout, stderr)
+	code, err := runner.RunGradle(ctx, proj, j, []string{"--no-build-cache", "-Ptarva.release=25", proj.Task("installDist"), "--console=plain"}, stdin, stdout, stderr)
 	if err != nil || code != 0 {
-		return nil, fmt.Errorf("gradle -Pseroni.release=25 installDist failed (exit %d): %w", code, err)
+		return nil, fmt.Errorf("gradle -Ptarva.release=25 installDist failed (exit %d): %w", code, err)
 	}
 
 	installLib, err := findInstallDistLib(filepath.Join(proj.Dir, "build", "release25", "install"))
@@ -371,7 +371,7 @@ func MergeModules(jdepsOutput string, baseline []string) []string {
 	return out
 }
 
-// RenderLauncherScript returns a POSIX shell launcher configured with Seroni's lean JVM
+// RenderLauncherScript returns a POSIX shell launcher configured with Tarva's lean JVM
 // defaults, platform allocator settings, optional jlink runtime, and optional AOT cache.
 func RenderLauncherScript(cfg LauncherConfig) string {
 	var b strings.Builder

@@ -1,13 +1,13 @@
 # Design: HTTP, Uploads, Streaming, Routing & Exception Hooks
 
-Packages `dev.seroni.http`, `dev.seroni.routing`, `dev.seroni.foundation`,
-`dev.seroni.validation`, `dev.seroni.http.vertx`, and `dev.seroni.testing`.
+Packages `dev.tarva.http`, `dev.tarva.routing`, `dev.tarva.foundation`,
+`dev.tarva.validation`, `dev.tarva.http.vertx`, and `dev.tarva.testing`.
 
 ---
 
 ## 1. Multipart File Uploads & File Validation
 
-- **`UploadedFile`** (`@ValueBased` record in `dev.seroni.http`):
+- **`UploadedFile`** (`@ValueBased` record in `dev.tarva.http`):
   - `(String fieldName, String originalName, String contentType, byte[] bytes)`
   - Methods: `size()`, `extension()`, `isEmpty()`, `isImage()` (magic-byte sniffing for PNG, JPEG,
     GIF, WebP, BMP, SVG — never trusts `Content-Type` alone), `detectedMimeType()`, `inputStream()`,
@@ -23,7 +23,7 @@ Packages `dev.seroni.http`, `dev.seroni.routing`, `dev.seroni.foundation`,
   - `Request.hasFile(String name)` → `boolean`
   - `Request.form()` automatically parses multipart text fields when `Content-Type` is
     `multipart/form-data`!
-- **`FileRules`** (in `dev.seroni.validation`):
+- **`FileRules`** (in `dev.tarva.validation`):
   - Composable validation helpers for `UploadedFile` in `FormRequest.rules()` or handlers:
     `FileRules.file()`, `.image()`, `.mimes(String... extensions)`, `.mimeTypes(String... types)`,
     `.minKb(long)`, `.maxKb(long)`, `.maxBytes(long)`, `.validate(String field, @Nullable UploadedFile, ValidationErrors)`.

@@ -11,15 +11,15 @@ val javaVersion = 27
 
 // The release the class files target: 27, always. The one exception is the GraalVM native-image
 // comparison in bench/ (docs/design/benchmarks.md): the newest GraalVM reads Java 25 class
-// files, so `-Pseroni.release=25` compiles to that level into `build/release25`, leaving the
+// files, so `-Ptarva.release=25` compiles to that level into `build/release25`, leaving the
 // normal build outputs alone. The compiler is still the JDK 27 one.
-val javaRelease = providers.gradleProperty("seroni.release").map(String::toInt).getOrElse(javaVersion)
+val javaRelease = providers.gradleProperty("tarva.release").map(String::toInt).getOrElse(javaVersion)
 
 subprojects {
-    group = "dev.seroni"
+    group = "dev.tarva"
     version = "0.1.0-SNAPSHOT"
 
-    if (name == "seroni-bom") {
+    if (name == "tarva-bom") {
         apply(plugin = "java-platform")
         return@subprojects
     }
@@ -51,7 +51,7 @@ subprojects {
     tasks.withType<Test>().configureEach {
         useJUnitPlatform()
         // The same memory settings the example app ships with (docs/threads-and-memory.md).
-        // Native access as every Seroni launch has it: Netty and sqlite-jdbc both use it.
+        // Native access as every Tarva launch has it: Netty and sqlite-jdbc both use it.
         jvmArgs("-XX:+UseSerialGC", "--enable-native-access=ALL-UNNAMED")
         testLogging {
             events("failed")

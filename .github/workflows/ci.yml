@@ -20,8 +20,8 @@ jobs:
         working-directory: cli
         run: |
           go test -count=1 -race ./...
-          go build -o /tmp/seroni ./cmd/seroni
-          /tmp/seroni version
+          go build -o /tmp/tarva ./cmd/tarva
+          /tmp/tarva version
 
   site:
     name: Website & Docs Build
@@ -39,7 +39,7 @@ jobs:
           test -f dist/install.ps1
 
   typescript:
-    name: Seroni TypeScript (Bun & Node)
+    name: Tarva TypeScript (Bun & Node)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

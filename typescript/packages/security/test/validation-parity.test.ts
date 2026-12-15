@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ValidationException } from "@seroni/core";
-import { Schema } from "@seroni/database";
-import { openSqlite } from "@seroni/runtime";
-import { Rules, validate, validateAsync } from "@seroni/security";
+import { ValidationException } from "@tarva/core";
+import { Schema } from "@tarva/database";
+import { openSqlite } from "@tarva/runtime";
+import { Rules, validate, validateAsync } from "@tarva/security";
 
-describe("@seroni/security — Full Validation Rules Catalog & Async DB Rules", () => {
+describe("@tarva/security — Full Validation Rules Catalog & Async DB Rules", () => {
   it("validates string, network, format, date, numeric, conditional, array, and transform rules", () => {
     const out = validate(
       {
-        slug: "seroni-v1",
+        slug: "tarva-v1",
         email: "  Andrew@Logres.IO ",
-        website: "https://seroni.logres.io",
+        website: "https://tarva.logres.io",
         id: "550e8400-e29b-41d4-a716-446655440000",
         ulid: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
         ip: "192.168.1.10",

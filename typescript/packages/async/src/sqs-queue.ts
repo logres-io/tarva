@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Current } from "@seroni/core";
+import { Current } from "@tarva/core";
 import { signAwsRequest, type AwsCredentials } from "./aws-sigv4.js";
 import type { FailedJobRecord, QueueDriver, QueuedJobEnvelope } from "./queue.js";
 

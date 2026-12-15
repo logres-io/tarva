@@ -1,18 +1,18 @@
 import {
   Current,
   Datastar,
-  SeroniResponse,
+  TarvaResponse,
   type HealthProbe,
   type Router,
-  type SeroniRequest,
-} from "@seroni/core";
-import type { QueueDriver, Tracer } from "@seroni/async";
+  type TarvaRequest,
+} from "@tarva/core";
+import type { QueueDriver, Tracer } from "@tarva/async";
 import { UiAssets } from "./assets.js";
 import { html, type SafeHtml } from "./html.js";
 import { Kit } from "./kit.js";
 import { ClientTheme } from "./theme.js";
 
-export interface SeroniDashboardOptions {
+export interface TarvaDashboardOptions {
   readonly prefix?: string;
   readonly title?: string;
   readonly runtimeName?: string;
@@ -22,18 +22,18 @@ export interface SeroniDashboardOptions {
 }
 
 /**
- * Built-in Horizon + Telescope operational dashboard rendered with `@seroni/ui` +
+ * Built-in Horizon + Telescope operational dashboard rendered with `@tarva/ui` +
  * Datastar 1.0.5 SSE. Shows live runtime memory/RSS, health probes, compiled routes,
  * failed queue jobs (with live Retry / Flush buttons), and OpenTelemetry trace spans.
  */
-export class SeroniDashboard {
+export class TarvaDashboard {
   private readonly prefix: string;
   private readonly title: string;
   private readonly runtimeName: string;
 
-  constructor(private readonly opts: SeroniDashboardOptions = {}) {
-    this.prefix = opts.prefix ?? "/_seroni";
-    this.title = opts.title ?? "Seroni Dashboard";
+  constructor(private readonly opts: TarvaDashboardOptions = {}) {
+    this.prefix = opts.prefix ?? "/_tarva";
+    this.title = opts.title ?? "Tarva Dashboard";
     const isBun = typeof (globalThis as Record<string, unknown>)["Bun"] !== "undefined";
     this.runtimeName = opts.runtimeName ?? (isBun ? "Bun" : "Node.js");
   }
@@ -67,7 +67,7 @@ export class SeroniDashboard {
           await sse.patchElements(panel.value);
         });
       }
-      return SeroniResponse.redirect(`${p}/jobs`, 303);
+      return TarvaResponse.redirect(`${p}/jobs`, 303);
     });
 
     router.post(`${p}/jobs/flush`, async (req) => {
@@ -80,7 +80,7 @@ export class SeroniDashboard {
           await sse.patchElements(panel.value);
         });
       }
-      return SeroniResponse.redirect(`${p}/jobs`, 303);
+      return TarvaResponse.redirect(`${p}/jobs`, 303);
     });
   }
 
@@ -116,7 +116,7 @@ export class SeroniDashboard {
       }
     }
 
-    return html`<div id="seroni-metrics">
+    return html`<div id="tarva-metrics">
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:1rem;margin-bottom:1.25rem;">
     ${Kit.statCard({ label: "Runtime", value: this.runtimeName, hint: `PID ${process.pid}` })}
     ${Kit.statCard({ label: "Memory (RSS / Heap)", value: `${rssMb} MB`, hint: `Heap ${heapMb} MB` })}
@@ -141,7 +141,7 @@ export class SeroniDashboard {
 </div>`;
   }
 
-  private async renderOverview(req: SeroniRequest): Promise<SeroniResponse> {
+  private async renderOverview(req: TarvaRequest): Promise<TarvaResponse> {
     const panel = await this.buildMetricsPanel();
     const body = Kit.appShell({
       brand: this.title,
@@ -160,7 +160,7 @@ export class SeroniDashboard {
     });
   }
 
-  private renderRoutes(req: SeroniRequest): SeroniResponse {
+  private renderRoutes(req: TarvaRequest): TarvaResponse {
     const routes = Current.hasApp() ? Current.app().routes().routes() : [];
     const body = Kit.appShell({
       brand: this.title,
@@ -189,7 +189,7 @@ export class SeroniDashboard {
   private async buildJobsPanel(): Promise<SafeHtml> {
     const failed = this.opts.queue ? await this.opts.queue.failedJobs() : [];
     return Kit.card({
-      id: "seroni-failed-jobs",
+      id: "tarva-failed-jobs",
       title: `Failed Queue Jobs (${failed.length})`,
       actions:
         failed.length > 0
@@ -219,7 +219,7 @@ export class SeroniDashboard {
     });
   }
 
-  private async renderJobs(req: SeroniRequest): Promise<SeroniResponse> {
+  private async renderJobs(req: TarvaRequest): Promise<TarvaResponse> {
     const panel = await this.buildJobsPanel();
     const body = Kit.appShell({
       brand: this.title,
@@ -234,7 +234,7 @@ export class SeroniDashboard {
     });
   }
 
-  private renderTraces(req: SeroniRequest): SeroniResponse {
+  private renderTraces(req: TarvaRequest): TarvaResponse {
     const spans = this.opts.tracer ? [...this.opts.tracer.spans].reverse() : [];
     const body = Kit.appShell({
       brand: this.title,

@@ -164,7 +164,7 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Immutable date/time helper matching Seroni Java's `Time`. */
+/** Immutable date/time helper matching Tarva Java's `Time`. */
 export class Time {
   private readonly date: Date;
 

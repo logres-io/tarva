@@ -5,7 +5,7 @@ lead: Virtual-thread-native RESP2 Redis/Valkey client powering cache, atomic loc
 
 ## Zero-Dependency RESP2 Client (Java)
 
-`seroni-redis` speaks RESP2 directly over JDK 27 virtual-thread sockets — zero Lettuce/Netty event-loop threads and zero third-party jars. It backs:
+`tarva-redis` speaks RESP2 directly over JDK 27 virtual-thread sockets — zero Lettuce/Netty event-loop threads and zero third-party jars. It backs:
 - `RedisCacheStore`, `RedisLock`, and `RedisSemaphore`
 - `RedisSessionStore`
 - `RedisQueueDriver`

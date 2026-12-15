@@ -11,7 +11,7 @@ Compose immutable factory states with `.state(...)` and `.count(n)`:
 ```java Java 27
 var authorFactory = Factory.of(Author.class, seq -> Values.of(
     Author_.NAME, "Author " + seq,
-    Author_.EMAIL, "author" + seq + "@seroni.dev"
+    Author_.EMAIL, "author" + seq + "@tarva.dev"
 ));
 
 List<Author> authors = authorFactory.count(5).createMany();
@@ -19,11 +19,11 @@ List<Author> authors = authorFactory.count(5).createMany();
 ```ts TypeScript
 const AuthorFactory = defineFactory(Authors, (seq) => ({
   name: `Author ${seq}`,
-  email: `author${seq}@seroni.dev`,
+  email: `author${seq}@tarva.dev`,
 }));
 
 const authors = await AuthorFactory.count(5).createMany();
 ```
 :::
 
-Run registered seeders in Java via `seroni db:seed` or `seroni migrate --seed`.
+Run registered seeders in Java via `tarva db:seed` or `tarva migrate --seed`.

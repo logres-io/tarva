@@ -1,6 +1,6 @@
 # Threads and memory
 
-Seroni is built to run small. These are the rules the code follows, and the ones new code
+Tarva is built to run small. These are the rules the code follows, and the ones new code
 should follow too.
 
 ## Which thread does what
@@ -34,7 +34,7 @@ payloads. Anything that waits stays on its virtual thread.
 ## Libraries get their threads from `Threads`
 
 A library that starts its own platform threads defeats the point. Pass it ours instead, or
-do without the library: the database connection pool is Seroni's own
+do without the library: the database connection pool is Tarva's own
 ([design/database.md](design/database.md)), with no thread of its own and its housekeeping
 on `threads.scheduler()`. A test checks that opening the pool and running a query starts no
 platform thread.
@@ -53,8 +53,8 @@ Start the JVM with `--enable-native-access=ALL-UNNAMED`. On Java 25 and later, N
 it frees each direct buffer by closing a shared memory arena, and every close stops all of the
 process's threads at a handshake. A route that returned a page of rows through the Vert.x SQL
 backend ran at a third of its speed that way, with every thread idle
-([performance.md](performance.md), rule 5). `seroni`, the generated launch scripts and the test
-JVMs all pass the flag, and Seroni warns at start-up when it is missing.
+([performance.md](performance.md), rule 5). `tarva`, the generated launch scripts and the test
+JVMs all pass the flag, and Tarva warns at start-up when it is missing.
 
 ## No per-thread state
 
@@ -72,7 +72,7 @@ by themselves inside `StructuredTaskScope`, which is still a preview API.
   record lacks the annotation or a marked type has a non-final field, so the later switch is one
   keyword per type and breaks no code that keeps to the contract.
 - **Compact object headers** (8-byte headers instead of 12) are the default on Java 27
-  (`UseCompactObjectHeaders = true` in `java -XX:+PrintFlagsFinal`). `seroni`, the scaffold and the
+  (`UseCompactObjectHeaders = true` in `java -XX:+PrintFlagsFinal`). `tarva`, the scaffold and the
   example app still pass `-XX:+UseCompactObjectHeaders`, so a JDK that changes the default
   cannot switch them off unnoticed, and the benchmark harness records what the running JVM
   reports.
@@ -91,9 +91,9 @@ by themselves inside `StructuredTaskScope`, which is still a preview API.
   allocator keeps most of it, so that is what the process's memory peaks at. Two is what the JVM
   itself picks on a two-core server, and costs no throughput once warm
   ([performance.md](performance.md)).
-- **`MallocSpaceEfficient=1` on macOS**, set by `seroni` unless the environment already sets it: the
+- **`MallocSpaceEfficient=1` on macOS**, set by `tarva` unless the environment already sets it: the
   system allocator then gives freed memory back instead of keeping it.
-- **`MALLOC_ARENA_MAX=2` and `-XX:TrimNativeHeapInterval=1000` on Linux**, set by `seroni` the
+- **`MALLOC_ARENA_MAX=2` and `-XX:TrimNativeHeapInterval=1000` on Linux**, set by `tarva` the
   same way. glibc keeps a separate pool for each of up to eight times as many threads as there
   are cores and rarely returns what is freed into them; two pools are enough for a JVM, whose
   Java heap does not come from `malloc`, and the JVM can ask glibc once a second to hand free

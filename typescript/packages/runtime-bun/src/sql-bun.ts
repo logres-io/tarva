@@ -8,7 +8,7 @@ import {
   type SqlRow,
   type SqlTransaction,
   type SqlValue,
-} from "@seroni/database";
+} from "@tarva/database";
 
 interface BunSqliteStatement {
   all(...params: unknown[]): SqlRow[];

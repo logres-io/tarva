@@ -3,7 +3,7 @@ package app;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import app.models.Post;
-import dev.seroni.database.model.Models;
+import dev.tarva.database.model.Models;
 import java.time.Instant;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;

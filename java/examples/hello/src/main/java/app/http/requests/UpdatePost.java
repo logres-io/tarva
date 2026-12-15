@@ -1,17 +1,17 @@
 package app.http.requests;
 
-import static dev.seroni.validation.Rule.field;
-import static dev.seroni.validation.Rule.max;
-import static dev.seroni.validation.Rule.required;
+import static dev.tarva.validation.Rule.field;
+import static dev.tarva.validation.Rule.max;
+import static dev.tarva.validation.Rule.required;
 
 import app.models.Post;
-import dev.seroni.database.validation.ModelRules;
-import dev.seroni.foundation.Current;
-import dev.seroni.validation.Authorization;
-import dev.seroni.validation.FormRequest;
-import dev.seroni.validation.Input;
-import dev.seroni.validation.Rules;
-import dev.seroni.validation.Sometimes;
+import dev.tarva.database.validation.ModelRules;
+import dev.tarva.foundation.Current;
+import dev.tarva.validation.Authorization;
+import dev.tarva.validation.FormRequest;
+import dev.tarva.validation.Input;
+import dev.tarva.validation.Rules;
+import dev.tarva.validation.Sometimes;
 
 /// The body of `PUT /api/posts/{post}`: send only the fields to change.
 @Input

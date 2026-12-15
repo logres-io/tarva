@@ -34,7 +34,7 @@
   --brand-on-primary: #FFFFFF;
 }
 
-[data-brand="tarva"] {
+[data-brand="seroni"] {
   --brand-primary: #B45309;
   --brand-primary-hover: #92400E;
   --brand-accent: #F59E0B;
@@ -43,7 +43,7 @@
   --brand-on-primary: #FFFFFF;
 }
 
-[data-brand="seroni"] {
+[data-brand="tarva"] {
   --brand-primary: #9F1239;
   --brand-primary-hover: #881337;
   --brand-accent: #E11D48;
@@ -74,7 +74,7 @@
   --brand-on-primary: #062818;
 }
 
-[data-theme="dark"][data-brand="tarva"], [data-theme="dark"] [data-brand="tarva"] {
+[data-theme="dark"][data-brand="seroni"], [data-theme="dark"] [data-brand="seroni"] {
   --brand-primary: #F59E0B;
   --brand-primary-hover: #FBBF24;
   --brand-accent: #FBBF24;
@@ -83,7 +83,7 @@
   --brand-on-primary: #1C1202;
 }
 
-[data-theme="dark"][data-brand="seroni"], [data-theme="dark"] [data-brand="seroni"] {
+[data-theme="dark"][data-brand="tarva"], [data-theme="dark"] [data-brand="tarva"] {
   --brand-primary: #FB7185;
   --brand-primary-hover: #FDA4AF;
   --brand-accent: #F43F5E;

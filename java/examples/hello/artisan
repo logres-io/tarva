@@ -3,16 +3,16 @@ set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
-if [ -n "${SERONI_CLI:-}" ] && [ -x "$SERONI_CLI" ]; then
-  exec "$SERONI_CLI" "$@"
+if [ -n "${TARVA_CLI:-}" ] && [ -x "$TARVA_CLI" ]; then
+  exec "$TARVA_CLI" "$@"
 fi
 
-if command -v seroni >/dev/null 2>&1; then
-  exec seroni "$@"
+if command -v tarva >/dev/null 2>&1; then
+  exec tarva "$@"
 fi
 
-if [ -x "$SCRIPT_DIR/../../cli/seroni" ]; then
-  exec "$SCRIPT_DIR/../../cli/seroni" "$@"
+if [ -x "$SCRIPT_DIR/../../cli/tarva" ]; then
+  exec "$SCRIPT_DIR/../../cli/tarva" "$@"
 fi
 
 GRADLE_ROOT="$SCRIPT_DIR"
@@ -26,7 +26,7 @@ elif [ -x "$SCRIPT_DIR/../../gradlew" ]; then
   MOD=":$(printf '%s' "$REL" | tr '/' ':')"
   GRADLE_TASK="$MOD:run"
 else
-  echo "Error: neither 'seroni' nor './gradlew' was found." >&2
+  echo "Error: neither 'tarva' nor './gradlew' was found." >&2
   exit 1
 fi
 

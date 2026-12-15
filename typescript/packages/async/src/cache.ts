@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { Current, HttpException, type Middleware } from "@seroni/core";
-import { Schema, type Database } from "@seroni/database";
+import { Current, HttpException, type Middleware } from "@tarva/core";
+import { Schema, type Database } from "@tarva/database";
 
 export interface CacheLock {
   readonly key: string;
@@ -100,8 +100,8 @@ export class MemoryCacheStore implements CacheStore {
 export class DatabaseCacheStore implements CacheStore {
   constructor(
     private readonly db: Database,
-    private readonly tableName = "seroni_cache",
-    private readonly lockTableName = "seroni_cache_locks",
+    private readonly tableName = "tarva_cache",
+    private readonly lockTableName = "tarva_cache_locks",
   ) {}
 
   async ensureTables(): Promise<void> {

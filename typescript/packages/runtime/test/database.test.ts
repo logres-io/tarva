@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Application, Env, fixedClock, SeroniResponse } from "@seroni/core";
+import { Application, Env, fixedClock, TarvaResponse } from "@tarva/core";
 import {
   DB,
   DB_KEY,
@@ -16,9 +16,9 @@ import {
   parseNamedSql,
   sqlQuery,
   translatePlaceholders,
-} from "@seroni/database";
-import { openSqlite } from "@seroni/runtime";
-import { TestClient } from "@seroni/testing";
+} from "@tarva/database";
+import { openSqlite } from "@tarva/runtime";
+import { TestClient } from "@tarva/testing";
 
 interface Author {
   [key: string]: unknown;
@@ -39,7 +39,7 @@ interface Post {
   readonly views: number;
 }
 
-describe("@seroni/database dual-target SQL, Models, Optimistic Locking, and Typed SQL", () => {
+describe("@tarva/database dual-target SQL, Models, Optimistic Locking, and Typed SQL", () => {
   it("selects the native runtime SQLite driver and runs forward-only migrations", async () => {
     const isBun = typeof (globalThis as Record<string, unknown>)["Bun"] !== "undefined";
     const db = await openSqlite(":memory:");
@@ -200,7 +200,7 @@ describe("@seroni/database dual-target SQL, Models, Optimistic Locking, and Type
 
       const AuthorFactory = defineFactory(Authors, (seq) => ({
         name: `Author ${seq}`,
-        email: `author${seq}@seroni.dev`,
+        email: `author${seq}@tarva.dev`,
       }));
 
       const mgr = new DatabaseManager(db);
@@ -210,7 +210,7 @@ describe("@seroni/database dual-target SQL, Models, Optimistic Locking, and Type
         .withRouting((r) => {
           r.get("/api/authors/{id}", async (req) => {
             const author = await Authors.findOrFail(Number(req.param("id")));
-            return OptimisticLock.withEtag(SeroniResponse.json(author), author.version);
+            return OptimisticLock.withEtag(TarvaResponse.json(author), author.version);
           });
           r.patch("/api/authors/{id}", async (req) => {
             const author = await Authors.findOrFail(Number(req.param("id")));
@@ -219,7 +219,7 @@ describe("@seroni/database dual-target SQL, Models, Optimistic Locking, and Type
             const stale =
               body.version !== undefined ? { ...author, version: body.version } : author;
             const updated = await Authors.update(stale, { name: body.name });
-            return OptimisticLock.withEtag(SeroniResponse.json(updated), updated.version);
+            return OptimisticLock.withEtag(TarvaResponse.json(updated), updated.version);
           });
         })
         .build();

@@ -1,17 +1,17 @@
-rootProject.name = "seroni"
+rootProject.name = "tarva"
 
 include(
-    "seroni-bom",
-    "seroni-core",
-    "seroni-http-vertx",
-    "seroni-testing",
-    "seroni-console",
-    "seroni-database",
-    "seroni-database-vertx",
-    "seroni-processor",
-    "seroni-views",
-    "seroni-ui",
-    "seroni-redis",
-    "seroni-logging",
+    "tarva-bom",
+    "tarva-core",
+    "tarva-http-vertx",
+    "tarva-testing",
+    "tarva-console",
+    "tarva-database",
+    "tarva-database-vertx",
+    "tarva-processor",
+    "tarva-views",
+    "tarva-ui",
+    "tarva-redis",
+    "tarva-logging",
     "examples:hello",
 )

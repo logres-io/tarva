@@ -1,23 +1,23 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Application, Env, SeroniResponse } from "@seroni/core";
-import { MemoryQueueDriver, Tracer } from "@seroni/async";
-import { TestClient } from "@seroni/testing";
+import { Application, Env, TarvaResponse } from "@tarva/core";
+import { MemoryQueueDriver, Tracer } from "@tarva/async";
+import { TestClient } from "@tarva/testing";
 import {
   ClientTheme,
   Inertia,
   Kit,
   LocaleResolver,
   MessageBundle,
-  SeroniDashboard,
+  TarvaDashboard,
   ThemeTokens,
   ThemeValues,
   UiAssets,
   html,
   inertiaMiddleware,
-} from "@seroni/ui";
+} from "@tarva/ui";
 
-describe("@seroni/ui — Assets, Theme, i18n, XSS-safe Kit, SeroniDashboard, and Inertia v3", () => {
+describe("@tarva/ui — Assets, Theme, i18n, XSS-safe Kit, TarvaDashboard, and Inertia v3", () => {
   it("auto-escapes untrusted values in html templates and validates ThemeValues against tokens.json", () => {
     const xss = '<script>alert("xss")</script>';
     const rendered = html`<div title="${xss}">${xss}</div>`.value;
@@ -32,7 +32,7 @@ describe("@seroni/ui — Assets, Theme, i18n, XSS-safe Kit, SeroniDashboard, and
     assert.ok(theme.toCss().includes(":root { --primary: #0f766e; }"));
     assert.ok(theme.toCss().includes(".dark { --primary: #2dd4bf; }"));
 
-    assert.throws(() => new ThemeValues({ "--not-a-token": "#fff" }), /Unknown Seroni design token/);
+    assert.throws(() => new ThemeValues({ "--not-a-token": "#fff" }), /Unknown Tarva design token/);
     assert.throws(() => new ThemeValues({ "--primary": "#fff; body{display:none}" }), /Unsafe CSS value/);
   });
 
@@ -49,7 +49,7 @@ describe("@seroni/ui — Assets, Theme, i18n, XSS-safe Kit, SeroniDashboard, and
       .withRouting((r) => {
         UiAssets.mount(r);
         r.get("/locale", (req) =>
-          SeroniResponse.json({
+          TarvaResponse.json({
             locale: LocaleResolver.resolve(req),
             theme: ClientTheme.resolve(req),
           }),
@@ -58,17 +58,17 @@ describe("@seroni/ui — Assets, Theme, i18n, XSS-safe Kit, SeroniDashboard, and
       .build();
 
     const client = TestClient.of(app);
-    const css = await client.get("/_seroni/ui/kit.css");
+    const css = await client.get("/_tarva/ui/kit.css");
     css.assertOk();
     assert.ok(css.text().length > 10_000);
     const etag = css.header("ETag")!;
     assert.ok(etag);
     assert.ok(css.header("Cache-Control")?.includes("immutable"));
 
-    const notMod = await client.withHeader("If-None-Match", etag).get("/_seroni/ui/kit.css");
+    const notMod = await client.withHeader("If-None-Match", etag).get("/_tarva/ui/kit.css");
     notMod.assertStatus(304);
 
-    const ds = await client.get("/_seroni/ui/datastar.js");
+    const ds = await client.get("/_tarva/ui/datastar.js");
     ds.assertOk();
     assert.ok(ds.bytes().byteLength > 10_000);
 
@@ -78,7 +78,7 @@ describe("@seroni/ui — Assets, Theme, i18n, XSS-safe Kit, SeroniDashboard, and
     loc.assertOk().assertJsonPath("locale", "af").assertJsonPath("theme", "dark");
   });
 
-  it("renders SeroniDashboard with Datastar 1.0.5 SSE live metrics, routes, traces, and failed job retry/flush", async () => {
+  it("renders TarvaDashboard with Datastar 1.0.5 SSE live metrics, routes, traces, and failed job retry/flush", async () => {
     const queue = new MemoryQueueDriver();
     await queue.recordFailure({
       id: "fail-1",
@@ -89,7 +89,7 @@ describe("@seroni/ui — Assets, Theme, i18n, XSS-safe Kit, SeroniDashboard, and
       failedAt: "2026-12-14T10:00:00Z",
     });
     const tracer = new Tracer();
-    const dashboard = new SeroniDashboard({
+    const dashboard = new TarvaDashboard({
       healthProbes: { db: () => {} },
       queue,
       tracer,
@@ -105,7 +105,7 @@ describe("@seroni/ui — Assets, Theme, i18n, XSS-safe Kit, SeroniDashboard, and
 
     const client = TestClient.of(app);
 
-    const overview = await client.get("/_seroni");
+    const overview = await client.get("/_tarva");
     overview
       .assertOk()
       .assertSee("System Overview")
@@ -113,24 +113,24 @@ describe("@seroni/ui — Assets, Theme, i18n, XSS-safe Kit, SeroniDashboard, and
       .assertSee("datastar.js");
     assert.ok(overview.header("Content-Security-Policy")?.includes("default-src 'self'"));
 
-    const routes = await client.get("/_seroni/routes");
-    routes.assertOk().assertSee("/_seroni/live");
+    const routes = await client.get("/_tarva/routes");
+    routes.assertOk().assertSee("/_tarva/live");
 
     // Datastar SSE live refresh
-    const live = await client.withHeader("Datastar-Request", "true").get("/_seroni/live");
-    live.assertOk().assertSee("event: datastar-patch-elements").assertSee("seroni-metrics");
+    const live = await client.withHeader("Datastar-Request", "true").get("/_tarva/live");
+    live.assertOk().assertSee("event: datastar-patch-elements").assertSee("tarva-metrics");
 
     // Failed jobs panel & Datastar retry
-    (await client.get("/_seroni/jobs")).assertOk().assertSee("SendInvoiceJob").assertSee("SMTP timeout");
+    (await client.get("/_tarva/jobs")).assertOk().assertSee("SendInvoiceJob").assertSee("SMTP timeout");
     const retrySse = await client
       .withHeader("Datastar-Request", "true")
-      .post("/_seroni/jobs/fail-1/retry");
+      .post("/_tarva/jobs/fail-1/retry");
     retrySse.assertOk().assertSee("No failed jobs recorded.");
     assert.equal((await queue.failedJobs()).length, 0);
     assert.equal(await queue.size("default"), 1);
 
     // Traces recorded from previous requests
-    (await client.get("/_seroni/traces")).assertOk().assertSee("GET /_seroni");
+    (await client.get("/_tarva/traces")).assertOk().assertSee("GET /_tarva");
   });
 
   it("implements Inertia v3 protocol (HTML initial load, X-Inertia JSON, defer/merge/optional/always, partial reloads, 409 version reload)", async () => {

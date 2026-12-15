@@ -1,3 +1,3 @@
-import dev.seroni.ValueBased;
+import dev.tarva.ValueBased;
 @ValueBased
 public record PostRow(long id, long userId, String title, long votes) {}

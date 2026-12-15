@@ -1,8 +1,8 @@
 package app.services;
 
-import dev.seroni.ValueBased;
-import dev.seroni.foundation.BootContext;
-import dev.seroni.foundation.ServiceKey;
+import dev.tarva.ValueBased;
+import dev.tarva.foundation.BootContext;
+import dev.tarva.foundation.ServiceKey;
 import java.time.InstantSource;
 
 /// The app's shared services, built once at boot. Like `services/services.go` in Laravel Go:

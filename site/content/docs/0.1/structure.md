@@ -7,10 +7,10 @@ lead: Predictable, Laravel-Go-inspired project layout across both Java 27 and Ty
 
 ```text
 myapp/
-├── build.gradle.kts          # Uses dev.seroni:seroni-bom
+├── build.gradle.kts          # Uses dev.tarva:tarva-bom
 ├── settings.gradle.kts
 ├── .env / .env.example
-├── seroni                    # POSIX shim invoking the seroni CLI
+├── tarva                    # POSIX shim invoking the tarva CLI
 ├── src/main/java/app/
 │   ├── Main.java             # Entry point (delegates to Console)
 │   ├── bootstrap/App.java    # Application.configure(...) wiring
@@ -29,7 +29,7 @@ myapp/
 
 ```text
 myapp/
-├── package.json              # "seroni": { "runtime": "bun" | "node" }
+├── package.json              # "tarva": { "runtime": "bun" | "node" }
 ├── tsconfig.json             # strict: true, NodeNext ESM
 ├── .env / .env.example
 ├── src/

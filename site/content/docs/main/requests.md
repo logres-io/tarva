@@ -10,7 +10,7 @@ lead: Inspect route parameters, query strings, JSON bodies, form payloads, cooki
 String id = request.param("post");
 String search = request.query("q");
 String header = request.header("Accept");
-String cookie = request.cookie("seroni_theme");
+String cookie = request.cookie("tarva_theme");
 boolean wantsJson = request.wantsJson();
 Map<String, Object> json = request.jsonMap();
 ```
@@ -18,7 +18,7 @@ Map<String, Object> json = request.jsonMap();
 const id = req.param("post");
 const search = req.query("q");
 const header = req.header("accept");
-const cookie = req.cookie("seroni_theme");
+const cookie = req.cookie("tarva_theme");
 const wantsJson = req.wantsJson();
 const payload = req.json<{ title: string }>();
 ```

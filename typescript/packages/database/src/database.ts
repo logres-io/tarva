@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { Current, ServiceKey } from "@seroni/core";
+import { Current, ServiceKey } from "@tarva/core";
 import type {
   SqlDialect,
   SqlDriver,
@@ -20,8 +20,8 @@ interface TxScope {
   readonly afterCommitCallbacks: AfterCommitCallback[];
 }
 
-const GLOBAL_TX_KEY = Symbol.for("seroni.db.tx");
-const GLOBAL_CONN_KEY = Symbol.for("seroni.db.conn");
+const GLOBAL_TX_KEY = Symbol.for("tarva.db.tx");
+const GLOBAL_CONN_KEY = Symbol.for("tarva.db.conn");
 const gDb = globalThis as Record<symbol, unknown>;
 const TX_STORAGE: AsyncLocalStorage<TxScope> =
   (gDb[GLOBAL_TX_KEY] as AsyncLocalStorage<TxScope> | undefined) ??
@@ -129,7 +129,7 @@ export class Database {
   async transaction<T>(fn: () => Promise<T>): Promise<T> {
     const existing = this.activeTx();
     if (existing) {
-      const spName = `seroni_sp_${++existing.depth}`;
+      const spName = `tarva_sp_${++existing.depth}`;
       await existing.tx.savepoint(spName);
       try {
         const result = await fn();
@@ -234,7 +234,7 @@ export class DatabaseManager {
   }
 }
 
-export const DB_KEY = ServiceKey.create<DatabaseManager>("seroni.db");
+export const DB_KEY = ServiceKey.create<DatabaseManager>("tarva.db");
 
 export const DB = {
   manager(): DatabaseManager {

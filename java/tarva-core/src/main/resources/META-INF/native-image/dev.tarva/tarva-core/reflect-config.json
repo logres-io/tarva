@@ -1,0 +1,17 @@
+[
+  { "name": "dev.tarva.crypto.pq.ExportSignatureManifest", "allDeclaredConstructors": true, "allDeclaredMethods": true, "allDeclaredFields": true },
+  { "name": "dev.tarva.crypto.pq.PqEnvelope", "allDeclaredConstructors": true, "allDeclaredMethods": true, "allDeclaredFields": true },
+  { "name": "dev.tarva.identity.CustomerPrincipal", "allDeclaredConstructors": true, "allDeclaredMethods": true, "allDeclaredFields": true },
+  { "name": "dev.tarva.identity.WorkforcePrincipal", "allDeclaredConstructors": true, "allDeclaredMethods": true, "allDeclaredFields": true },
+  { "name": "dev.tarva.identity.ApplicationPrincipal", "allDeclaredConstructors": true, "allDeclaredMethods": true, "allDeclaredFields": true },
+  { "name": "dev.tarva.passport.PassportClaims", "allDeclaredConstructors": true, "allDeclaredMethods": true, "allDeclaredFields": true },
+  { "name": "dev.tarva.passport.IssuedToken", "allDeclaredConstructors": true, "allDeclaredMethods": true, "allDeclaredFields": true },
+  { "name": "dev.tarva.passport.PersonalAccessTokenRecord", "allDeclaredConstructors": true, "allDeclaredMethods": true, "allDeclaredFields": true },
+  { "name": "dev.tarva.oidc.OidcDiscoveryDocument", "allDeclaredConstructors": true, "allDeclaredMethods": true, "allDeclaredFields": true },
+  { "name": "dev.tarva.oidc.OidcIdentity", "allDeclaredConstructors": true, "allDeclaredMethods": true, "allDeclaredFields": true },
+  { "name": "dev.tarva.webhook.WebhookSignature", "allDeclaredConstructors": true, "allDeclaredMethods": true, "allDeclaredFields": true },
+  { "name": "dev.tarva.queue.FailedJob", "allDeclaredConstructors": true, "allDeclaredMethods": true, "allDeclaredFields": true },
+  { "name": "dev.tarva.queue.JobEnvelope", "allDeclaredConstructors": true, "allDeclaredMethods": true, "allDeclaredFields": true },
+  { "name": "dev.tarva.telemetry.SpanData", "allDeclaredConstructors": true, "allDeclaredMethods": true, "allDeclaredFields": true },
+  { "name": "dev.tarva.inertia.InertiaPageRecord", "allDeclaredConstructors": true, "allDeclaredMethods": true, "allDeclaredFields": true }
+]

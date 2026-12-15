@@ -7,7 +7,7 @@ lead: Send transactional emails via pure-Java SMTP or pluggable mailers, route m
 
 :::tabs
 ```java Java 27
-Mail.to("ada@seroni.dev")
+Mail.to("ada@tarva.dev")
     .subject("Invoice #1042 Paid")
     .html(views.renderHtml("mail/invoice", Map.of("id", 1042)))
     .send();
@@ -17,7 +17,7 @@ Notify.send(user, new InvoicePaidNotification(invoice));
 ```
 ```ts TypeScript
 await mailer.send({
-  to: ["ada@seroni.dev"],
+  to: ["ada@tarva.dev"],
   subject: "Invoice #1042 Paid",
   html: "<p>Thank you for your payment.</p>",
 });
@@ -30,6 +30,6 @@ Swap the mailer for `MailFake` in tests and verify recipients, subjects, and con
 
 ```ts
 const mail = new MailFake();
-await mail.send({ to: ["ada@seroni.dev"], subject: "Welcome", text: "Hi Ada" });
+await mail.send({ to: ["ada@tarva.dev"], subject: "Welcome", text: "Hi Ada" });
 mail.assertSent((m) => m.subject === "Welcome");
 ```

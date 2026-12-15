@@ -15,13 +15,13 @@ jobs:
         include:
           - name: java
             prefix: java
-            repo: seroni-java
+            repo: tarva-java
           - name: typescript
             prefix: typescript
-            repo: seroni-ts
+            repo: tarva-ts
           - name: cli
             prefix: cli
-            repo: seroni-cli
+            repo: tarva-cli
 
     steps:
       - uses: actions/checkout@v4

@@ -82,7 +82,7 @@
         { "slug": "authorization", "title": "Authorization & Gates" },
         { "slug": "encryption", "title": "Encryption & Hashing" },
         { "slug": "post-quantum", "title": "Post-Quantum & Signed Exports" },
-        { "slug": "passport", "title": "Seroni Passport" },
+        { "slug": "passport", "title": "Tarva Passport" },
         { "slug": "oidc", "title": "Enterprise OIDC (Entra ID)" },
         { "slug": "webhooks", "title": "Signed Webhooks" },
         { "slug": "two-factor", "title": "Two-Factor Auth (TOTP)" }

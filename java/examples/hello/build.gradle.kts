@@ -5,19 +5,19 @@ plugins {
 description = "Example app, laid out like a Laravel Go app: bootstrap, services, routes, handlers."
 
 dependencies {
-    implementation(project(":seroni-core"))
-    implementation(project(":seroni-http-vertx"))
-    implementation(project(":seroni-console"))
-    implementation(project(":seroni-database"))
-    annotationProcessor(project(":seroni-processor"))
+    implementation(project(":tarva-core"))
+    implementation(project(":tarva-http-vertx"))
+    implementation(project(":tarva-console"))
+    implementation(project(":tarva-database"))
+    annotationProcessor(project(":tarva-processor"))
     runtimeOnly(libs.sqlite.jdbc)
-    runtimeOnly(project(":seroni-logging"))
+    runtimeOnly(project(":tarva-logging"))
 
-    testImplementation(project(":seroni-testing"))
+    testImplementation(project(":tarva-testing"))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.assertj.core)
     testRuntimeOnly(libs.junit.platform.launcher)
-    testAnnotationProcessor(project(":seroni-processor"))
+    testAnnotationProcessor(project(":tarva-processor"))
 }
 
 application {

@@ -1,5 +1,5 @@
 {
-  "name": "@seroni/runtime-node",
+  "name": "@tarva/runtime-node",
   "version": "0.1.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -11,8 +11,8 @@
     }
   },
   "dependencies": {
-    "@seroni/core": "workspace:*",
-    "@seroni/database": "workspace:*"
+    "@tarva/core": "workspace:*",
+    "@tarva/database": "workspace:*"
   },
   "optionalDependencies": {
     "mysql2": "^3.14.0",

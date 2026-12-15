@@ -1,5 +1,5 @@
-import type { Application, HttpMethod, SeroniResponse } from "@seroni/core";
-import { SeroniRequest } from "@seroni/core";
+import type { Application, HttpMethod, TarvaResponse } from "@tarva/core";
+import { TarvaRequest } from "@tarva/core";
 
 const UTF8_ENCODER = new TextEncoder();
 
@@ -7,7 +7,7 @@ export class TestResponse {
   private cachedText?: string;
 
   constructor(
-    readonly response: SeroniResponse,
+    readonly response: TarvaResponse,
     private readonly rawBytes: Uint8Array,
   ) {}
 
@@ -181,7 +181,7 @@ export class TestClient {
     if (this.cookies.size > 0 && !headers["Cookie"] && !headers["cookie"]) {
       headers["Cookie"] = [...this.cookies.entries()].map(([k, v]) => `${k}=${v}`).join("; ");
     }
-    const req = new SeroniRequest({
+    const req = new TarvaRequest({
       method,
       target,
       headers,

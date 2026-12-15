@@ -1,3 +1,3 @@
-rootProject.name = "seroni-bench"
+rootProject.name = "tarva-bench"
 
 includeBuild("../../../java")

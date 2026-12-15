@@ -41,4 +41,4 @@ await queue.dispatchChain([
 
 ## Failed Jobs & Live Dashboard Retry
 
-Jobs exhausting `maxAttempts` are recorded in `seroni_failed_jobs`. Inspect, retry, or flush failed jobs via `seroni queue:retry` / `queue:flush` or directly from the built-in [SeroniDashboard](../dashboard/).
+Jobs exhausting `maxAttempts` are recorded in `tarva_failed_jobs`. Inspect, retry, or flush failed jobs via `tarva queue:retry` / `queue:flush` or directly from the built-in [TarvaDashboard](../dashboard/).

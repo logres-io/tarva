@@ -20,7 +20,7 @@ no `ThreadLocal`; no reflection/classpath scanning for wiring; no mocks.
 | `DB_QUEUE_FAILED_TABLE` | `db.queue.failed_table` | `failed_jobs` | Failed jobs table for `DatabaseQueueDriver` |
 | `REDIS_QUEUE_PREFIX` | `redis.queue.prefix` | `queues:` | Key prefix for `RedisQueueDriver` |
 
-## Core (`seroni-core`, package `dev.seroni.queue`)
+## Core (`tarva-core`, package `dev.tarva.queue`)
 
 ### Job Registration & Handlers
 
@@ -62,7 +62,7 @@ no `ThreadLocal`; no reflection/classpath scanning for wiring; no mocks.
 
 ### Drivers (`QueueDriver`)
 
-Interface in `dev.seroni.queue`:
+Interface in `dev.tarva.queue`:
 - `String driverName()`
 - `String push(String queue, String jobName, String payloadJson, Instant availableAt, @Nullable Instant retryUntil)` -> job ID
 - `@Nullable QueuedJob pop(String queue, Duration retryAfter)` — atomically reserves the next due job
@@ -130,7 +130,7 @@ Built-in core drivers:
   - `pushed(Class<P>)`, `dispatched(Class<P>)`, `assertPushed`, `assertPushedOn`,
     `assertPushedWithDelay`, `assertPushedTimes`, `assertNotPushed`, `assertNothingPushed`.
 
-## Database Driver (`seroni-database`, package `dev.seroni.database.queue`)
+## Database Driver (`tarva-database`, package `dev.tarva.database.queue`)
 
 - **`QueueSchema.createTables()`**: creates `jobs` (`id`, `queue`, `name`, `payload`, `attempts`,
   `exceptions`, `reserved_at_ms`, `available_at_ms`, `created_at_ms`, `retry_until_ms`, composite
@@ -141,7 +141,7 @@ Built-in core drivers:
 - **`DatabaseQueue`**: `driver(BootContext)` for `QueueManager.builder().driver("database", DatabaseQueue::driver)`
   and `boot(BootContext)` convenience helper.
 
-## Redis Driver (`seroni-redis`, package `dev.seroni.redis`)
+## Redis Driver (`tarva-redis`, package `dev.tarva.redis`)
 
 - **`RedisQueueDriver`**: implements `QueueDriver` on `RedisClient` using atomic Lua scripts:
   - Per-queue keys: `<prefix><queue>:data` (Hash: `id -> JSON`), `<prefix><queue>:attempts` (Hash),

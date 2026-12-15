@@ -6,7 +6,7 @@ All house rules apply: Java 27 no preview; one top-level type per file, no neste
 classes; `@NullMarked`; `@ValueBased` records; `ScopedValue`; virtual threads for stdout/stderr
 pumping and stdin writing; process-tree cleanup on timeout/stop; no `ThreadLocal`; no mocks.
 
-## Package `dev.seroni.process` (`seroni-core`)
+## Package `dev.tarva.process` (`tarva-core`)
 
 1. **`ProcessService`** (`ServiceKey<ProcessService> KEY`, auto-booted in `ApplicationBuilder`):
    - Holds optional `volatile @Nullable ProcessFake` slot so tests install per-app fakes via

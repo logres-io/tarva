@@ -1,7 +1,7 @@
 package app.handlers;
 
-import dev.seroni.http.Request;
-import dev.seroni.http.Response;
+import dev.tarva.http.Request;
+import dev.tarva.http.Response;
 import java.util.Map;
 
 /// The routes that touch no database.

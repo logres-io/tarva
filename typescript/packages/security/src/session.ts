@@ -5,10 +5,10 @@ import {
   HttpException,
   type CookieOptions,
   type Middleware,
-  type SeroniRequest,
-  type SeroniResponse,
-} from "@seroni/core";
-import { Schema, type Database } from "@seroni/database";
+  type TarvaRequest,
+  type TarvaResponse,
+} from "@tarva/core";
+import { Schema, type Database } from "@tarva/database";
 import { constantTimeEquals } from "./crypto.js";
 
 export interface SessionData {
@@ -53,7 +53,7 @@ export class MemorySessionStore implements SessionStore {
 export class DatabaseSessionStore implements SessionStore {
   constructor(
     private readonly db: Database,
-    private readonly tableName = "seroni_sessions",
+    private readonly tableName = "tarva_sessions",
   ) {}
 
   async ensureTable(): Promise<void> {
@@ -98,7 +98,7 @@ export class DatabaseSessionStore implements SessionStore {
   }
 }
 
-const SESSION_ATTR = "seroni.session";
+const SESSION_ATTR = "tarva.session";
 
 export class Session {
   private idValue: string;
@@ -206,10 +206,10 @@ export interface SessionMiddlewareOptions {
 }
 
 export function startSession(options: SessionMiddlewareOptions): Middleware {
-  const cookieName = options.cookieName ?? "seroni_session";
+  const cookieName = options.cookieName ?? "tarva_session";
   const ttlSeconds = options.ttlSeconds ?? 7200;
 
-  return async (req: SeroniRequest, next): Promise<SeroniResponse> => {
+  return async (req: TarvaRequest, next): Promise<TarvaResponse> => {
     const existingId = req.cookie(cookieName);
     const loaded = existingId ? await options.store.read(existingId) : undefined;
     const sessionId = loaded && existingId ? existingId : randomBytes(32).toString("base64url");
@@ -251,7 +251,7 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 export function preventRequestForgery(options: CsrfOptions = {}): Middleware {
   const except = options.exceptPaths ?? [];
 
-  return async (req: SeroniRequest, next): Promise<SeroniResponse> => {
+  return async (req: TarvaRequest, next): Promise<TarvaResponse> => {
     if (SAFE_METHODS.has(req.method)) return next(req);
     const auth = req.header("authorization");
     if (auth && auth.toLowerCase().startsWith("bearer ")) return next(req);

@@ -1,11 +1,11 @@
 package app.middleware;
 
 import app.services.Services;
-import dev.seroni.http.Handler;
-import dev.seroni.http.HttpException;
-import dev.seroni.http.Middleware;
-import dev.seroni.http.Request;
-import dev.seroni.http.Response;
+import dev.tarva.http.Handler;
+import dev.tarva.http.HttpException;
+import dev.tarva.http.Middleware;
+import dev.tarva.http.Request;
+import dev.tarva.http.Response;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 

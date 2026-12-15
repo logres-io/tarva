@@ -1,5 +1,5 @@
 {
-  "name": "@seroni/async",
+  "name": "@tarva/async",
   "version": "0.1.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -11,11 +11,11 @@
     }
   },
   "dependencies": {
-    "@seroni/core": "workspace:*",
-    "@seroni/database": "workspace:*"
+    "@tarva/core": "workspace:*",
+    "@tarva/database": "workspace:*"
   },
   "devDependencies": {
-    "@seroni/runtime": "workspace:*",
-    "@seroni/testing": "workspace:*"
+    "@tarva/runtime": "workspace:*",
+    "@tarva/testing": "workspace:*"
   }
 }

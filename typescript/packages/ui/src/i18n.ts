@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { SeroniRequest } from "@seroni/core";
+import type { TarvaRequest } from "@tarva/core";
 import { UI_ASSETS_DIR } from "./assets.js";
 
 export type MessageDict = Readonly<Record<string, string>>;
@@ -59,8 +59,8 @@ export class MessageBundle {
 }
 
 export const LocaleResolver = {
-  resolve(req: SeroniRequest, supported: readonly string[] = ["en", "af"]): string {
-    const explicit = req.query("lang") ?? req.cookie("seroni_locale");
+  resolve(req: TarvaRequest, supported: readonly string[] = ["en", "af"]): string {
+    const explicit = req.query("lang") ?? req.cookie("tarva_locale");
     if (explicit && supported.includes(explicit.toLowerCase())) {
       return explicit.toLowerCase();
     }

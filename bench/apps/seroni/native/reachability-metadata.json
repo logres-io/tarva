@@ -48,7 +48,7 @@
       "type": "groovy.lang.Closure"
     },
     {
-      "type": "dev.seroni.console.AboutCommand",
+      "type": "dev.tarva.console.AboutCommand",
       "fields": [
         {
           "name": "spec"
@@ -56,7 +56,7 @@
       ]
     },
     {
-      "type": "dev.seroni.console.KeyGenerateCommand",
+      "type": "dev.tarva.console.KeyGenerateCommand",
       "fields": [
         {
           "name": "spec"
@@ -64,7 +64,7 @@
       ]
     },
     {
-      "type": "dev.seroni.console.MakeCommandCommand",
+      "type": "dev.tarva.console.MakeCommandCommand",
       "fields": [
         {
           "name": "spec"
@@ -72,7 +72,7 @@
       ]
     },
     {
-      "type": "dev.seroni.console.MakeEventCommand",
+      "type": "dev.tarva.console.MakeEventCommand",
       "fields": [
         {
           "name": "spec"
@@ -80,7 +80,7 @@
       ]
     },
     {
-      "type": "dev.seroni.console.MakeHandlerCommand",
+      "type": "dev.tarva.console.MakeHandlerCommand",
       "fields": [
         {
           "name": "spec"
@@ -88,7 +88,7 @@
       ]
     },
     {
-      "type": "dev.seroni.console.MakeInputCommand",
+      "type": "dev.tarva.console.MakeInputCommand",
       "fields": [
         {
           "name": "spec"
@@ -96,7 +96,7 @@
       ]
     },
     {
-      "type": "dev.seroni.console.MakeJobCommand",
+      "type": "dev.tarva.console.MakeJobCommand",
       "fields": [
         {
           "name": "spec"
@@ -104,7 +104,7 @@
       ]
     },
     {
-      "type": "dev.seroni.console.MakeMailCommand",
+      "type": "dev.tarva.console.MakeMailCommand",
       "fields": [
         {
           "name": "spec"
@@ -112,7 +112,7 @@
       ]
     },
     {
-      "type": "dev.seroni.console.MakeMiddlewareCommand",
+      "type": "dev.tarva.console.MakeMiddlewareCommand",
       "fields": [
         {
           "name": "spec"
@@ -120,7 +120,7 @@
       ]
     },
     {
-      "type": "dev.seroni.console.MakeMigrationCommand",
+      "type": "dev.tarva.console.MakeMigrationCommand",
       "fields": [
         {
           "name": "spec"
@@ -128,7 +128,7 @@
       ]
     },
     {
-      "type": "dev.seroni.console.MakeModelCommand",
+      "type": "dev.tarva.console.MakeModelCommand",
       "fields": [
         {
           "name": "spec"
@@ -136,7 +136,7 @@
       ]
     },
     {
-      "type": "dev.seroni.console.MakeNotificationCommand",
+      "type": "dev.tarva.console.MakeNotificationCommand",
       "fields": [
         {
           "name": "spec"
@@ -144,7 +144,7 @@
       ]
     },
     {
-      "type": "dev.seroni.console.MakePolicyCommand",
+      "type": "dev.tarva.console.MakePolicyCommand",
       "fields": [
         {
           "name": "spec"
@@ -152,7 +152,7 @@
       ]
     },
     {
-      "type": "dev.seroni.console.MakeTestCommand",
+      "type": "dev.tarva.console.MakeTestCommand",
       "fields": [
         {
           "name": "spec"
@@ -160,7 +160,7 @@
       ]
     },
     {
-      "type": "dev.seroni.console.QueueFailedCommand",
+      "type": "dev.tarva.console.QueueFailedCommand",
       "fields": [
         {
           "name": "spec"
@@ -168,7 +168,7 @@
       ]
     },
     {
-      "type": "dev.seroni.console.QueueFlushCommand",
+      "type": "dev.tarva.console.QueueFlushCommand",
       "fields": [
         {
           "name": "spec"
@@ -176,7 +176,7 @@
       ]
     },
     {
-      "type": "dev.seroni.console.QueueRetryCommand",
+      "type": "dev.tarva.console.QueueRetryCommand",
       "fields": [
         {
           "name": "spec"
@@ -184,10 +184,10 @@
       ]
     },
     {
-      "type": "dev.seroni.console.QueueWorkCommand"
+      "type": "dev.tarva.console.QueueWorkCommand"
     },
     {
-      "type": "dev.seroni.console.RootCommand",
+      "type": "dev.tarva.console.RootCommand",
       "fields": [
         {
           "name": "spec"
@@ -195,7 +195,7 @@
       ]
     },
     {
-      "type": "dev.seroni.console.RouteListCommand",
+      "type": "dev.tarva.console.RouteListCommand",
       "fields": [
         {
           "name": "spec"
@@ -203,7 +203,7 @@
       ]
     },
     {
-      "type": "dev.seroni.console.ScheduleListCommand",
+      "type": "dev.tarva.console.ScheduleListCommand",
       "fields": [
         {
           "name": "spec"
@@ -211,7 +211,7 @@
       ]
     },
     {
-      "type": "dev.seroni.console.ScheduleRunCommand",
+      "type": "dev.tarva.console.ScheduleRunCommand",
       "fields": [
         {
           "name": "spec"
@@ -219,7 +219,7 @@
       ]
     },
     {
-      "type": "dev.seroni.console.ScheduleWorkCommand",
+      "type": "dev.tarva.console.ScheduleWorkCommand",
       "fields": [
         {
           "name": "spec"
@@ -227,7 +227,7 @@
       ]
     },
     {
-      "type": "dev.seroni.console.ServeCommand",
+      "type": "dev.tarva.console.ServeCommand",
       "fields": [
         {
           "name": "host"
@@ -238,7 +238,7 @@
       ]
     },
     {
-      "type": "dev.seroni.database.pagination.PageLink",
+      "type": "dev.tarva.database.pagination.PageLink",
       "methods": [
         {
           "name": "active",
@@ -259,10 +259,10 @@
       ]
     },
     {
-      "type": "dev.seroni.database.pagination.PageLink_"
+      "type": "dev.tarva.database.pagination.PageLink_"
     },
     {
-      "type": "dev.seroni.database.pagination.Paginator",
+      "type": "dev.tarva.database.pagination.Paginator",
       "methods": [
         {
           "name": "toMap",

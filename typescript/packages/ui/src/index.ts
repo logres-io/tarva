@@ -23,7 +23,7 @@ export {
   type DocumentOptions,
   type NavItem,
 } from "./kit.js";
-export { SeroniDashboard, type SeroniDashboardOptions } from "./dashboard.js";
+export { TarvaDashboard, type TarvaDashboardOptions } from "./dashboard.js";
 export {
   AlwaysProp,
   DeferProp,

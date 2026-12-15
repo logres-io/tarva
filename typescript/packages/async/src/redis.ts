@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
-import { Current } from "@seroni/core";
+import { Current } from "@tarva/core";
 import type { CacheLock, CacheStore } from "./cache.js";
 import type { BroadcastEvent, BroadcastManager } from "./events.js";
 import type { FailedJobRecord, QueueDriver, QueuedJobEnvelope } from "./queue.js";
@@ -823,7 +823,7 @@ export interface SessionDataLike {
 }
 
 /**
- * Redis-backed SessionStore compatible with `@seroni/security`'s `startSession({ store })`.
+ * Redis-backed SessionStore compatible with `@tarva/security`'s `startSession({ store })`.
  */
 export class RedisSessionStore {
   constructor(
@@ -851,7 +851,7 @@ export class RedisSessionStore {
 }
 
 /**
- * Redis Pub/Sub broadcaster for horizontal fan-out across Seroni instances.
+ * Redis Pub/Sub broadcaster for horizontal fan-out across Tarva instances.
  */
 export class RedisBroadcaster {
   constructor(

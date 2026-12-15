@@ -28,22 +28,22 @@ import %s.models.User;
 import %s.routes.Api;
 import %s.routes.Web;
 import %s.services.Services;
-import dev.seroni.auth.Auth;
-import dev.seroni.auth.AuthSession;
-import dev.seroni.auth.Authenticate;
-import dev.seroni.auth.RedirectIfAuthenticated;
-import dev.seroni.config.Env;
-import dev.seroni.crypt.Encrypter;
-import dev.seroni.database.Database;
-import dev.seroni.database.auth.ModelUserProvider;
-import dev.seroni.foundation.Application;
-import dev.seroni.foundation.ApplicationBuilder;
-import dev.seroni.hash.Hasher;
-import dev.seroni.http.vertx.VertxHttpServer;
-import dev.seroni.inertia.InertiaMiddleware;
-import dev.seroni.session.SessionManager;
-import dev.seroni.view.ViewRegistry;
-import dev.seroni.views.jte.JteViews;
+import dev.tarva.auth.Auth;
+import dev.tarva.auth.AuthSession;
+import dev.tarva.auth.Authenticate;
+import dev.tarva.auth.RedirectIfAuthenticated;
+import dev.tarva.config.Env;
+import dev.tarva.crypt.Encrypter;
+import dev.tarva.database.Database;
+import dev.tarva.database.auth.ModelUserProvider;
+import dev.tarva.foundation.Application;
+import dev.tarva.foundation.ApplicationBuilder;
+import dev.tarva.hash.Hasher;
+import dev.tarva.http.vertx.VertxHttpServer;
+import dev.tarva.inertia.InertiaMiddleware;
+import dev.tarva.session.SessionManager;
+import dev.tarva.view.ViewRegistry;
+import dev.tarva.views.jte.JteViews;
 import java.nio.file.Path;
 import java.util.Map;
 
@@ -93,8 +93,8 @@ func authWebRoutesJava(pkg, appTitle string) string {
 
 import %s.handlers.AuthHandlers;
 import %s.handlers.Home;
-import dev.seroni.http.HttpException;
-import dev.seroni.routing.Router;
+import dev.tarva.http.HttpException;
+import dev.tarva.routing.Router;
 
 /// Browser routes for %s.
 public final class Web {
@@ -133,9 +133,9 @@ public final class Web {
 func authUserModelJava(pkg string) string {
 	return fmt.Sprintf(`package %s.models;
 
-import dev.seroni.auth.Authenticatable;
-import dev.seroni.database.model.Model;
-import dev.seroni.hash.PasswordHash;
+import dev.tarva.auth.Authenticatable;
+import dev.tarva.database.model.Model;
+import dev.tarva.hash.PasswordHash;
 import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 
@@ -171,7 +171,7 @@ public record User(
 func authCreateUsersMigrationJava(pkg string) string {
 	return fmt.Sprintf(`package %s.database.migrations;
 
-import dev.seroni.database.schema.Schema;
+import dev.tarva.database.schema.Schema;
 
 /// Creates the users table with password and remember_token columns.
 public final class CreateUsersTable {
@@ -195,14 +195,14 @@ public final class CreateUsersTable {
 func loginRequestJava(pkg string) string {
 	return fmt.Sprintf(`package %s.http.requests;
 
-import static dev.seroni.validation.Rule.field;
-import static dev.seroni.validation.Rule.required;
+import static dev.tarva.validation.Rule.field;
+import static dev.tarva.validation.Rule.required;
 
-import dev.seroni.validation.Authorization;
-import dev.seroni.validation.FormRequest;
-import dev.seroni.validation.Input;
-import dev.seroni.validation.Rule;
-import dev.seroni.validation.Rules;
+import dev.tarva.validation.Authorization;
+import dev.tarva.validation.FormRequest;
+import dev.tarva.validation.Input;
+import dev.tarva.validation.Rule;
+import dev.tarva.validation.Rules;
 import org.jspecify.annotations.Nullable;
 
 /// Validated input for POST /login.
@@ -230,18 +230,18 @@ public record LoginRequest(
 func registerRequestJava(pkg string) string {
 	return fmt.Sprintf(`package %s.http.requests;
 
-import static dev.seroni.validation.Rule.field;
-import static dev.seroni.validation.Rule.max;
-import static dev.seroni.validation.Rule.min;
-import static dev.seroni.validation.Rule.required;
+import static dev.tarva.validation.Rule.field;
+import static dev.tarva.validation.Rule.max;
+import static dev.tarva.validation.Rule.min;
+import static dev.tarva.validation.Rule.required;
 
 import %s.models.User;
-import dev.seroni.database.validation.ModelRules;
-import dev.seroni.validation.Authorization;
-import dev.seroni.validation.FormRequest;
-import dev.seroni.validation.Input;
-import dev.seroni.validation.Rule;
-import dev.seroni.validation.Rules;
+import dev.tarva.database.validation.ModelRules;
+import dev.tarva.validation.Authorization;
+import dev.tarva.validation.FormRequest;
+import dev.tarva.validation.Input;
+import dev.tarva.validation.Rule;
+import dev.tarva.validation.Rules;
 
 /// Validated input for POST /register.
 @Input
@@ -272,15 +272,15 @@ func authHandlersJava(pkg string) string {
 import %s.http.requests.LoginRequest;
 import %s.http.requests.RegisterRequest;
 import %s.models.User;
-import dev.seroni.auth.Auth;
-import dev.seroni.database.Values;
-import dev.seroni.database.model.Models;
-import dev.seroni.foundation.Redirect;
-import dev.seroni.hash.Hash;
-import dev.seroni.head.Head;
-import dev.seroni.http.Request;
-import dev.seroni.http.Response;
-import dev.seroni.inertia.Inertia;
+import dev.tarva.auth.Auth;
+import dev.tarva.database.Values;
+import dev.tarva.database.model.Models;
+import dev.tarva.foundation.Redirect;
+import dev.tarva.hash.Hash;
+import dev.tarva.head.Head;
+import dev.tarva.http.Request;
+import dev.tarva.http.Response;
+import dev.tarva.inertia.Inertia;
 import java.util.Locale;
 import java.util.Map;
 
@@ -359,12 +359,12 @@ func authAppTestJava(pkg string) string {
 
 import %s.bootstrap.App;
 import %s.database.migrations.Migrations;
-import dev.seroni.config.Env;
-import dev.seroni.crypt.Encrypter;
-import dev.seroni.database.Database;
-import dev.seroni.database.migrations.Migrator;
-import dev.seroni.foundation.Application;
-import dev.seroni.testing.TestClient;
+import dev.tarva.config.Env;
+import dev.tarva.crypt.Encrypter;
+import dev.tarva.database.Database;
+import dev.tarva.database.migrations.Migrator;
+import dev.tarva.foundation.Application;
+import dev.tarva.testing.TestClient;
 import java.nio.file.Path;
 import java.util.Map;
 import org.junit.jupiter.api.Test;

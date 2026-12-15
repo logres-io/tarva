@@ -1,5 +1,5 @@
-import { HttpException, ValidationException, type SeroniRequest } from "@seroni/core";
-import type { Database, SqlValue } from "@seroni/database";
+import { HttpException, ValidationException, type TarvaRequest } from "@tarva/core";
+import type { Database, SqlValue } from "@tarva/database";
 
 export type FieldRuleResult<T = unknown> =
   | { ok: true; value: T }
@@ -599,7 +599,7 @@ export async function validateAsync<S extends ValidationSchema>(
  * custom `messages`, `attributes`, and named `errorBag`.
  */
 export interface FormRequestSpec<S extends ValidationSchema> {
-  authorize(req: SeroniRequest): boolean | Promise<boolean>;
+  authorize(req: TarvaRequest): boolean | Promise<boolean>;
   rules: S;
   readonly messages?: Record<string, string>;
   readonly attributes?: Record<string, string>;
@@ -609,7 +609,7 @@ export interface FormRequestSpec<S extends ValidationSchema> {
 export function defineFormRequest<S extends ValidationSchema>(spec: FormRequestSpec<S>) {
   return {
     readonlyErrorBag: spec.errorBag ?? "default",
-    async validate(req: SeroniRequest): Promise<Validated<S>> {
+    async validate(req: TarvaRequest): Promise<Validated<S>> {
       const allowed = await spec.authorize(req);
       if (!allowed) {
         throw HttpException.forbidden("This action is unauthorized.");

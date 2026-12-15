@@ -5,7 +5,7 @@ lead: Expressive outbound HTTP client with HTTP/3 support, automatic W3C tracepa
 
 ## Making Requests
 
-Seroni Java wraps JDK 27's virtual-thread-native HTTP/3 `HttpClient` with retries, timeouts, bearer auth, automatic W3C `traceparent` header injection, and `Http.fake(...)` for tests. TypeScript uses the standard Web `fetch` API (native in Node 26 and Bun 1.4).
+Tarva Java wraps JDK 27's virtual-thread-native HTTP/3 `HttpClient` with retries, timeouts, bearer auth, automatic W3C `traceparent` header injection, and `Http.fake(...)` for tests. TypeScript uses the standard Web `fetch` API (native in Node 26 and Bun 1.4).
 
 :::tabs
 ```java Java 27

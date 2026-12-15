@@ -5,7 +5,7 @@ Reference: Laravel Go (`go.laravel.com/view`, `go.laravel.com/head`, `templates`
 All house rules apply: Java 27 no preview; one top-level type per file, no nested/inner/local/anonymous
 classes; `@NullMarked`; `@ValueBased` records; `ScopedValue`; injected `InstantSource`; no `ThreadLocal`; no mocks.
 
-## 1. Head metadata (`seroni-core`, package `dev.seroni.head`)
+## 1. Head metadata (`tarva-core`, package `dev.tarva.head`)
 
 - **`CanonicalMode`** (`enum`: `NONE`, `CURRENT_URL`, `EXPLICIT`).
 - **`HeadTag`** (`@ValueBased` record for extra `<meta>` / `<link>` tags).
@@ -15,7 +15,7 @@ classes; `@NullMarked`; `@ValueBased` records; `ScopedValue`; injected `InstantS
 - **`HeadConfig`** (`ServiceKey<HeadConfig> KEY`): default `Head` (default title template `"%s · " + appName`, fallback title `appName`) and optional `IntFunction<Head> errorHead`.
 - **`HeadRenderer`**: HTML-escapes every attribute and text node; renders `<title>`, `<meta name="description">`, `<meta name="robots">`, `<link rel="canonical">`, Open Graph `og:*` tags, Twitter `twitter:*` tags, custom tags, and `<script type="application/ld+json">` (escaping `</` as `<\/`).
 
-## 2. View abstractions & helpers (`seroni-core`, package `dev.seroni.view`)
+## 2. View abstractions & helpers (`tarva-core`, package `dev.tarva.view`)
 
 - **`Html`** (`@ValueBased` record `(String value)`): trusted raw HTML markup (`Html.raw(String)`, `Html.escape(String)`).
 - **`ViewEngine`** (interface): `boolean exists(String name)`, `String render(String name, Map<String, @Nullable Object> params)`.
@@ -35,7 +35,7 @@ classes; `@NullMarked`; `@ValueBased` records; `ScopedValue`; injected `InstantS
   - `head()` / `head(String title)` -> `Html`
   - `auth()` / `guest()` / `user(Class<U>)` / `can(Ability<U>)` / `cannot(Ability<U>)`
   - `session(String key)` / `shared(String key)` / `json(Object value)`
-- **`ViewBody`** (permitted `ResponseBody` in `dev.seroni.http`): carries rendered UTF-8 HTML bytes PLUS view name and direct data map so `TestResponse` can assert `assertViewIs`, `assertViewHas`, `assertViewMissing`, `assertViewPresent` with zero overhead on non-view responses!
+- **`ViewBody`** (permitted `ResponseBody` in `dev.tarva.http`): carries rendered UTF-8 HTML bytes PLUS view name and direct data map so `TestResponse` can assert `assertViewIs`, `assertViewHas`, `assertViewMissing`, `assertViewPresent` with zero overhead on non-view responses!
 - **`Views`** static facade & **`ViewResponse`**:
   - `Views.make(String name)` / `Views.make(String name, Map<String, ?> data)` / `Views.make(String name, Object... keyValues)`
   - Fluent `.with(String key, @Nullable Object value)`, `.withHtml(String key, Html html)`, `.fragment(String block)`, `.fragmentIf(boolean condition, String block)`, `.withErrors(ValidationException)`, `.withStatus(int status)`, `.toResponse()`.
@@ -44,15 +44,15 @@ classes; `@NullMarked`; `@ValueBased` records; `ScopedValue`; injected `InstantS
   - `Views.share(String key, @Nullable Object value)` -> request-scoped shared data.
   - `Router.view(String path, String viewName)` / `Router.view(String path, String viewName, Map<String, ?> data)`.
 
-## 3. JTE engine module (`seroni-views`, package `dev.seroni.views.jte`)
+## 3. JTE engine module (`tarva-views`, package `dev.tarva.views.jte`)
 
-- Depends on `seroni-core` and `gg.jte:jte:3.2.5`.
+- Depends on `tarva-core` and `gg.jte:jte:3.2.5`.
 - **`JteViewEngine`** implementing `ViewEngine`:
   - Uses `gg.jte.TemplateEngine` with `ContentType.Html` (contextual HTML/attribute/JS escaping by default).
   - Supports dot-notation (`"admin.profile"` -> `"admin/profile.jte"`), namespaces (`"billing::invoice"` -> checks app override `"vendor/billing/invoice.jte"` before package namespace root!), fragments (`name` + `#fragment` -> `"path/name__fragment.jte"` or named partial), dev-mode hot reload (`APP_DEBUG=true`), and precompiled mode (`JteViewEngine.precompiled(...)`).
   - Wraps `Html` params cleanly via `JteHtmlContent` (`gg.jte.Content`) so trusted `Html` renders unescaped while plain `String` is always contextually escaped!
 - **`JteViews`**: boot helpers (`JteViews.directory(Path)` / `JteViews.precompiled(...)` / `JteViews.builder()`).
 
-## 4. Testing (`seroni-testing`)
+## 4. Testing (`tarva-testing`)
 
 - `TestResponse`: `assertViewIs(String name)`, `assertViewHas(String path, @Nullable Object expected)`, `assertViewPresent(String path)`, `assertViewMissing(String path)`.

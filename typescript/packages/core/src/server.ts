@@ -1,4 +1,4 @@
-import type { SeroniRequest, SeroniResponse } from "./http/types.js";
+import type { TarvaRequest, TarvaResponse } from "./http/types.js";
 
 export interface ServeOptions {
   host?: string;
@@ -13,7 +13,7 @@ export interface RunningServer {
   close(): Promise<void>;
 }
 
-export type RequestDispatcher = (request: SeroniRequest) => Promise<SeroniResponse>;
+export type RequestDispatcher = (request: TarvaRequest) => Promise<TarvaResponse>;
 
 export interface ServerAdapter {
   readonly engine: string;

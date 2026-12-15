@@ -1,4 +1,4 @@
-import { HttpException } from "@seroni/core";
+import { HttpException } from "@tarva/core";
 import { DB, type Database } from "./database.js";
 import type { SqlExecResult, SqlRow, SqlValue } from "./driver.js";
 
@@ -220,7 +220,7 @@ type CompiledQuery<S> = S extends TypedSelectQuery<infer P, infer R>
 
 /**
  * Compiles a named repository of typed SQL queries (TypeScript counterpart to
- * Seroni Java's `@SqlQueries` processor). Pre-parses `:param` templates once at
+ * Tarva Java's `@SqlQueries` processor). Pre-parses `:param` templates once at
  * definition time, expands `IN (:ids)` arrays, validates parameters strictly,
  * and participates automatically in active `DB.transaction(...)` scopes.
  */

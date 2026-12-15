@@ -5,7 +5,7 @@ lead: Fast, deterministic integration tests powered by injected Clocks, in-memor
 
 ## Running Tests
 
-Run `seroni test` in any Java or TypeScript project. Every test runs against a fresh `Application` instance with an injected `MutableClock` (`clock.travel(...)`) so TTLs, TOTP windows, token expiry, and queue backoffs are 100% deterministic — never flaky `sleep()` calls.
+Run `tarva test` in any Java or TypeScript project. Every test runs against a fresh `Application` instance with an injected `MutableClock` (`clock.travel(...)`) so TTLs, TOTP windows, token expiry, and queue backoffs are 100% deterministic — never flaky `sleep()` calls.
 
 :::tabs
 ```java Java 27

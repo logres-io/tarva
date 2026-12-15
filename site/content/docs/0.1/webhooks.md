@@ -7,10 +7,10 @@ lead: Sign and verify outbound and inbound webhooks with replay protection, dual
 
 | Header | Example | Purpose |
 |---|---|---|
-| `X-Seroni-Timestamp` | `1797260400` | Unix epoch seconds (verified against ±5 min tolerance) |
-| `X-Seroni-Signature` | hex (HMAC) or base64url (asymmetric) | Signature over `${timestamp}.${rawPayload}` |
-| `X-Seroni-Signature-Alg` | `HMAC-SHA256`, `Ed25519`, `Ed25519+ML-DSA-65` | Signature algorithm |
-| `X-Seroni-Key-Id` | `wh-pq-1` | Key ID when signing with `SigningKeyPair` |
+| `X-Tarva-Timestamp` | `1797260400` | Unix epoch seconds (verified against ±5 min tolerance) |
+| `X-Tarva-Signature` | hex (HMAC) or base64url (asymmetric) | Signature over `${timestamp}.${rawPayload}` |
+| `X-Tarva-Signature-Alg` | `HMAC-SHA256`, `Ed25519`, `Ed25519+ML-DSA-65` | Signature algorithm |
+| `X-Tarva-Key-Id` | `wh-pq-1` | Key ID when signing with `SigningKeyPair` |
 
 ## Verifying Inbound Webhooks
 

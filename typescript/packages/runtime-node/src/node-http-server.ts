@@ -7,8 +7,8 @@ import type {
   ServeOptions,
   ServerAdapter,
   StreamWriter,
-} from "@seroni/core";
-import { SeroniRequest } from "@seroni/core";
+} from "@tarva/core";
+import { TarvaRequest } from "@tarva/core";
 
 export class NodeHttpServerAdapter implements ServerAdapter {
   readonly engine = "node:http";
@@ -30,7 +30,7 @@ export class NodeHttpServerAdapter implements ServerAdapter {
             if (v !== undefined) headers[k] = v;
           }
           const method = (nodeReq.method?.toUpperCase() ?? "GET") as HttpMethod;
-          const req = new SeroniRequest({
+          const req = new TarvaRequest({
             method,
             target: nodeReq.url ?? "/",
             headers,

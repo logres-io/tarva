@@ -6,7 +6,7 @@ lead: Trace how an incoming HTTP request travels from the network socket through
 ## Lifecycle Stages
 
 1. **Socket Accept:** Vert.x 5 Netty event loop (Java), `uWebSockets.js` C++ event loop (Node.js), or Zig `Bun.serve()` (Bun/Bun AOT) parses the HTTP request.
-2. **Scope Binding:** Seroni creates an immutable per-request scope (`ScopedValue` on a fresh virtual thread in Java 27; `AsyncLocalStorage` frame in TypeScript) containing the `Application`, all registered `ServiceKey` services, a fresh `Context` bag, and a unique `request_id`.
+2. **Scope Binding:** Tarva creates an immutable per-request scope (`ScopedValue` on a fresh virtual thread in Java 27; `AsyncLocalStorage` frame in TypeScript) containing the `Application`, all registered `ServiceKey` services, a fresh `Context` bag, and a unique `request_id`.
 3. **Global Middleware:** Production middleware runs in registration order (`TrustProxies`, `TrustHosts`, `HandleCors`, `MaintenanceMode`, `SecurityHeaders`, `TracingMiddleware`).
 4. **Route Matching:** The precompiled `RouteTable` matches method + URI + parameter constraints (`whereNumber`, `whereUuid`, etc.), returning `405 Method Not Allowed` with an `Allow` header if the path matches another method, or falling back to a registered fallback handler (root fallbacks never swallow `/api/*`).
 5. **Route Middleware & Handler:** Route-group and per-route middleware (`web`, `api`, `passport`, `throttle:60,1`, `scopes:...`) wrap the handler.

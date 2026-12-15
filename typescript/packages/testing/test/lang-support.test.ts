@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Application, Env, SeroniResponse, Str, Time, Translator, setLocale } from "@seroni/core";
-import { TestClient } from "@seroni/testing";
+import { Application, Env, TarvaResponse, Str, Time, Translator, setLocale } from "@tarva/core";
+import { TestClient } from "@tarva/testing";
 
-describe("@seroni/core — Translator (Lang), setLocale middleware, Str, and Time", () => {
+describe("@tarva/core — Translator (Lang), setLocale middleware, Str, and Time", () => {
   it("translates with casing replacements, fallback locales, pipe pluralization, and request-scoped locale", async () => {
     const lang = new Translator("en", "en")
       .addMessages("en", {
@@ -26,7 +26,7 @@ describe("@seroni/core — Translator (Lang), setLocale middleware, Str, and Tim
       .withMiddleware((m) => m.append(setLocale(lang, { supported: ["en", "af"] })))
       .withRouting((r) => {
         r.get("/greet", () =>
-          SeroniResponse.json({
+          TarvaResponse.json({
             locale: lang.getLocale(),
             msg: lang.get("welcome", { name: "Andrew" }),
           }),
@@ -47,8 +47,8 @@ describe("@seroni/core — Translator (Lang), setLocale middleware, Str, and Tim
     await app.close();
   });
 
-  it("provides Str and Time helpers matching Seroni Java", () => {
-    assert.equal(Str.slug("Seroni Java & TypeScript!"), "seroni-java-typescript");
+  it("provides Str and Time helpers matching Tarva Java", () => {
+    assert.equal(Str.slug("Tarva Java & TypeScript!"), "tarva-java-typescript");
     assert.equal(Str.snake("OrderLineItem"), "order_line_item");
     assert.equal(Str.kebab("OrderLineItem"), "order-line-item");
     assert.equal(Str.camel("order_line_item"), "orderLineItem");

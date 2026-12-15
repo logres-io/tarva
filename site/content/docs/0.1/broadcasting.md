@@ -5,7 +5,7 @@ lead: Real-time WebSockets speaking the Pusher / Laravel Reverb v7 protocol with
 
 ## Reverb / Pusher Protocol v7
 
-Seroni implements the Pusher / Laravel Reverb v7 wire protocol directly inside `seroni-http-vertx` (`/app/{appKey}`) with optional Redis Pub/Sub multi-node fan-out (`RedisBroadcaster`) and full HMAC-SHA256 channel authentication (`/broadcasting/auth`) for `private-*` and `presence-*` channels.
+Tarva implements the Pusher / Laravel Reverb v7 wire protocol directly inside `tarva-http-vertx` (`/app/{appKey}`) with optional Redis Pub/Sub multi-node fan-out (`RedisBroadcaster`) and full HMAC-SHA256 channel authentication (`/broadcasting/auth`) for `private-*` and `presence-*` channels.
 
 :::tabs
 ```java Java 27
@@ -24,7 +24,7 @@ const broadcast = new BroadcastManager(appKey, appSecret);
 // Authenticate private/presence WebSocket subscriptions:
 router.post("/broadcasting/auth", (req) => {
   const { socket_id, channel_name } = req.json<{ socket_id: string; channel_name: string }>();
-  return SeroniResponse.json(broadcast.authenticateChannel(socket_id, channel_name));
+  return TarvaResponse.json(broadcast.authenticateChannel(socket_id, channel_name));
 });
 
 await broadcast.publish("private-orders.42", "OrderShipped", { tracking: "TRK-991" });

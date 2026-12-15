@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { SeroniRequest } from "@seroni/core";
+import type { TarvaRequest } from "@tarva/core";
 import { UI_ASSETS_DIR } from "./assets.js";
 
 export interface DesignToken {
@@ -43,7 +43,7 @@ export class ThemeValues {
   ) {
     for (const [k, v] of [...Object.entries(light), ...Object.entries(dark)]) {
       if (!ThemeTokens.isValid(k)) {
-        throw new Error(`Unknown Seroni design token: "${k}"`);
+        throw new Error(`Unknown Tarva design token: "${k}"`);
       }
       if (!SAFE_CSS_VALUE.test(v)) {
         throw new Error(`Unsafe CSS value for token "${k}": "${v}"`);
@@ -68,9 +68,9 @@ export class ThemeValues {
 export type ThemeMode = "light" | "dark" | "system";
 
 export const ClientTheme = {
-  cookieName: "seroni_theme",
+  cookieName: "tarva_theme",
 
-  resolve(req: SeroniRequest): ThemeMode {
+  resolve(req: TarvaRequest): ThemeMode {
     const val = (req.query("theme") ?? req.cookie(ClientTheme.cookieName) ?? "system").toLowerCase();
     if (val === "light" || val === "dark" || val === "system") return val;
     return "system";

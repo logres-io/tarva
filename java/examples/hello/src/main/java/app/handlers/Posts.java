@@ -5,11 +5,11 @@ import app.http.requests.UpdatePost;
 import app.models.Post;
 import app.models.Post_;
 import app.services.Services;
-import dev.seroni.database.Values;
-import dev.seroni.database.model.Models;
-import dev.seroni.database.pagination.Page;
-import dev.seroni.http.Request;
-import dev.seroni.http.Response;
+import dev.tarva.database.Values;
+import dev.tarva.database.model.Models;
+import dev.tarva.database.pagination.Page;
+import dev.tarva.http.Request;
+import dev.tarva.http.Response;
 
 /// Post handlers.
 public final class Posts {

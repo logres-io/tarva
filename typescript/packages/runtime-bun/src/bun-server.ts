@@ -5,8 +5,8 @@ import type {
   ServeOptions,
   ServerAdapter,
   StreamWriter,
-} from "@seroni/core";
-import { SeroniRequest } from "@seroni/core";
+} from "@tarva/core";
+import { TarvaRequest } from "@tarva/core";
 
 const UTF8_ENCODER = new TextEncoder();
 
@@ -34,7 +34,7 @@ export class BunServerAdapter implements ServerAdapter {
             : new Uint8Array(await webReq.arrayBuffer());
         const remoteAddress = srv.requestIP(webReq)?.address;
 
-        const req = new SeroniRequest({ method, target, headers, body, remoteAddress });
+        const req = new TarvaRequest({ method, target, headers, body, remoteAddress });
         const res = await dispatcher(req);
 
         const outHeaders = new Headers();

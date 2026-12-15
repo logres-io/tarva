@@ -5,7 +5,7 @@ lead: Separate B2C Customers, B2B Workforce (Entra ID / OIDC), and M2M Applicati
 
 ## The Sealed `Principal` Hierarchy
 
-Instead of cramming end-users, internal employees, and service-to-service API tokens into a single `users` table, Seroni models identity as a **sealed union** of three distinct principal types:
+Instead of cramming end-users, internal employees, and service-to-service API tokens into a single `users` table, Tarva models identity as a **sealed union** of three distinct principal types:
 
 | Principal | Audience | Typical Source |
 |---|---|---|

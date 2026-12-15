@@ -8,7 +8,7 @@ lead: RFC 6238 TOTP authenticator codes, recovery code generation, and RequireTw
 :::tabs
 ```java Java 27
 String secret = Totp.generateSecret();
-String uri = Totp.otpauthUri("Seroni", user.email(), secret);
+String uri = Totp.otpauthUri("Tarva", user.email(), secret);
 List<String> recovery = Totp.generateRecoveryCodes(8);
 
 if (Totp.verify(secret, submittedCode, clock)) {
@@ -17,7 +17,7 @@ if (Totp.verify(secret, submittedCode, clock)) {
 ```
 ```ts TypeScript
 const secret = Totp.generateSecret();
-const uri = Totp.otpauthUri("Seroni", user.email, secret);
+const uri = Totp.otpauthUri("Tarva", user.email, secret);
 const recovery = Totp.generateRecoveryCodes(8);
 
 if (Totp.verify(secret, submittedCode)) {

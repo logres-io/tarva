@@ -1,6 +1,6 @@
 package app.database.migrations;
 
-import dev.seroni.database.schema.Schema;
+import dev.tarva.database.schema.Schema;
 
 /// Creates `comments`.
 final class CreateCommentsTable {

@@ -1,5 +1,5 @@
 {
-  "name": "@seroni/ui",
+  "name": "@tarva/ui",
   "version": "0.1.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -11,11 +11,11 @@
     }
   },
   "dependencies": {
-    "@seroni/async": "workspace:*",
-    "@seroni/core": "workspace:*"
+    "@tarva/async": "workspace:*",
+    "@tarva/core": "workspace:*"
   },
   "devDependencies": {
-    "@seroni/runtime": "workspace:*",
-    "@seroni/testing": "workspace:*"
+    "@tarva/runtime": "workspace:*",
+    "@tarva/testing": "workspace:*"
   }
 }

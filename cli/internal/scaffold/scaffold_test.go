@@ -37,7 +37,7 @@ func TestCreateScaffoldsCompleteProjectWithAppKeyAndArtisanShim(t *testing.T) {
 		t.Fatalf(".env missing postgres URL:\n%s", envText)
 	}
 
-	for _, shim := range []string{"artisan", "seroni"} {
+	for _, shim := range []string{"artisan", "tarva"} {
 		shimInfo, err := os.Stat(filepath.Join(dir, shim))
 		if err != nil {
 			t.Fatal(err)
@@ -84,7 +84,7 @@ func TestCreateScaffoldsTheInertiaReactStarter(t *testing.T) {
 	contains("vite.config.ts", `input: ['resources/css/app.css', 'resources/js/app.tsx']`, "inertia()", "react()", "tailwindcss()")
 	contains("tsconfig.json", `"jsx": "react-jsx"`)
 	contains("resources/views/app.jte",
-		"@param dev.seroni.inertia.InertiaRoot page",
+		"@param dev.tarva.inertia.InertiaRoot page",
 		`${lv.vite("resources/js/app.tsx", "resources/js/pages/" + page.component() + ".tsx")}`,
 		"${lv.raw(page.head())}", "${lv.raw(page.body())}")
 	contains("resources/js/app.tsx", "createInertiaApp", "serverHead: true")
@@ -93,7 +93,7 @@ func TestCreateScaffoldsTheInertiaReactStarter(t *testing.T) {
 	contains("resources/css/app.css", "@import 'tailwindcss';")
 	contains("public/robots.txt", "User-agent: *")
 	contains(".gitignore", "node_modules/", "public/build/", "public/hot")
-	contains("build.gradle.kts", "dev.seroni:seroni-bom:", "dev.seroni:seroni-views")
+	contains("build.gradle.kts", "dev.tarva:tarva-bom:", "dev.tarva:tarva-views")
 	contains("src/main/java/app/bootstrap/App.java",
 		`InertiaMiddleware.builder().errorPage("Error").build()`, `.appendToGroup("web", "inertia")`,
 		`JteViews.directory(Path.of("resources/views"))`)
@@ -194,8 +194,8 @@ func TestCreateScaffoldsTheDatastarUiStarter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(buildBytes), "dev.seroni:seroni-ui") {
-		t.Fatalf("build.gradle.kts missing seroni-ui:\n%s", buildBytes)
+	if !strings.Contains(string(buildBytes), "dev.tarva:tarva-ui") {
+		t.Fatalf("build.gradle.kts missing tarva-ui:\n%s", buildBytes)
 	}
 	webBytes, err := os.ReadFile(filepath.Join(dir, "src/main/java/app/routes/Web.java"))
 	if err != nil {
@@ -225,8 +225,8 @@ func TestCreateScaffoldsTypeScriptStarter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(pkg), `"@seroni/runtime"`) || !strings.Contains(string(pkg), `"runtime": "bun"`) {
-		t.Fatalf("package.json missing @seroni/runtime or bun runtime:\n%s", pkg)
+	if !strings.Contains(string(pkg), `"@tarva/runtime"`) || !strings.Contains(string(pkg), `"runtime": "bun"`) {
+		t.Fatalf("package.json missing @tarva/runtime or bun runtime:\n%s", pkg)
 	}
 	for _, rel := range []string{"src/app.ts", "src/main.ts", "test/app.test.ts", "tsconfig.json", ".env"} {
 		if _, err := os.Stat(filepath.Join(dir, rel)); err != nil {

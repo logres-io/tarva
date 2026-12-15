@@ -5,7 +5,7 @@ lead: First-class FIPS 204 ML-DSA, Ed25519+ML-DSA-65 hybrid signatures, FIPS 203
 
 ## Supported Algorithms
 
-Seroni Java uses **JDK 27's native JCA** (`ML-DSA`, `ML-KEM`, `Ed25519`), while Seroni TypeScript uses audited pure-JS **`@noble/post-quantum`** (fully Bun AOT compatible) with **identical wire formats** across both languages:
+Tarva Java uses **JDK 27's native JCA** (`ML-DSA`, `ML-KEM`, `Ed25519`), while Tarva TypeScript uses audited pure-JS **`@noble/post-quantum`** (fully Bun AOT compatible) with **identical wire formats** across both languages:
 
 | Algorithm | Standard | Use Case |
 |---|---|---|
@@ -14,7 +14,7 @@ Seroni Java uses **JDK 27's native JCA** (`ML-DSA`, `ML-KEM`, `Ed25519`), while 
 | `Ed25519+ML-DSA-65` | Hybrid | **Default recommendation** — requires *both* classical and PQ signatures to pass |
 | `ML-KEM-768` / `1024` | NIST FIPS 203 | Hybrid key encapsulation paired with `AES-256-GCM` (`PqEnvelope`) |
 
-## Detached Signed Exports (`seroni-signed-export/v1`)
+## Detached Signed Exports (`tarva-signed-export/v1`)
 
 Sign CSV, JSON, PDF, or audit-log exports with a detached JSON manifest (`ExportSignatureManifest`) verifiable across both Java and TypeScript services via a rotated `SigningKeyRing`:
 
@@ -42,7 +42,7 @@ const valid = ExportSigner.verifyBytes(ring, csvBytes, manifest);
 
 ## Post-Quantum Envelope Encryption (`PqEnvelope`)
 
-Encrypt payloads to a recipient's `ML-KEM-768` or `ML-KEM-1024` public key (`seroni-pq-envelope/v1`):
+Encrypt payloads to a recipient's `ML-KEM-768` or `ML-KEM-1024` public key (`tarva-pq-envelope/v1`):
 
 ```ts
 const recipient = PqEnvelope.generateKeyPair("ML-KEM-768");

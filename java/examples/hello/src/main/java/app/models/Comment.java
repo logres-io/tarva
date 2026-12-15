@@ -1,7 +1,7 @@
 package app.models;
 
-import dev.seroni.database.model.BelongsTo;
-import dev.seroni.database.model.Model;
+import dev.tarva.database.model.BelongsTo;
+import dev.tarva.database.model.Model;
 import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 

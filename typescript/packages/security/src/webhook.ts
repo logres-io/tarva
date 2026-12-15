@@ -1,13 +1,13 @@
 import { createHmac } from "node:crypto";
-import { Current, HttpException, type Middleware } from "@seroni/core";
+import { Current, HttpException, type Middleware } from "@tarva/core";
 import { constantTimeEquals } from "./crypto.js";
 import type { SigningKeyPair, SigningKeyRing } from "./pq.js";
 
 export const WEBHOOK_HEADERS = {
-  timestamp: "X-Seroni-Timestamp",
-  signature: "X-Seroni-Signature",
-  algorithm: "X-Seroni-Signature-Alg",
-  keyId: "X-Seroni-Key-Id",
+  timestamp: "X-Tarva-Timestamp",
+  signature: "X-Tarva-Signature",
+  algorithm: "X-Tarva-Signature-Alg",
+  keyId: "X-Tarva-Key-Id",
 } as const;
 
 export interface WebhookSignature {
@@ -49,8 +49,8 @@ function withinTolerance(timestamp: number, toleranceSeconds: number, now?: Date
 }
 
 /**
- * Signed webhooks wire-compatible with Seroni Java (`X-Seroni-Timestamp`, `X-Seroni-Signature`,
- * `X-Seroni-Signature-Alg`, `X-Seroni-Key-Id`). Supports dual-secret HMAC-SHA256 rotation and
+ * Signed webhooks wire-compatible with Tarva Java (`X-Tarva-Timestamp`, `X-Tarva-Signature`,
+ * `X-Tarva-Signature-Alg`, `X-Tarva-Key-Id`). Supports dual-secret HMAC-SHA256 rotation and
  * Ed25519 / ML-DSA-* / Hybrid asymmetric signatures.
  */
 export const WebhookSigner = {
