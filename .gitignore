@@ -1,9 +1,9 @@
 .gradle/
-.seroni/
+.tarva/
 build/
 .idea/
 *.iml
 .DS_Store
 .env
 !.env.example
-cli/seroni
+cli/tarva
