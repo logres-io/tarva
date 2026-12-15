@@ -1,5 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { Context, Current } from "@tarva/core";
+import {
+  Context,
+  Current,
+  ServiceKey,
+  getHttpWorkerInfo,
+  shouldRunBackgroundWorkers,
+  startQueueWorker,
+  type QueueWorkerHandle,
+  type StartQueueWorkerOptions,
+} from "@tarva/core";
 import { DB, Schema, type Database } from "@tarva/database";
 
 export interface JobContextSnapshot {
@@ -480,6 +489,174 @@ export class QueueManager {
     let count = 0;
     while (await this.workOnce(queue)) count++;
     return count;
+  }
+
+  /** Creates a polling `QueueWorker` bound to this `QueueManager`. */
+  worker(options?: QueueWorkerOptions): QueueWorker {
+    return new QueueWorker(this, options);
+  }
+}
+
+export const QUEUE_KEY = ServiceKey.create<QueueManager>("tarva.queue");
+
+export interface QueueWorkerOptions {
+  /** Queue names polled in priority order (default: `["default"]`). */
+  readonly queues?: readonly string[];
+  /** Sleep interval between empty polls in milliseconds (default: 100). */
+  readonly pollIntervalMs?: number;
+  /** Optional maximum number of jobs to process before stopping. */
+  readonly maxJobs?: number;
+  /** Stop automatically once all queues are empty (default: false). */
+  readonly stopWhenEmpty?: boolean;
+  /** Error callback when polling itself throws (job failures are handled by retry/fail). */
+  readonly onError?: (error: Error) => void;
+  /** Bypass multi-worker HTTP skip guard (default: false). */
+  readonly force?: boolean;
+}
+
+function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    timer.unref?.();
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/**
+ * Continuous queue consumer with graceful shutdown and automatic multi-worker HTTP
+ * coordination (skips inside HTTP workers so jobs run once). For full event-loop isolation
+ * under heavy job bursts, use `QueueWorker.isolated(...)` or `app.queue({ isolate: "thread" })`.
+ */
+export class QueueWorker {
+  private readonly queues: readonly string[];
+  private readonly pollIntervalMs: number;
+  private readonly maxJobs: number | undefined;
+  private readonly stopWhenEmpty: boolean;
+  private readonly onError: ((error: Error) => void) | undefined;
+  private readonly force: boolean;
+
+  private ac: AbortController | undefined;
+  private loopPromise: Promise<void> | undefined;
+  private processedCount = 0;
+
+  constructor(
+    private readonly queue: QueueManager,
+    options: QueueWorkerOptions = {},
+  ) {
+    this.queues = options.queues && options.queues.length > 0 ? [...options.queues] : ["default"];
+    this.pollIntervalMs = Math.max(5, options.pollIntervalMs ?? 100);
+    this.maxJobs = options.maxJobs;
+    this.stopWhenEmpty = options.stopWhenEmpty ?? false;
+    this.onError = options.onError;
+    this.force = options.force ?? false;
+  }
+
+  get running(): boolean {
+    return this.loopPromise !== undefined && !(this.ac?.signal.aborted ?? true);
+  }
+
+  get processed(): number {
+    return this.processedCount;
+  }
+
+  /** Launches a dedicated isolated queue worker (`node:worker_threads` thread by default). */
+  static isolated(options: StartQueueWorkerOptions): Promise<QueueWorkerHandle> {
+    return startQueueWorker({
+      isolate: "thread",
+      ...options,
+    });
+  }
+
+  /** Starts polling queues; returns a handle whose `close()` drains the in-flight job cleanly. */
+  async start(externalSignal?: AbortSignal): Promise<QueueWorkerHandle> {
+    const info = getHttpWorkerInfo();
+    if (!shouldRunBackgroundWorkers() && !this.force) {
+      return {
+        active: false,
+        skipped: true,
+        mode: "inline",
+        role: info.role,
+        postMessage() {},
+        close: async () => {},
+      };
+    }
+
+    if (this.loopPromise) {
+      return {
+        active: true,
+        skipped: false,
+        mode: "inline",
+        role: info.role,
+        postMessage() {},
+        close: () => this.stop(),
+      };
+    }
+
+    const ac = new AbortController();
+    this.ac = ac;
+
+    const onExternalAbort = () => ac.abort();
+    if (externalSignal) {
+      if (externalSignal.aborted) ac.abort();
+      else externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+
+    this.loopPromise = (async () => {
+      try {
+        while (!ac.signal.aborted) {
+          let worked = false;
+          for (const q of this.queues) {
+            if (ac.signal.aborted) break;
+            try {
+              if (await this.queue.workOnce(q)) {
+                this.processedCount++;
+                worked = true;
+                break;
+              }
+            } catch (err) {
+              this.onError?.(err instanceof Error ? err : new Error(String(err)));
+            }
+          }
+
+          if (this.maxJobs !== undefined && this.processedCount >= this.maxJobs) {
+            break;
+          }
+          if (!worked) {
+            if (this.stopWhenEmpty) break;
+            await sleepAbortable(this.pollIntervalMs, ac.signal);
+          }
+        }
+      } finally {
+        externalSignal?.removeEventListener("abort", onExternalAbort);
+      }
+    })();
+
+    return {
+      active: true,
+      skipped: false,
+      mode: "inline",
+      role: info.role,
+      postMessage() {},
+      close: () => this.stop(),
+    };
+  }
+
+  /** Gracefully stops polling and waits for any currently executing job to finish. */
+  async stop(): Promise<void> {
+    this.ac?.abort();
+    const p = this.loopPromise;
+    if (p) {
+      await p;
+      this.loopPromise = undefined;
+    }
   }
 }
 

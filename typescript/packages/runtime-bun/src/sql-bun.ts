@@ -1,3 +1,4 @@
+import { getHttpWorkerInfo, splitPoolSize } from "@tarva/core";
 import {
   Database,
   normalizeSqlParam,
@@ -237,6 +238,28 @@ class BunNativeSqlDriver implements SqlDriver {
   }
 }
 
+export interface OpenDatabaseOptions {
+  /** Override connection pool size (bypasses `DB_MAX_CONNECTIONS` and automatic worker pool splitting). */
+  maxConnections?: number;
+}
+
+function resolvePoolMax(maxConnections?: number): number {
+  if (maxConnections !== undefined) {
+    return Math.max(1, Math.floor(maxConnections));
+  }
+  const envMax = Number(process.env["DB_MAX_CONNECTIONS"] ?? 16);
+  const baseMax = Number.isFinite(envMax) && envMax > 0 ? Math.floor(envMax) : 16;
+  const workerInfo = getHttpWorkerInfo();
+  if (
+    workerInfo.isWorker &&
+    workerInfo.workerCount > 1 &&
+    process.env["TARVA_DB_POOL_SPLIT"] !== "false"
+  ) {
+    return splitPoolSize(baseMax, workerInfo.workerCount);
+  }
+  return baseMax;
+}
+
 function createBunSql(dialect: SqlDialect, url: string, maxConnections?: number): SqlDriver {
   const bunGlobal = (globalThis as unknown as {
     Bun?: { SQL?: new (opts: string | { url: string; max?: number }) => BunSqlClient };
@@ -244,8 +267,7 @@ function createBunSql(dialect: SqlDialect, url: string, maxConnections?: number)
   if (!bunGlobal?.SQL) {
     throw new Error("Bun.SQL is not available in this runtime.");
   }
-  const envMax = Number(process.env["DB_MAX_CONNECTIONS"] ?? 16);
-  const max = maxConnections ?? (Number.isFinite(envMax) && envMax > 0 ? envMax : 16);
+  const max = resolvePoolMax(maxConnections);
   return new BunNativeSqlDriver(dialect, new bunGlobal.SQL({ url, max }));
 }
 
@@ -257,12 +279,15 @@ export async function openMysqlDriver(url: string, maxConnections?: number): Pro
   return createBunSql("mysql", url, maxConnections);
 }
 
-export async function openSqlDriver(url: string): Promise<SqlDriver> {
+export async function openSqlDriver(
+  url: string,
+  options?: OpenDatabaseOptions,
+): Promise<SqlDriver> {
   if (url.startsWith("postgres://") || url.startsWith("postgresql://")) {
-    return openPostgresDriver(url);
+    return openPostgresDriver(url, options?.maxConnections);
   }
   if (url.startsWith("mysql://") || url.startsWith("mariadb://")) {
-    return openMysqlDriver(url);
+    return openMysqlDriver(url, options?.maxConnections);
   }
   return openSqliteDriver(url);
 }
@@ -271,6 +296,9 @@ export async function openSqlite(filename = ":memory:"): Promise<Database> {
   return new Database(await openSqliteDriver(filename));
 }
 
-export async function openDatabase(url: string): Promise<Database> {
-  return new Database(await openSqlDriver(url));
+export async function openDatabase(
+  url: string,
+  options?: OpenDatabaseOptions,
+): Promise<Database> {
+  return new Database(await openSqlDriver(url, options));
 }

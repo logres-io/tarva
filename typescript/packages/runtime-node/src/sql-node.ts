@@ -1,3 +1,4 @@
+import { getHttpWorkerInfo, splitPoolSize } from "@tarva/core";
 import {
   Database,
   normalizeSqlParam,
@@ -218,14 +219,35 @@ class NodePostgresDriver implements SqlDriver {
   }
 }
 
+export interface OpenDatabaseOptions {
+  /** Override connection pool size (bypasses `DB_MAX_CONNECTIONS` and automatic worker pool splitting). */
+  maxConnections?: number;
+}
+
+function resolvePoolMax(maxConnections?: number): number {
+  if (maxConnections !== undefined) {
+    return Math.max(1, Math.floor(maxConnections));
+  }
+  const envMax = Number(process.env["DB_MAX_CONNECTIONS"] ?? 16);
+  const baseMax = Number.isFinite(envMax) && envMax > 0 ? Math.floor(envMax) : 16;
+  const workerInfo = getHttpWorkerInfo();
+  if (
+    workerInfo.isWorker &&
+    workerInfo.workerCount > 1 &&
+    process.env["TARVA_DB_POOL_SPLIT"] !== "false"
+  ) {
+    return splitPoolSize(baseMax, workerInfo.workerCount);
+  }
+  return baseMax;
+}
+
 /** Opens a PostgreSQL connection pool using `postgres` (`postgres.js`). */
 export async function openPostgresDriver(url: string, maxConnections?: number): Promise<SqlDriver> {
   const modName = "postgres";
   const mod = (await import(modName)) as {
     default: (url: string, opts?: Record<string, unknown>) => PostgresClient;
   };
-  const envMax = Number(process.env["DB_MAX_CONNECTIONS"] ?? 16);
-  const max = maxConnections ?? (Number.isFinite(envMax) && envMax > 0 ? envMax : 16);
+  const max = resolvePoolMax(maxConnections);
   const client = mod.default(url, { max, onnotice: () => {} });
   return new NodePostgresDriver(client);
 }
@@ -333,20 +355,24 @@ class NodeMysqlDriver implements SqlDriver {
 }
 
 /** Opens a MySQL/MariaDB pool using `mysql2/promise`. */
-export async function openMysqlDriver(url: string): Promise<SqlDriver> {
+export async function openMysqlDriver(url: string, maxConnections?: number): Promise<SqlDriver> {
   const modName = "mysql2/promise";
   const mod = (await import(modName)) as {
-    createPool: (uri: string) => MysqlConn;
+    createPool: (opts: string | { uri: string; connectionLimit: number }) => MysqlConn;
   };
-  return new NodeMysqlDriver(mod.createPool(url));
+  const connectionLimit = resolvePoolMax(maxConnections);
+  return new NodeMysqlDriver(mod.createPool({ uri: url, connectionLimit }));
 }
 
-export async function openSqlDriver(url: string): Promise<SqlDriver> {
+export async function openSqlDriver(
+  url: string,
+  options?: OpenDatabaseOptions,
+): Promise<SqlDriver> {
   if (url.startsWith("postgres://") || url.startsWith("postgresql://")) {
-    return openPostgresDriver(url);
+    return openPostgresDriver(url, options?.maxConnections);
   }
   if (url.startsWith("mysql://") || url.startsWith("mariadb://")) {
-    return openMysqlDriver(url);
+    return openMysqlDriver(url, options?.maxConnections);
   }
   return openSqliteDriver(url);
 }
@@ -355,6 +381,9 @@ export async function openSqlite(filename = ":memory:"): Promise<Database> {
   return new Database(await openSqliteDriver(filename));
 }
 
-export async function openDatabase(url: string): Promise<Database> {
-  return new Database(await openSqlDriver(url));
+export async function openDatabase(
+  url: string,
+  options?: OpenDatabaseOptions,
+): Promise<Database> {
+  return new Database(await openSqlDriver(url, options));
 }

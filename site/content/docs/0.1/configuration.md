@@ -14,6 +14,7 @@ APP_DEBUG=true
 APP_KEY=base64:...
 HTTP_HOST=127.0.0.1
 HTTP_PORT=8000
+HTTP_WORKERS=1
 DATABASE_URL=sqlite:./storage/app.db
 DB_MAX_CONNECTIONS=16
 ```
@@ -48,6 +49,9 @@ const stripeKey = ctx.config.require("STRIPE_SECRET");
 | `HTTP_EVENT_LOOPS` | `2` (≥4 cores) | Vert.x Netty event loop count (Java) |
 | `IO_TRANSPORT` | `nio` | Netty transport on Linux (`nio`, `epoll`, `io_uring`) |
 | `HTTP_ENGINE` | `uws` | Node.js HTTP engine override (`uws` or `node`) |
+| `HTTP_WORKERS` | `1` | TypeScript HTTP worker count (`1`, integer `N`, or `auto` using cgroup-aware cores) |
+| `CPU_POOL_SIZE` | `auto` | Default worker thread count for `app.cpu()` / `CpuPool` (`auto` or integer `N`) |
 | `DATABASE_URL` | `sqlite:...` | Primary SQL connection URI (`sqlite:`, `postgres://`, `mysql://`) |
 | `DB_READ_URL` | — | Optional read-replica connection URI |
-| `DB_MAX_CONNECTIONS` | `16` | Connection pool size |
+| `DB_MAX_CONNECTIONS` | `16` | Total connection pool budget (auto-split across `HTTP_WORKERS > 1`) |
+| `TARVA_DB_POOL_SPLIT` | `true` | Set to `false` to disable automatic per-worker DB pool splitting |

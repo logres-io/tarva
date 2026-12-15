@@ -1,15 +1,29 @@
 import { randomUUID } from "node:crypto";
 import type { Clock } from "./clock.js";
 import { SystemClock } from "./clock.js";
+import {
+  CPU_POOL_KEY,
+  CpuPool,
+  createCpuPool,
+  type CpuPoolOptions,
+  type CpuRunOptions,
+  type CpuTaskFn,
+} from "./cpu-pool.js";
 import { Config, Env } from "./env.js";
 import { MiddlewareRegistry } from "./http/middleware.js";
 import { composeMiddleware, Router, RouteTable } from "./http/router.js";
 import type { Handler, Middleware, TarvaRequest } from "./http/types.js";
 import { HttpException, TarvaResponse, ValidationException } from "./http/types.js";
+import {
+  startQueueWorker,
+  type QueueWorkerHandle,
+  type StartQueueWorkerOptions,
+} from "./isolated-worker.js";
 import { Logger } from "./logging.js";
 import type { ScopeFrame, ServiceKey } from "./scope.js";
 import { createContextBag, SCOPE } from "./scope.js";
 import type { RunningServer, ServeOptions, ServerFactory } from "./server.js";
+import { isQueueWorker, resolveWorkerCount } from "./workers.js";
 
 export interface BootContext {
   readonly config: Config;
@@ -33,6 +47,7 @@ export class ApplicationBuilder {
   private readonly middlewareRegistry = new MiddlewareRegistry();
   private readonly router = new Router();
   private serverFactory?: ServerFactory;
+  private cpuPoolConfig?: CpuPoolOptions | CpuPool;
 
   constructor(env: Env) {
     this.config = new Config(env);
@@ -63,6 +78,12 @@ export class ApplicationBuilder {
     return this;
   }
 
+  /** Configures the application's worker-thread CPU offload pool (auto-closed on `app.close()`). */
+  withCpuPool(poolOrOptions: CpuPoolOptions | CpuPool = {}): this {
+    this.cpuPoolConfig = poolOrOptions;
+    return this;
+  }
+
   build(): Application {
     const logger = Logger.fromConfig(this.config, this.appClock);
     const services = new Map<symbol, unknown>();
@@ -90,6 +111,21 @@ export class ApplicationBuilder {
     const routeTable = this.router.compile(this.middlewareRegistry);
     const globalMw = this.middlewareRegistry.resolve(this.middlewareRegistry.global());
 
+    let configuredCpuPool: CpuPool | undefined;
+    let lazyCpuPoolOptions: CpuPoolOptions | undefined;
+    if (this.cpuPoolConfig instanceof CpuPool) {
+      configuredCpuPool = this.cpuPoolConfig;
+      services.set(CPU_POOL_KEY.id, configuredCpuPool);
+      closeHooks.push(() => configuredCpuPool!.close());
+    } else if (this.cpuPoolConfig !== undefined) {
+      lazyCpuPoolOptions = this.cpuPoolConfig;
+      if (this.cpuPoolConfig.eager) {
+        configuredCpuPool = createCpuPool(this.cpuPoolConfig);
+        services.set(CPU_POOL_KEY.id, configuredCpuPool);
+        closeHooks.push(() => configuredCpuPool!.close());
+      }
+    }
+
     return new Application(
       this.config,
       this.appClock,
@@ -99,6 +135,8 @@ export class ApplicationBuilder {
       globalMw,
       closeHooks,
       this.serverFactory,
+      configuredCpuPool,
+      lazyCpuPoolOptions,
     );
   }
 }
@@ -110,6 +148,7 @@ export class Application {
   readonly logRequests: boolean;
 
   private readonly pipeline: Handler;
+  private cpuPoolInstance?: CpuPool;
 
   constructor(
     readonly config: Config,
@@ -120,12 +159,15 @@ export class Application {
     globalMiddleware: readonly Middleware[],
     private readonly closeHooks: Array<() => void | Promise<void>>,
     private readonly serverFactory?: ServerFactory,
+    initialCpuPool?: CpuPool,
+    private readonly cpuPoolOptions?: CpuPoolOptions,
   ) {
     this.name = config.string("APP_NAME", "Tarva");
     this.env = config.string("APP_ENV", "local");
     this.debug = config.bool("APP_DEBUG", this.env !== "production");
     this.logRequests = config.bool("LOG_REQUESTS", this.env !== "testing");
     this.pipeline = composeMiddleware(globalMiddleware, (req) => this.dispatch(req));
+    this.cpuPoolInstance = initialCpuPool;
   }
 
   static configure(env: Env = Env.system()): ApplicationBuilder {
@@ -195,15 +237,79 @@ export class Application {
     return response;
   }
 
-  /** Starts the configured HTTP server (`@tarva/runtime` → uWebSockets.js on Node, Bun.serve on Bun). */
+  /**
+   * Starts the configured HTTP server (`@tarva/runtime` → uWebSockets.js on Node, Bun.serve on Bun).
+   * Respects `options.workers` or `HTTP_WORKERS` (`1`, `N`, or `"auto"`).
+   * In a dedicated queue worker process (`TARVA_WORKER_ROLE=queue`), skips binding HTTP cleanly.
+   */
   async serve(options?: ServeOptions): Promise<RunningServer> {
     if (!this.serverFactory) {
       throw new Error("no HTTP server configured: call .withServer(defaultServer()) on ApplicationBuilder");
     }
     const host = options?.host ?? this.config.string("HTTP_HOST", "127.0.0.1");
     const port = options?.port ?? this.config.int("HTTP_PORT", 8000);
+    if (isQueueWorker()) {
+      return {
+        engine: "queue-worker",
+        host,
+        port,
+        url: "",
+        workers: 0,
+        close: async () => {},
+      };
+    }
+    const rawWorkers = options?.workers ?? (this.config.string("HTTP_WORKERS", "") || undefined);
+    const workers = resolveWorkerCount(rawWorkers);
     const adapter = this.serverFactory();
-    return adapter.listen((req) => this.handle(req), { host, port });
+    return adapter.listen((req) => this.handle(req), {
+      ...options,
+      host,
+      port,
+      workers,
+    });
+  }
+
+  /** Returns the application's worker-thread CPU offload pool (lazily created & wired into `app.close()`). */
+  cpuPool(): CpuPool {
+    if (!this.cpuPoolInstance) {
+      const envSizeRaw = this.config.string("CPU_POOL_SIZE", "");
+      const opts: CpuPoolOptions = {
+        ...this.cpuPoolOptions,
+      };
+      if (opts.size === undefined && envSizeRaw) {
+        opts.size = envSizeRaw.toLowerCase() === "auto" ? "auto" : resolveWorkerCount(envSizeRaw);
+      }
+      const pool = createCpuPool(opts);
+      this.cpuPoolInstance = pool;
+      this.services.set(CPU_POOL_KEY.id, pool);
+      this.closeHooks.push(() => pool.close());
+    }
+    return this.cpuPoolInstance;
+  }
+
+  /** Offloads a CPU-heavy function or registered task name to the application's worker-thread pool. */
+  cpu<I, O = unknown>(
+    fnOrTaskName: CpuTaskFn<I, O> | string,
+    input: I,
+    options?: CpuRunOptions,
+  ): Promise<O> {
+    const pool = this.cpuPool();
+    if (typeof fnOrTaskName === "string") {
+      return pool.exec<I, O>(fnOrTaskName, input, options);
+    }
+    return pool.run<I, O>(fnOrTaskName, input, options);
+  }
+
+  /**
+   * Starts a queue worker (inline, dedicated worker thread, or dedicated process) wired into
+   * `app.close()`. Automatically skips inside HTTP worker processes so jobs run once.
+   */
+  async queue(options: StartQueueWorkerOptions): Promise<QueueWorkerHandle> {
+    const handle = await startQueueWorker(options);
+    if (handle.active) {
+      this.closeHooks.push(() => handle.close());
+    }
+    return handle;
   }
 
   async close(): Promise<void> {

@@ -10,12 +10,15 @@ export {
 export {
   DatabaseQueueDriver,
   MemoryQueueDriver,
+  QUEUE_KEY,
   QueueFake,
   QueueManager,
+  QueueWorker,
   type FailedJobRecord,
   type JobContextSnapshot,
   type JobHandler,
   type QueueDriver,
+  type QueueWorkerOptions,
   type QueuedJobEnvelope,
 } from "./queue.js";
 

@@ -1,4 +1,4 @@
-import { Current } from "@tarva/core";
+import { Current, shouldRunBackgroundWorkers } from "@tarva/core";
 import type { CacheStore } from "./cache.js";
 
 /** Standard 5-field UTC cron expression matcher (`min hour dom month dow`). */
@@ -132,5 +132,52 @@ export class Scheduler {
       }
     }
     return executed;
+  }
+
+  /**
+   * Starts a periodic scheduler loop (default: 60s tick). Automatically skips inside
+   * HTTP worker processes (`TARVA_HTTP_WORKER_ID >= 1`) so scheduled tasks run once
+   * rather than duplicating across all `N` HTTP workers.
+   */
+  start(options?: {
+    intervalMs?: number;
+    onError?: (error: Error) => void;
+    force?: boolean;
+  }): { readonly active: boolean; readonly skipped: boolean; close(): Promise<void> } {
+    if (!shouldRunBackgroundWorkers() && !options?.force) {
+      return {
+        active: false,
+        skipped: true,
+        close: async () => {},
+      };
+    }
+
+    const intervalMs = Math.max(50, options?.intervalMs ?? 60_000);
+    let stopped = false;
+    let inFlight: Promise<void> | undefined;
+
+    const timer = setInterval(() => {
+      if (stopped || inFlight) return;
+      inFlight = this.runDue()
+        .then(() => {})
+        .catch((err) => {
+          options?.onError?.(err instanceof Error ? err : new Error(String(err)));
+        })
+        .finally(() => {
+          inFlight = undefined;
+        });
+    }, intervalMs);
+    timer.unref?.();
+
+    return {
+      active: true,
+      skipped: false,
+      async close(): Promise<void> {
+        if (stopped) return;
+        stopped = true;
+        clearInterval(timer);
+        if (inFlight) await inFlight;
+      },
+    };
   }
 }

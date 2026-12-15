@@ -1,12 +1,16 @@
-import type {
-  HttpMethod,
-  RequestDispatcher,
-  RunningServer,
-  ServeOptions,
-  ServerAdapter,
-  StreamWriter,
+import cluster from "node:cluster";
+import {
+  TarvaRequest,
+  getHttpWorkerInfo,
+  resolveWorkerCount,
+  type HttpMethod,
+  type RequestDispatcher,
+  type RunningServer,
+  type ServeOptions,
+  type ServerAdapter,
+  type StreamWriter,
 } from "@tarva/core";
-import { TarvaRequest } from "@tarva/core";
+import { notifyNodeWorkerReady, startNodeClusterPrimary } from "./cluster-coordinator.js";
 
 interface UwsRequest {
   getMethod(): string;
@@ -29,12 +33,14 @@ interface UwsResponse {
 interface UwsApp {
   any(pattern: string, handler: (res: UwsResponse, req: UwsRequest) => void): UwsApp;
   listen(host: string, port: number, cb: (token: unknown) => void): UwsApp;
+  listen(host: string, port: number, options: number, cb: (token: unknown) => void): UwsApp;
 }
 
 interface UwsModule {
   App(): UwsApp;
   us_listen_socket_close(token: unknown): void;
   us_socket_local_port(token: unknown): number;
+  LIBUS_LISTEN_EXCLUSIVE_PORT?: number;
 }
 
 const UTF8_DECODER = new TextDecoder();
@@ -56,9 +62,21 @@ export class UwsServerAdapter implements ServerAdapter {
 
   constructor(private readonly uws: UwsModule) {}
 
-  listen(dispatcher: RequestDispatcher, options: ServeOptions = {}): Promise<RunningServer> {
+  async listen(dispatcher: RequestDispatcher, options: ServeOptions = {}): Promise<RunningServer> {
     const host = options.host ?? "127.0.0.1";
     const port = options.port ?? 8000;
+    const workerInfo = getHttpWorkerInfo();
+    const isWorker = workerInfo.isWorker || cluster.isWorker;
+    const workers = resolveWorkerCount(
+      options.workers ?? (process.env["HTTP_WORKERS"] || undefined),
+    );
+
+    if (!isWorker && workers > 1) {
+      return startNodeClusterPrimary(this.engine, host, port, workers, options);
+    }
+
+    const reusePort = options.reusePort ?? isWorker;
+    const listenOptions = reusePort ? 0 : (this.uws.LIBUS_LISTEN_EXCLUSIVE_PORT ?? 1);
 
     return new Promise((resolve, reject) => {
       const app = this.uws.App();
@@ -158,22 +176,55 @@ export class UwsServerAdapter implements ServerAdapter {
         }
       });
 
-      app.listen(host, port, (listenToken) => {
+      const onListen = (listenToken: unknown) => {
         if (!listenToken) {
           reject(new Error(`uWebSockets.js failed to bind ${host}:${port}`));
           return;
         }
         const boundPort = this.uws.us_socket_local_port(listenToken);
+        const workerId = isWorker ? (workerInfo.workerId || cluster.worker?.id || 1) : undefined;
+
+        let closed = false;
+        const closeServer = async () => {
+          if (closed) return;
+          closed = true;
+          if (workerId !== undefined) {
+            process.off("SIGTERM", onWorkerSignal);
+            process.off("SIGINT", onWorkerSignal);
+          }
+          this.uws.us_listen_socket_close(listenToken);
+        };
+
+        const onWorkerSignal = (sig: NodeJS.Signals) => {
+          if (process.listenerCount(sig) <= 1) {
+            void closeServer().finally(() => process.exit(0));
+          }
+        };
+
+        if (workerId !== undefined) {
+          process.on("SIGTERM", onWorkerSignal);
+          process.on("SIGINT", onWorkerSignal);
+          notifyNodeWorkerReady(workerId, boundPort, this.engine);
+        }
+
         resolve({
           engine: this.engine,
           host,
           port: boundPort,
           url: `http://${host}:${boundPort}`,
-          close: async () => {
-            this.uws.us_listen_socket_close(listenToken);
-          },
+          workers: isWorker ? workerInfo.workerCount : 1,
+          ...(workerId !== undefined ? { workerId } : {}),
+          close: closeServer,
         });
-      });
+      };
+
+      // LIBUS_LISTEN_DEFAULT (0) enables SO_REUSEPORT for multi-core workers;
+      // single-worker mode keeps default exclusive/non-shared binding cleanly.
+      if (reusePort) {
+        app.listen(host, port, 0, onListen);
+      } else {
+        app.listen(host, port, listenOptions, onListen);
+      }
     });
   }
 }
