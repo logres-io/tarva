@@ -15,6 +15,7 @@
     "laravel-go": "fam-go",
     "laravel-php": "fam-php",
     "seroni-java": "fam-seroni-java",
+    "seroni-java-native": "fam-seroni-native",
     "seroni-go": "fam-seroni-go",
     "seroni-rust": "fam-seroni-rust",
     "seroni-ts-bun": "fam-seroni-ts-bun",
@@ -24,17 +25,18 @@
   const BASE_LEGEND = [
     { cls: "fam-tarva-jvm", label: "Tarva Java JVM" },
     { cls: "fam-tarva-native", label: "Tarva Java Native PGO" },
-    { cls: "fam-tarva-ts", label: "Tarva TS (Bun)" },
+    { cls: "fam-tarva-ts", label: "Tarva TS (Bun AOT)" },
     { cls: "fam-tarva-ts-node", label: "Tarva TS (Node uWS)" },
     { cls: "fam-rust", label: "Laravel Rust" },
     { cls: "fam-go", label: "Laravel Go" },
   ];
 
   const SERONI_LEGEND = [
-    { cls: "fam-seroni-java", label: "Seroni Java" },
+    { cls: "fam-seroni-java", label: "Seroni Java JVM" },
+    { cls: "fam-seroni-native", label: "Seroni Java Native PGO" },
     { cls: "fam-seroni-go", label: "Seroni Go" },
     { cls: "fam-seroni-rust", label: "Seroni Rust" },
-    { cls: "fam-seroni-ts-bun", label: "Seroni TS (Bun)" },
+    { cls: "fam-seroni-ts-bun", label: "Seroni TS (Bun AOT)" },
     { cls: "fam-seroni-ts-node", label: "Seroni TS (Node uWS)" },
   ];
 
@@ -84,7 +86,7 @@
       <strong>Comparison caveats (Seroni vs Tarva / Laravel):</strong>
       Tarva and Laravel run with zero-overhead default middleware (no per-request correlation IDs, tracing hooks, or Prometheus histograms).
       <strong>Seroni runs with its production middleware stack enabled by default</strong> — correlation IDs, W3C <code>traceparent</code>, Prometheus HTTP/DB/pool metrics, health/drain guards, and JDBC/pgx statement instrumentation (only access log output set to <code>WARN</code>).
-      All 11 frameworks ran on the same bare-metal GCP <code>c3-standard-22-lssd</code> (Intel Xeon Sapphire Rapids + Local NVMe SSD, PostgreSQL 18.7 with <code>synchronous_commit=on</code>).
+      All 12 frameworks ran on the same bare-metal GCP <code>c3-standard-22-lssd</code> (Intel Xeon Sapphire Rapids + Local NVMe SSD, PostgreSQL 18.7 with <code>synchronous_commit=on</code>, <code>HTTP_WORKERS=auto</code> on TypeScript, <code>GOGC=400</code> on both Go variants).
     </div>`;
   }
 
@@ -467,7 +469,7 @@
             <div>
               <div class="card-kicker">Physical Memory · ${tier.label} Linux · Lower Is Better</div>
               <h3 class="chart-title">Idle vs Peak Memory Under Load</h3>
-              <p class="chart-desc">Tarva Native PGO (7 / 24–30 MB) and Tarva TS Bun/AOT (8 / 30–34 MB) stay right alongside Rust &amp; Go.</p>
+              <p class="chart-desc">Native PGO binaries (7–8 MB idle / 30–38 MB peak) stay right beside Rust and Go; multi-core TypeScript Bun AOT scales across cores in 68–140 MB.</p>
             </div>
             <div class="chart-controls">
               ${seroniToggleHtml()}
@@ -517,7 +519,7 @@
             <div>
               <div class="card-kicker">Time to First HTTP 200 · ${tier.label} Linux</div>
               <h3 class="chart-title">Cold Start-Up Latency</h3>
-              <p class="chart-desc">Native PGO (41–57 ms) and Bun / Bun AOT (49–59 ms) boot alongside Rust &amp; Go; JDK 27 AOT cuts JVM startup from ~426 ms to ~160 ms.</p>
+              <p class="chart-desc">Native PGO (68–77 ms) and Bun AOT (87–91 ms) boot alongside Rust &amp; Go.</p>
             </div>
             <div class="chart-controls">
               ${seroniToggleHtml()}
@@ -584,7 +586,7 @@
             <div>
               <div class="card-kicker">Multi-Core Scaling · 1 CPU → 2 CPUs → 4 CPUs (Linux)</div>
               <h3 class="chart-title">Core Scaling Comparison (${route.short})</h3>
-              <p class="chart-desc">Single-process TypeScript (Bun / Node) peaks right at 1–2 cores (matching or beating Rust &amp; Go on 1 CPU), while JVM and native multi-threaded runtimes scale cleanly across 4 cores.</p>
+              <p class="chart-desc">With <code>HTTP_WORKERS=auto</code> (Linux <code>SO_REUSEPORT</code>), TypeScript (Bun AOT &amp; Node uWebSockets.js) now scales cleanly from 1 → 2 → 4 cores alongside Java, Go, and Rust.</p>
             </div>
             <div class="chart-controls">
               <div class="seg-group">

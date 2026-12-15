@@ -4,7 +4,8 @@ import path from "node:path";
 const REPO_ROOT = path.resolve(import.meta.dir, "../..");
 const TARVA_OUT_PATH = path.resolve(import.meta.dir, "../public/assets/bench-data.json");
 const SERONI_DOCS_OUT_PATH = "/Users/andrewgraaff/Developer/flowcatalyst-docs/src/data/seroni-benchmarks.json";
-const SERONI_WEB_OUT_PATH = "/Users/andrewgraaff/Developer/seroni-web/assets/seroni-benchmarks.json";
+const SERONI_WEB_OUT_PATH = "/Users/andrewgraaff/Developer/tarva-web/assets/seroni-benchmarks.json";
+const LOGRES_SERONI_WEB_OUT_PATH = "/Users/andrewgraaff/Developer/logres-web/seroni/assets/seroni-benchmarks.json";
 
 interface RawEndpoint {
   requests_per_sec: number;
@@ -74,17 +75,17 @@ const CATALOG: readonly CatalogEntry[] = [
   },
   {
     id: "tarva-ts-bun",
-    aliases: ["tarva-ts-bun"],
-    name: "Tarva TS (Bun.serve + Bun.SQL)",
-    short: "Tarva TS Bun",
+    aliases: ["tarva-ts-bun-aot", "tarva-ts-bun"],
+    name: "Tarva TS (Bun AOT, multi-core SO_REUSEPORT)",
+    short: "Tarva TS Bun AOT",
     family: "tarva-ts",
-    badge: "Bun 1.4",
+    badge: "Bun 1.4 AOT",
     group: "tarva",
   },
   {
     id: "tarva-ts-node",
     aliases: ["tarva-ts-node"],
-    name: "Tarva TS (Node uWebSockets.js)",
+    name: "Tarva TS (Node uWebSockets.js, multi-core)",
     short: "Tarva TS Node",
     family: "tarva-ts-node",
     badge: "Node 24 uWS",
@@ -102,7 +103,7 @@ const CATALOG: readonly CatalogEntry[] = [
   {
     id: "laravel-go",
     aliases: ["laravel-go"],
-    name: "Laravel Go",
+    name: "Laravel Go (GOGC=400)",
     short: "Laravel Go",
     family: "laravel-go",
     badge: "Go 1.27",
@@ -112,15 +113,24 @@ const CATALOG: readonly CatalogEntry[] = [
     id: "seroni-java",
     aliases: ["seroni-java-iouring", "seroni-java"],
     name: "Seroni Java (Vert.x io_uring + VirtualConnectionPool)",
-    short: "Seroni Java",
+    short: "Seroni Java JVM",
     family: "seroni-java",
     badge: "Java 25 io_uring",
     group: "seroni",
   },
   {
+    id: "seroni-java-native",
+    aliases: ["seroni-java-native-pgo", "seroni-java-native"],
+    name: "Seroni Java (GraalVM Native PGO)",
+    short: "Seroni Native PGO",
+    family: "seroni-java-native",
+    badge: "GraalVM 25 PGO",
+    group: "seroni",
+  },
+  {
     id: "seroni-go",
     aliases: ["seroni-go-heap", "seroni-go"],
-    name: "Seroni Go (net/http + pgxpool)",
+    name: "Seroni Go (net/http + pgxpool, GOGC=400)",
     short: "Seroni Go",
     family: "seroni-go",
     badge: "Go 1.27",
@@ -137,17 +147,17 @@ const CATALOG: readonly CatalogEntry[] = [
   },
   {
     id: "seroni-ts-bun",
-    aliases: ["seroni-ts-bun"],
-    name: "Seroni TS (Bun.serve + Bun.SQL)",
-    short: "Seroni TS Bun",
+    aliases: ["seroni-ts-bun-aot", "seroni-ts-bun"],
+    name: "Seroni TS (Bun AOT, multi-core SO_REUSEPORT)",
+    short: "Seroni TS Bun AOT",
     family: "seroni-ts-bun",
-    badge: "Bun 1.4",
+    badge: "Bun 1.4 AOT",
     group: "seroni",
   },
   {
     id: "seroni-ts-node",
     aliases: ["seroni-ts-node"],
-    name: "Seroni TS (Node uWebSockets.js + postgres.js)",
+    name: "Seroni TS (Node uWebSockets.js, multi-core)",
     short: "Seroni TS Node",
     family: "seroni-ts-node",
     badge: "Node 24 uWS",
@@ -207,9 +217,9 @@ function extractTier(files: string[]) {
 }
 
 const meta = {
-  runDate: "2026-12-14",
+  runDate: "2026-12-15",
   host: "GCP c3-standard-22-lssd (Intel Xeon Platinum 8481C Sapphire Rapids, 22 vCPUs, Local NVMe SSD, Ubuntu 24.04 / Linux 7.0) · App pinned to 1, 2, or 4 CPUs · wrk on CPUs 4–7 · PostgreSQL 18.7 (synchronous_commit=on, Local NVMe) on CPUs 8–12",
-  load: "wrk -t4 -c64 -d8s --latency after 5s warmup · 0 errors across every reported run",
+  load: "wrk -t4 -c64 -d8s --latency after 10s warmup · HTTP_WORKERS=auto (SO_REUSEPORT) on TS · GOGC=400 GOMEMLIMIT=256MiB on Go · 0 errors across every reported run",
 };
 
 const tiers = [
@@ -228,9 +238,9 @@ const routes = [
 ];
 
 const byTier = {
-  "4": extractTier(["bench/results/gcp-linux-nvme/linux-4cpu/results.json"]),
-  "2": extractTier(["bench/results/gcp-linux-nvme/linux-2cpu/results.json"]),
-  "1": extractTier(["bench/results/gcp-linux-nvme/linux-1cpu/results.json"]),
+  "4": extractTier(["bench/results/gcp-linux-nvme-pass2/linux-4cpu/results.json"]),
+  "2": extractTier(["bench/results/gcp-linux-nvme-pass2/linux-2cpu/results.json"]),
+  "1": extractTier(["bench/results/gcp-linux-nvme-pass2/linux-1cpu/results.json"]),
 };
 
 const fullDataset = { meta, tiers, routes, byTier };
@@ -248,7 +258,7 @@ const seroniOnlyDataset = {
   },
 };
 
-for (const outPath of [SERONI_DOCS_OUT_PATH, SERONI_WEB_OUT_PATH]) {
+for (const outPath of [SERONI_DOCS_OUT_PATH, SERONI_WEB_OUT_PATH, LOGRES_SERONI_WEB_OUT_PATH]) {
   mkdirSync(path.dirname(outPath), { recursive: true });
   writeFileSync(outPath, JSON.stringify(seroniOnlyDataset, null, 2) + "\n");
   console.log("Wrote Seroni-only Linux NVMe dataset ->", outPath);

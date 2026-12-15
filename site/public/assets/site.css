@@ -784,6 +784,7 @@ h2:hover .heading-anchor, h3:hover .heading-anchor { opacity: 1; }
 .fam-tarva-ts { background: #7C3AED; fill: #7C3AED; }
 .fam-tarva-ts-node { background: #0284C7; fill: #0284C7; }
 .fam-seroni-java { background: #4F46E5; fill: #4F46E5; }
+.fam-seroni-native { background: #7C3AED; fill: #7C3AED; }
 .fam-seroni-go { background: #059669; fill: #059669; }
 .fam-seroni-rust { background: #EA580C; fill: #EA580C; }
 .fam-seroni-ts-bun { background: #D97706; fill: #D97706; }
@@ -796,6 +797,7 @@ h2:hover .heading-anchor, h3:hover .heading-anchor { opacity: 1; }
 [data-theme="dark"] .fam-tarva-ts { background: #A78BFA; fill: #A78BFA; }
 [data-theme="dark"] .fam-tarva-ts-node { background: #38BDF8; fill: #38BDF8; }
 [data-theme="dark"] .fam-seroni-java { background: #818CF8; fill: #818CF8; }
+[data-theme="dark"] .fam-seroni-native { background: #A78BFA; fill: #A78BFA; }
 [data-theme="dark"] .fam-seroni-go { background: #34D399; fill: #34D399; }
 [data-theme="dark"] .fam-seroni-rust { background: #FB923C; fill: #FB923C; }
 [data-theme="dark"] .fam-seroni-ts-bun { background: #FBBF24; fill: #FBBF24; }
