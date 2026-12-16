@@ -11,7 +11,9 @@ export type InertiaPropValue =
   | LazyProp
   | DeferProp
   | MergeProp
-  | AlwaysProp;
+  | AlwaysProp
+  | ScrollProp
+  | LiveProp;
 
 export class LazyProp {
   constructor(readonly evaluate: () => unknown | Promise<unknown>) {}
@@ -32,6 +34,50 @@ export class AlwaysProp {
   constructor(readonly value: unknown | (() => unknown | Promise<unknown>)) {}
 }
 
+export interface ScrollMetadata {
+  readonly pageName?: string;
+  readonly previousPage?: string | number | null;
+  readonly nextPage?: string | number | null;
+  readonly currentPage?: string | number | null;
+  readonly wrapper?: string;
+}
+
+export interface Scrollable {
+  scrollMetadata(): ScrollMetadata;
+}
+
+export class ScrollProp {
+  readonly wrapper: string;
+
+  constructor(
+    readonly value: unknown | (() => unknown | Promise<unknown>),
+    readonly metadata?: ScrollMetadata,
+    wrapper?: string,
+  ) {
+    this.wrapper = wrapper ?? metadata?.wrapper ?? "data";
+  }
+}
+
+export class LiveProp {
+  constructor(
+    readonly channel: string,
+    readonly event: string,
+    readonly value: unknown | (() => unknown | Promise<unknown>),
+  ) {}
+}
+
+export interface InertiaScrollPropMeta {
+  readonly pageName: string;
+  readonly previousPage: string | number | null;
+  readonly nextPage: string | number | null;
+  readonly currentPage: string | number | null;
+}
+
+export interface InertiaLivePropMeta {
+  readonly channel: string;
+  readonly event: string;
+}
+
 export interface InertiaPage {
   readonly component: string;
   readonly props: Record<string, unknown>;
@@ -39,6 +85,9 @@ export interface InertiaPage {
   readonly version: string;
   readonly deferredProps?: Record<string, string[]>;
   readonly mergeProps?: string[];
+  readonly prependProps?: string[];
+  readonly scrollProps?: Record<string, InertiaScrollPropMeta>;
+  readonly liveProps?: Record<string, InertiaLivePropMeta>;
 }
 
 const SHARED_PROPS_ATTR = "tarva.inertia.shared";
@@ -119,6 +168,22 @@ export const Inertia = {
     return new AlwaysProp(value);
   },
 
+  scroll(
+    value: unknown | (() => unknown | Promise<unknown>),
+    metadata?: ScrollMetadata,
+  ): ScrollProp {
+    return new ScrollProp(value, metadata);
+  },
+
+  live(
+    channel: string | { readonly name: string },
+    event: string,
+    value: unknown | (() => unknown | Promise<unknown>),
+  ): LiveProp {
+    const channelName = typeof channel === "string" ? channel : channel.name;
+    return new LiveProp(channelName, event, value);
+  },
+
   async render(
     req: TarvaRequest,
     component: string,
@@ -138,10 +203,19 @@ export const Inertia = {
     const onlyKeys = isPartial
       ? new Set(partialDataHeader.split(",").map((s) => s.trim()).filter(Boolean))
       : undefined;
+    const resetHeader = req.header("x-inertia-reset");
+    const resetKeys = resetHeader
+      ? new Set(resetHeader.split(",").map((s) => s.trim()).filter(Boolean))
+      : new Set<string>();
+    const scrollPrepend =
+      req.header("x-inertia-infinite-scroll-merge-intent")?.toLowerCase() === "prepend";
 
     const resolvedProps: Record<string, unknown> = {};
     const deferredProps: Record<string, string[]> = {};
     const mergeProps: string[] = [];
+    const prependProps: string[] = [];
+    const scrollProps: Record<string, InertiaScrollPropMeta> = {};
+    const liveProps: Record<string, InertiaLivePropMeta> = {};
 
     for (const [key, raw] of Object.entries(mergedRaw)) {
       if (raw instanceof AlwaysProp) {
@@ -175,8 +249,46 @@ export const Inertia = {
       }
 
       if (raw instanceof MergeProp) {
-        mergeProps.push(key);
+        if (!resetKeys.has(key)) {
+          mergeProps.push(key);
+        }
         resolvedProps[key] = typeof raw.value === "function" ? await (raw.value as () => unknown)() : raw.value;
+        continue;
+      }
+
+      if (raw instanceof ScrollProp) {
+        const val = typeof raw.value === "function" ? await (raw.value as () => unknown)() : raw.value;
+        resolvedProps[key] = val;
+        const meta =
+          raw.metadata ??
+          (val !== null &&
+          typeof val === "object" &&
+          typeof (val as Partial<Scrollable>).scrollMetadata === "function"
+            ? (val as Scrollable).scrollMetadata()
+            : undefined);
+        const wrapper = meta?.wrapper ?? raw.wrapper;
+        if (!resetKeys.has(key)) {
+          const targetPath = wrapper === "" ? key : `${key}.${wrapper}`;
+          if (scrollPrepend) {
+            prependProps.push(targetPath);
+          } else {
+            mergeProps.push(targetPath);
+          }
+        }
+        if (meta) {
+          scrollProps[key] = {
+            pageName: meta.pageName ?? "page",
+            previousPage: meta.previousPage ?? null,
+            nextPage: meta.nextPage ?? null,
+            currentPage: meta.currentPage ?? null,
+          };
+        }
+        continue;
+      }
+
+      if (raw instanceof LiveProp) {
+        resolvedProps[key] = typeof raw.value === "function" ? await (raw.value as () => unknown)() : raw.value;
+        liveProps[key] = { channel: raw.channel, event: raw.event };
         continue;
       }
 
@@ -190,6 +302,9 @@ export const Inertia = {
       version,
       ...(Object.keys(deferredProps).length > 0 ? { deferredProps } : {}),
       ...(mergeProps.length > 0 ? { mergeProps } : {}),
+      ...(prependProps.length > 0 ? { prependProps } : {}),
+      ...(Object.keys(scrollProps).length > 0 ? { scrollProps } : {}),
+      ...(Object.keys(liveProps).length > 0 ? { liveProps } : {}),
     };
 
     if (isInertia) {

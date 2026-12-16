@@ -50,6 +50,14 @@ public record FakeResponse(int status, List<Header> headers, byte[] body) implem
     return new FakeResponse(status, next, body);
   }
 
+  /// Appends a header without replacing existing headers of the same name (useful for `Set-Cookie`).
+  public FakeResponse withAddedHeader(String name, String value) {
+    List<Header> next = new ArrayList<>(headers.size() + 1);
+    next.addAll(headers);
+    next.add(new Header(name, value));
+    return new FakeResponse(status, next, body);
+  }
+
   public FakeResponse withBody(byte[] newBody) {
     return new FakeResponse(status, headers, newBody);
   }

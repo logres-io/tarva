@@ -3,13 +3,18 @@ title: Release Notes (main)
 lead: Upcoming changes tracked on the Tarva main development branch ahead of the next tagged release.
 ---
 
+## Shipped on `main`
+
+### TypeScript Multi-Worker Scaling (`HTTP_WORKERS`)
+- Multi-core HTTP clustering (`HTTP_WORKERS=auto|N`) across both Bun (`Bun.spawn` with `reusePort: true`) and Node.js (`node:cluster` with `SO_REUSEPORT`), saturating 4+ CPU containers alongside Tarva Java, Laravel Go, and Laravel Rust.
+
+### Full Laravel-Style HTTP Client Parity (Java 27 & TypeScript)
+- Unified fluent outbound `Http` / `PendingRequest` / `ClientResponse` / `HttpPool` / `HttpFake` APIs across both Tarva Java and `@tarva/core` TypeScript — including `withToken`, `baseUrl`, `withUrlParameters`, `asForm`, `asMultipart`, `attach`, `sink`, `Retry-After`-aware `retry` / `retryWhen`, concurrent `Http.pool(...)`, WHATWG SSE streaming (`stream().events()` / `forEachEvent()`), automatic W3C `traceparent` injection, and per-application `HttpFake` test isolation.
+
 ## Planned on `main` (Next Release)
 
 ### Java 28 Readiness (March 2027)
 - Migration of `@ValueBased` records (`Header`, `Cookie`, `WebhookSignature`, `ExportSignatureManifest`, etc.) to final JEP 401 Value Classes once finalized.
-
-### TypeScript Multi-Worker Scaling
-- Optional `HTTP_WORKERS` clustering (`reusePort: true` on Bun; `node:cluster` on Node.js) to saturate 4+ CPU containers alongside Tarva Java, Laravel Go, and Laravel Rust.
 
 ### Automated Subtree Mirrors
 - Dedicated read-only mirrors (`tarva-java`, `tarva-ts`, `tarva-cli`) published via `.github/workflows/split.yml` (`splitsh-lite`) on every push to `main` and version tag.

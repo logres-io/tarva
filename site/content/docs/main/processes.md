@@ -23,4 +23,21 @@ if (res.exitCode === 0) {
 
 ## Faking Processes in Tests
 
-Use `ProcessFake` (`Processes.fake()` in Java) to stub command outputs by prefix and assert invoked arguments without spawning real OS processes.
+Use `ProcessFake` (`ProcessFake.on(app)` in Java, `new ProcessFake()` in TypeScript) to stub command outputs by pattern/prefix and assert invoked commands without spawning real OS processes:
+
+:::tabs
+```java Java 27
+var fake = ProcessFake.on(app)
+    .preventStrayProcesses()
+    .respond("git rev-parse*", ProcessFake.result("a1b2c3d\n"));
+
+ProcessResult res = Processes.run("git", "rev-parse", "--short", "HEAD");
+fake.assertRan("git rev-parse --short HEAD");
+```
+```ts TypeScript
+const fake = new ProcessFake()
+  .stub("git rev-parse", { stdout: "a1b2c3d\n" });
+
+const res = await fake.run("git", ["rev-parse", "--short", "HEAD"]);
+```
+:::

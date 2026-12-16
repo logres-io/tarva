@@ -21,7 +21,7 @@ Application.configure(env)
 ```ts TypeScript
 Application.configure(env)
   .withMiddleware((m) => {
-    m.append(handleCors({ allowedOrigins: ["https://app.tarva.dev"] }));
+    m.append(handleCors(corsForOrigins("https://app.tarva.dev")));
     m.append(securityHeaders());
     m.alias("passport", passportGuard(passport));
     m.parameterized("scopes", (arg) => requireScopes(...arg.split(",")));

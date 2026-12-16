@@ -14,6 +14,7 @@ import { MiddlewareRegistry } from "./http/middleware.js";
 import { composeMiddleware, Router, RouteTable } from "./http/router.js";
 import type { Handler, Middleware, TarvaRequest } from "./http/types.js";
 import { HttpException, TarvaResponse, ValidationException } from "./http/types.js";
+import { HTTP_CLIENT_KEY, HttpClientService } from "./http-client/service.js";
 import {
   startQueueWorker,
   type QueueWorkerHandle,
@@ -103,6 +104,8 @@ export class ApplicationBuilder {
         closeHooks.push(hook);
       },
     };
+
+    services.set(HTTP_CLIENT_KEY.id, new HttpClientService(bootCtx.clock));
 
     for (const reg of this.serviceRegs) {
       services.set(reg.key.id, reg.factory(bootCtx));

@@ -1,21 +1,35 @@
 ---
 title: Mail & Notifications
-lead: Send transactional emails via pure-Java SMTP or pluggable mailers, route multi-channel notifications, and assert with MailFake.
+lead: Send transactional emails via zero-dependency SMTP, Resend, SES, or failover mailers, route multi-channel notifications, and assert delivery with MailFake and NotificationFake.
 ---
 
-## Sending Mail & Notifications
+## Sending Mail
+
+Both Tarva Java and `@tarva/async` provide zero-dependency mailers. TypeScript ships `SmtpMailer` (STARTTLS & implicit TLS), `ResendMailer`, `SesMailer` (signed with built-in AWS SigV4), `FailoverMailer`, and `LogMailer`.
 
 :::tabs
 ```java Java 27
-Mail.to("ada@tarva.dev")
-    .subject("Invoice #1042 Paid")
-    .html(views.renderHtml("mail/invoice", Map.of("id", 1042)))
-    .send();
+Mail.to("ada@tarva.dev").send(
+    Mail.message()
+        .subject("Invoice #1042 Paid")
+        .view("mail/invoice", Map.of("id", 1042)));
 
-// Multi-channel notifications (mail, database, SMS):
-Notify.send(user, new InvoicePaidNotification(invoice));
+// Or send a reusable Mailable / queue asynchronously:
+Mail.to("ada@tarva.dev").queue(new InvoicePaidMail(invoice));
 ```
 ```ts TypeScript
+import { FailoverMailer, ResendMailer, SesMailer, SmtpMailer } from "@tarva/async";
+
+const mailer = new FailoverMailer([
+  new ResendMailer({ apiKey: process.env.RESEND_API_KEY!, defaultFrom: "billing@tarva.dev" }),
+  new SmtpMailer({ host: "smtp.example.com", port: 587, starttls: true, username, password }),
+  new SesMailer({
+    region: "us-east-1",
+    credentials: { accessKeyId, secretAccessKey },
+    defaultFrom: "billing@tarva.dev",
+  }),
+]);
+
 await mailer.send({
   to: ["ada@tarva.dev"],
   subject: "Invoice #1042 Paid",
@@ -24,12 +38,68 @@ await mailer.send({
 ```
 :::
 
-## Testing with `MailFake`
+## Multi-Channel Notifications
 
-Swap the mailer for `MailFake` in tests and verify recipients, subjects, and content without touching an SMTP server:
+Route notifications across mail, database, Slack, and SMS channels from a single notification object:
 
-```ts
+:::tabs
+```java Java 27
+Notify.send(user, new InvoicePaidNotification(invoice));
+
+// Defer delivery until the enclosing DB.transaction(...) commits:
+Notify.sendAfterCommit(user, new InvoicePaidNotification(invoice));
+```
+```ts TypeScript
+import {
+  DatabaseNotificationChannel,
+  MailNotificationChannel,
+  NotificationManager,
+  SlackNotificationChannel,
+  SmsNotificationChannel,
+} from "@tarva/async";
+
+const notifications = new NotificationManager()
+  .register(new MailNotificationChannel(mailer))
+  .register(new DatabaseNotificationChannel(db))
+  .register(new SlackNotificationChannel(process.env.SLACK_WEBHOOK_URL))
+  .register(new SmsNotificationChannel());
+
+await notifications.send(user, {
+  type: "invoice.paid",
+  via: () => ["mail", "database"],
+  toMail: (u) => ({
+    to: [u.email!],
+    subject: "Invoice #1042 Paid",
+    text: "Thank you for your payment.",
+  }),
+  toDatabase: () => ({ invoiceId: 1042 }),
+});
+```
+:::
+
+## Testing with `MailFake` & `NotificationFake`
+
+Intercept outbound messages in tests and assert recipients, subjects, and notification types without touching an SMTP server or webhook:
+
+:::tabs
+```java Java 27
+try (var mail = MailFake.on(app)) {
+    Mail.to("ada@tarva.dev").send(
+        Mail.message().subject("Welcome").text("Hi Ada"));
+
+    mail.assertSentTo("ada@tarva.dev", e -> e.subject().equals("Welcome"));
+    mail.assertNothingQueued();
+}
+```
+```ts TypeScript
+import { MailFake, NotificationFake } from "@tarva/async";
+
 const mail = new MailFake();
 await mail.send({ to: ["ada@tarva.dev"], subject: "Welcome", text: "Hi Ada" });
 mail.assertSent((m) => m.subject === "Welcome");
+
+const notify = new NotificationFake();
+await notify.send(user, invoicePaidNotification);
+notify.assertSentTo(user.id, "invoice.paid");
 ```
+:::

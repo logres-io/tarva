@@ -7,6 +7,7 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
@@ -33,9 +34,29 @@ public record RecordedRequest(
     return null;
   }
 
+  public boolean hasHeader(String name) {
+    return header(name) != null;
+  }
+
   public boolean hasHeader(String name, String value) {
     String actual = header(name);
     return value.equals(actual);
+  }
+
+  public boolean isJson() {
+    String ct = header("Content-Type");
+    return ct != null && ct.toLowerCase(Locale.ROOT).contains("json");
+  }
+
+  public boolean isForm() {
+    String ct = header("Content-Type");
+    return ct != null
+        && ct.toLowerCase(Locale.ROOT).contains("application/x-www-form-urlencoded");
+  }
+
+  public boolean isMultipart() {
+    String ct = header("Content-Type");
+    return ct != null && ct.toLowerCase(Locale.ROOT).contains("multipart/form-data");
   }
 
   public String text() {

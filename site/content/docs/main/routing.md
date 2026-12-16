@@ -34,7 +34,7 @@ router.prefix("/api").middleware("api").group((api) => {
 
 ## Parameter Constraints
 
-Constrain route parameters with `.whereNumber("id")`, `.whereUuid("id")`, `.whereAlpha("slug")`, or `.where("code", "[A-Z]{3}")`. Non-matching values automatically fall through to `404 Not Found`.
+Constrain route parameters across both Java and TypeScript with `.whereNumber("id")`, `.whereUuid("id")`, `.whereAlpha("slug")`, `.whereAlphaNumeric("code")`, or a custom regex via `.where("code", "[A-Z]{3}")`. TypeScript's `RouteBuilder` also provides `.whereUlid("id")` and `.whereIn("status", ["open", "closed"])`. Non-matching values automatically fall through to `404 Not Found`.
 
 ## Resource & Singleton Routes (Java)
 

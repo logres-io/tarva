@@ -63,7 +63,7 @@ const app = Application.configure()
         transfer: [ab],   // Zero-copy input transfer (detaches caller buffer)
         timeoutMs: 5_000, // Terminates & replaces hung worker on timeout (504)
       });
-      return TarvaResponse.bytes(new Uint8Array(gz), 200, "application/gzip");
+      return TarvaResponse.bytes(200, new Uint8Array(gz), "application/gzip");
     });
   })
   .build();

@@ -201,5 +201,64 @@ describe("@tarva/ui — Assets, Theme, i18n, XSS-safe Kit, TarvaDashboard, and I
       .withHeaders({ "X-Inertia": "true", "X-Inertia-Version": "v-old" })
       .get("/projects");
     stale.assertStatus(409).assertHeader("X-Inertia-Location", "/projects");
+
+    // 5. Scroll & live props (Inertia v3) + TestResponse.assertInertia
+    const scrollApp = Application.configure(Env.of({ APP_ENV: "testing" }))
+      .withMiddleware((m) => m.append(inertiaMiddleware({ version: "v3" })))
+      .withRouting((r) => {
+        r.get("/feed", (req) =>
+          Inertia.render(req, "Feed/Index", {
+            posts: Inertia.scroll(
+              () => ({ data: [{ id: 1 }, { id: 2 }] }),
+              { pageName: "page", previousPage: null, currentPage: 1, nextPage: 2 },
+            ),
+            metrics: Inertia.live({ name: "dashboard.metrics" }, "MetricsUpdated", () => ({
+              online: 12,
+            })),
+          }),
+        );
+      })
+      .build();
+
+    const scrollClient = TestClient.of(scrollApp);
+
+    // Initial HTML shell works with assertInertia
+    (await scrollClient.get("/feed")).assertOk().assertInertia("Feed/Index", (props, page) => {
+      assert.deepEqual(props["metrics"], { online: 12 });
+      assert.deepEqual(page["mergeProps"], ["posts.data"]);
+      assert.deepEqual(page["scrollProps"], {
+        posts: { pageName: "page", previousPage: null, currentPage: 1, nextPage: 2 },
+      });
+      assert.deepEqual(page["liveProps"], {
+        metrics: { channel: "dashboard.metrics", event: "MetricsUpdated" },
+      });
+    });
+
+    // Prepend merge intent moves scroll target into prependProps
+    (
+      await scrollClient
+        .withHeaders({
+          "X-Inertia": "true",
+          "X-Inertia-Version": "v3",
+          "X-Inertia-Infinite-Scroll-Merge-Intent": "prepend",
+        })
+        .get("/feed")
+    )
+      .assertOk()
+      .assertJsonPath("prependProps", ["posts.data"])
+      .assertJsonPath("liveProps.metrics.event", "MetricsUpdated");
+
+    // X-Inertia-Reset omits merge/prepend target
+    const resetRes = await scrollClient
+      .withHeaders({
+        "X-Inertia": "true",
+        "X-Inertia-Version": "v3",
+        "X-Inertia-Reset": "posts",
+      })
+      .get("/feed");
+    resetRes.assertOk();
+    assert.equal("mergeProps" in resetRes.json<Record<string, unknown>>(), false);
+
+    await scrollApp.close();
   });
 });

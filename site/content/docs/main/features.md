@@ -7,7 +7,7 @@ lead: Roll out features incrementally per tenant, user, or environment with dete
 
 :::tabs
 ```java Java 27
-Feature.define("ai-copilot", (User u) -> u.plan().equals("pro"));
+Feature.defineFor("ai-copilot", User.class, u -> u.plan().equals("pro"));
 
 if (Feature.active("ai-copilot", currentUser)) {
     // render copilot UI

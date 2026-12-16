@@ -9,7 +9,7 @@ Reflection-based DI containers slow startup, break GraalVM native images, and hi
 
 :::tabs
 ```java Java 27
-public static final ServiceKey<BillingService> BILLING = ServiceKey.of("app.billing");
+public static final ServiceKey<BillingService> BILLING = ServiceKey.create("app.billing");
 
 var app = Application.configure(env)
     .withServices(Database.KEY, Database::boot)
@@ -17,7 +17,7 @@ var app = Application.configure(env)
     .build();
 
 // Anywhere inside a request, job, or app.call(...):
-BillingService billing = Current.service(BILLING);
+BillingService billing = BILLING.get();
 ```
 ```ts TypeScript
 export const BILLING = ServiceKey.create<BillingService>("app.billing");
@@ -28,7 +28,7 @@ const app = Application.configure(env)
   .build();
 
 // Anywhere inside a request, job, or app.call(...):
-const billing = Current.service(BILLING);
+const billing = BILLING.get(); // or Current.service(BILLING)
 ```
 :::
 

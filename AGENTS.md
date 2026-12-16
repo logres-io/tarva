@@ -29,8 +29,8 @@ For local variable type inference (`var`), follow OpenJDK's LVTI guidelines:
     - `Page<Post> page = Models.query(Post.class)...paginate(15)`
     - `List<Post> posts = Models.query(Post.class)...get()`
     - `Principal principal = Auth.require()`
-    - `WorkflowResult<String> res = Workflows.run(...)`
-    - `HttpResponse res = Http.withToken(...)...post(...)`
+    - `WorkflowInstance instance = Workflows.start("order-fulfillment", orderId)`
+    - `ClientResponse res = Http.withToken(...)...post(...)`
 
 ## Documentation & versioning
 

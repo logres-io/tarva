@@ -5,15 +5,20 @@ lead: Decouple domain workflows with typed events and transaction-safe AfterComm
 
 ## Dispatching & Listening
 
-Events can fire synchronously or defer automatically until the enclosing `DB.transaction(...)` commits (preventing listeners from observing uncommitted rows or firing after a rollback!):
+Events can fire synchronously or defer automatically until the enclosing `DB.transaction(...)` commits (preventing listeners from observing uncommitted rows or firing after a rollback). In Java, register listeners on `EventDispatcher.builder()` during application boot — inside a database transaction, regular listeners automatically wait until commit (use `listenAtDispatch(...)` to run immediately).
 
 :::tabs
 ```java Java 27
-Events.listen(OrderPlaced.class, event -> sendReceipt(event.orderId()));
+var app = Application.configure(env)
+    .withServices(EventDispatcher.KEY, EventDispatcher.builder()
+        .listen(OrderPlaced.class, event -> sendReceipt(event.orderId()))
+        .boot())
+    .build();
 
+// Inside a request or service:
 DB.transaction(() -> {
     Order order = Models.create(Order.class, attrs);
-    Events.dispatchAfterCommit(new OrderPlaced(order.id()));
+    Events.dispatch(new OrderPlaced(order.id())); // deferred until commit
 });
 ```
 ```ts TypeScript

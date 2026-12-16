@@ -50,6 +50,33 @@ export class RouteBuilder {
     return this.where(param, "\\d+");
   }
 
+  whereAlpha(param: string): this {
+    return this.where(param, "[A-Za-z]+");
+  }
+
+  whereAlphaNumeric(param: string): this {
+    return this.where(param, "[A-Za-z0-9]+");
+  }
+
+  whereUuid(param: string): this {
+    return this.where(
+      param,
+      "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
+    );
+  }
+
+  whereUlid(param: string): this {
+    return this.where(param, "[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}");
+  }
+
+  whereIn(param: string, values: readonly string[]): this {
+    if (values.length === 0) {
+      return this.where(param, "(?!.)");
+    }
+    const escaped = values.map((v) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    return this.where(param, `(?:${escaped.join("|")})`);
+  }
+
   maxBodyBytes(bytes: number): this {
     this.maxBody = bytes;
     return this;

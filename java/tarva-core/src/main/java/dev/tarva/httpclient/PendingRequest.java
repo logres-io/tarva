@@ -18,15 +18,20 @@ import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
@@ -42,11 +47,15 @@ public final class PendingRequest {
   private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(30);
   private static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(10);
   private static final String DEFAULT_USER_AGENT = "Tarva/0.1";
+  private static final String FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
+  private static final String JSON_CONTENT_TYPE = "application/json";
 
   private final @Nullable String baseUrl;
   private final Map<String, String> urlParams;
   private final Map<String, String> queryParams;
   private final Map<String, String> headers;
+  private final List<RequestCookie> cookies;
+  private final BodyFormat bodyFormat;
   private final Map<String, String> formFields;
   private final Map<String, Attachment> attachments;
   private final @Nullable byte[] rawBody;
@@ -58,8 +67,14 @@ public final class PendingRequest {
   private final int maxAttempts;
   private final List<Duration> retryDelays;
   private final @Nullable BiPredicate<Throwable, Integer> retryWhen;
+  private final boolean throwOnRetryFailure;
   private final boolean ensureSuccessful;
   private final boolean redactUrl;
+  private final boolean followRedirects;
+  private final @Nullable Integer maxRedirects;
+  private final boolean verifyTls;
+  private final boolean http3;
+  private final @Nullable Path sink;
   private final List<Consumer<OutgoingRequest>> beforeHooks;
   private final List<Consumer<ClientResponse>> afterHooks;
 
@@ -68,6 +83,8 @@ public final class PendingRequest {
       Map<String, String> urlParams,
       Map<String, String> queryParams,
       Map<String, String> headers,
+      List<RequestCookie> cookies,
+      BodyFormat bodyFormat,
       Map<String, String> formFields,
       Map<String, Attachment> attachments,
       @Nullable byte[] rawBody,
@@ -79,16 +96,24 @@ public final class PendingRequest {
       int maxAttempts,
       List<Duration> retryDelays,
       @Nullable BiPredicate<Throwable, Integer> retryWhen,
+      boolean throwOnRetryFailure,
       boolean ensureSuccessful,
       boolean redactUrl,
+      boolean followRedirects,
+      @Nullable Integer maxRedirects,
+      boolean verifyTls,
+      boolean http3,
+      @Nullable Path sink,
       List<Consumer<OutgoingRequest>> beforeHooks,
       List<Consumer<ClientResponse>> afterHooks) {
     this.baseUrl = baseUrl;
-    this.urlParams = Map.copyOf(urlParams);
-    this.queryParams = Map.copyOf(queryParams);
-    this.headers = Map.copyOf(headers);
-    this.formFields = Map.copyOf(formFields);
-    this.attachments = Map.copyOf(attachments);
+    this.urlParams = copyOrdered(urlParams);
+    this.queryParams = copyOrdered(queryParams);
+    this.headers = copyOrdered(headers);
+    this.cookies = List.copyOf(cookies);
+    this.bodyFormat = bodyFormat;
+    this.formFields = copyOrdered(formFields);
+    this.attachments = copyOrdered(attachments);
     this.rawBody = rawBody;
     this.bodyFile = bodyFile;
     this.bodyContentType = bodyContentType;
@@ -98,8 +123,14 @@ public final class PendingRequest {
     this.maxAttempts = maxAttempts;
     this.retryDelays = List.copyOf(retryDelays);
     this.retryWhen = retryWhen;
+    this.throwOnRetryFailure = throwOnRetryFailure;
     this.ensureSuccessful = ensureSuccessful;
     this.redactUrl = redactUrl;
+    this.followRedirects = followRedirects;
+    this.maxRedirects = maxRedirects;
+    this.verifyTls = verifyTls;
+    this.http3 = http3;
+    this.sink = sink;
     this.beforeHooks = List.copyOf(beforeHooks);
     this.afterHooks = List.copyOf(afterHooks);
   }
@@ -107,16 +138,21 @@ public final class PendingRequest {
   static PendingRequest defaults() {
     return new PendingRequest(
         null, Map.of(), Map.of(), Map.of("User-Agent", DEFAULT_USER_AGENT),
-        Map.of(), Map.of(), null, null, null,
+        List.of(), BodyFormat.JSON, Map.of(), Map.of(), null, null, null,
         DEFAULT_TIMEOUT, DEFAULT_CONNECT_TIMEOUT, null,
-        1, List.of(), null, false, false, List.of(), List.of());
+        1, List.of(), null, true, false, false,
+        true, null, true, false, null,
+        List.of(), List.of());
   }
+
+  // ---- URL & Query -----------------------------------------------------------------------
 
   public PendingRequest baseUrl(String url) {
     return new PendingRequest(
-        url, urlParams, queryParams, headers, formFields, attachments, rawBody, bodyFile,
-        bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts, retryDelays,
-        retryWhen, ensureSuccessful, redactUrl, beforeHooks, afterHooks);
+        url, urlParams, queryParams, headers, cookies, bodyFormat, formFields, attachments,
+        rawBody, bodyFile, bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts,
+        retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
   }
 
   /// Sets `{name}` / `{+name}` template parameters as name, value pairs.
@@ -129,37 +165,65 @@ public final class PendingRequest {
       next.put(pairs[i], pairs[i + 1]);
     }
     return new PendingRequest(
-        baseUrl, next, queryParams, headers, formFields, attachments, rawBody, bodyFile,
-        bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts, retryDelays,
-        retryWhen, ensureSuccessful, redactUrl, beforeHooks, afterHooks);
+        baseUrl, next, queryParams, headers, cookies, bodyFormat, formFields, attachments,
+        rawBody, bodyFile, bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts,
+        retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
+  }
+
+  public PendingRequest withUrlParameters(String... pairs) {
+    return urlParameters(pairs);
+  }
+
+  public PendingRequest withUrlParameters(Map<String, String> params) {
+    Map<String, String> next = new LinkedHashMap<>(urlParams);
+    next.putAll(params);
+    return new PendingRequest(
+        baseUrl, next, queryParams, headers, cookies, bodyFormat, formFields, attachments,
+        rawBody, bodyFile, bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts,
+        retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
   }
 
   public PendingRequest query(String name, String value) {
     Map<String, String> next = new LinkedHashMap<>(queryParams);
     next.put(name, value);
     return new PendingRequest(
-        baseUrl, urlParams, next, headers, formFields, attachments, rawBody, bodyFile,
-        bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts, retryDelays,
-        retryWhen, ensureSuccessful, redactUrl, beforeHooks, afterHooks);
+        baseUrl, urlParams, next, headers, cookies, bodyFormat, formFields, attachments,
+        rawBody, bodyFile, bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts,
+        retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
   }
 
   public PendingRequest query(Map<String, String> params) {
     Map<String, String> next = new LinkedHashMap<>(queryParams);
     next.putAll(params);
     return new PendingRequest(
-        baseUrl, urlParams, next, headers, formFields, attachments, rawBody, bodyFile,
-        bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts, retryDelays,
-        retryWhen, ensureSuccessful, redactUrl, beforeHooks, afterHooks);
+        baseUrl, urlParams, next, headers, cookies, bodyFormat, formFields, attachments,
+        rawBody, bodyFile, bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts,
+        retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
   }
+
+  public PendingRequest withQueryParameters(Map<String, String> params) {
+    return query(params);
+  }
+
+  // ---- Auth & Headers --------------------------------------------------------------------
 
   public PendingRequest header(String name, String value) {
     Map<String, String> next = new LinkedHashMap<>(headers);
     next.entrySet().removeIf(e -> e.getKey().equalsIgnoreCase(name));
     next.put(name, value);
     return new PendingRequest(
-        baseUrl, urlParams, queryParams, next, formFields, attachments, rawBody, bodyFile,
-        bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts, retryDelays,
-        retryWhen, ensureSuccessful, redactUrl, beforeHooks, afterHooks);
+        baseUrl, urlParams, queryParams, next, cookies, bodyFormat, formFields, attachments,
+        rawBody, bodyFile, bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts,
+        retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
+  }
+
+  public PendingRequest withHeader(String name, String value) {
+    return header(name, value);
   }
 
   public PendingRequest headers(Map<String, String> map) {
@@ -170,16 +234,42 @@ public final class PendingRequest {
     return current;
   }
 
+  public PendingRequest withHeaders(Map<String, String> map) {
+    return headers(map);
+  }
+
+  /// Replaces all currently configured headers (including defaults such as `User-Agent`).
+  public PendingRequest replaceHeaders(Map<String, String> map) {
+    Map<String, String> next = new LinkedHashMap<>(map.size());
+    for (Map.Entry<String, String> e : map.entrySet()) {
+      next.entrySet().removeIf(existing -> existing.getKey().equalsIgnoreCase(e.getKey()));
+      next.put(e.getKey(), e.getValue());
+    }
+    return new PendingRequest(
+        baseUrl, urlParams, queryParams, next, cookies, bodyFormat, formFields, attachments,
+        rawBody, bodyFile, bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts,
+        retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
+  }
+
   public PendingRequest accept(String contentType) {
     return header("Accept", contentType);
   }
 
   public PendingRequest acceptJson() {
-    return accept("application/json");
+    return accept(JSON_CONTENT_TYPE);
   }
 
   public PendingRequest token(String bearerToken) {
-    return header("Authorization", "Bearer " + bearerToken);
+    return withToken(bearerToken, "Bearer");
+  }
+
+  public PendingRequest withToken(String token) {
+    return withToken(token, "Bearer");
+  }
+
+  public PendingRequest withToken(String token, String type) {
+    return header("Authorization", type + " " + token);
   }
 
   public PendingRequest basicAuth(String username, String password) {
@@ -188,72 +278,160 @@ public final class PendingRequest {
     return header("Authorization", "Basic " + encoded);
   }
 
+  public PendingRequest withBasicAuth(String username, String password) {
+    return basicAuth(username, password);
+  }
+
   public PendingRequest userAgent(String ua) {
     return header("User-Agent", ua);
   }
 
+  public PendingRequest withUserAgent(String ua) {
+    return userAgent(ua);
+  }
+
+  /// Attaches cookies sent via the `Cookie` header to requests matching `domain` (or subdomains).
+  public PendingRequest withCookies(Map<String, String> newCookies, String domain) {
+    String normalizedDomain = normalizeDomain(domain);
+    List<RequestCookie> next = new ArrayList<>(cookies.size() + newCookies.size());
+    for (RequestCookie existing : cookies) {
+      if (!(existing.domain().equals(normalizedDomain)
+          && newCookies.containsKey(existing.name()))) {
+        next.add(existing);
+      }
+    }
+    for (Map.Entry<String, String> entry : newCookies.entrySet()) {
+      next.add(new RequestCookie(entry.getKey(), entry.getValue(), normalizedDomain));
+    }
+    return new PendingRequest(
+        baseUrl, urlParams, queryParams, headers, next, bodyFormat, formFields, attachments,
+        rawBody, bodyFile, bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts,
+        retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
+  }
+
   public PendingRequest redactUrl() {
     return new PendingRequest(
-        baseUrl, urlParams, queryParams, headers, formFields, attachments, rawBody, bodyFile,
-        bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts, retryDelays,
-        retryWhen, ensureSuccessful, true, beforeHooks, afterHooks);
+        baseUrl, urlParams, queryParams, headers, cookies, bodyFormat, formFields, attachments,
+        rawBody, bodyFile, bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts,
+        retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, true,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
+  }
+
+  // ---- Content & Body --------------------------------------------------------------------
+
+  public PendingRequest asJson() {
+    Map<String, String> nextHeaders = putHeaderIgnoreCase(headers, "Content-Type", JSON_CONTENT_TYPE);
+    return new PendingRequest(
+        baseUrl, urlParams, queryParams, nextHeaders, cookies, BodyFormat.JSON, formFields,
+        attachments, rawBody, bodyFile, bodyContentType, timeout, connectTimeout, totalTimeout,
+        maxAttempts, retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
+  }
+
+  public PendingRequest asForm() {
+    Map<String, String> nextHeaders = putHeaderIgnoreCase(headers, "Content-Type", FORM_CONTENT_TYPE);
+    return new PendingRequest(
+        baseUrl, urlParams, queryParams, nextHeaders, cookies, BodyFormat.FORM, formFields,
+        attachments, rawBody, bodyFile, bodyContentType, timeout, connectTimeout, totalTimeout,
+        maxAttempts, retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
+  }
+
+  public PendingRequest asMultipart() {
+    Map<String, String> nextHeaders = removeHeaderIgnoreCase(headers, "Content-Type");
+    return new PendingRequest(
+        baseUrl, urlParams, queryParams, nextHeaders, cookies, BodyFormat.MULTIPART, formFields,
+        attachments, rawBody, bodyFile, null, timeout, connectTimeout, totalTimeout,
+        maxAttempts, retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
+  }
+
+  public PendingRequest contentType(String contentType) {
+    return header("Content-Type", contentType);
   }
 
   public PendingRequest json(Object payload) {
-    return body(Json.bytes(payload), "application/json");
+    Map<String, String> nextHeaders = removeContentTypeIfEquals(headers, FORM_CONTENT_TYPE);
+    return new PendingRequest(
+        baseUrl, urlParams, queryParams, nextHeaders, cookies, BodyFormat.JSON, Map.of(),
+        Map.of(), Json.bytes(payload), null, JSON_CONTENT_TYPE, timeout, connectTimeout,
+        totalTimeout, maxAttempts, retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful,
+        redactUrl, followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
   }
 
   public PendingRequest form(Map<String, String> fields) {
     Map<String, String> next = new LinkedHashMap<>(formFields);
     next.putAll(fields);
+    Map<String, String> nextHeaders = removeContentTypeIfEquals(headers, JSON_CONTENT_TYPE);
+    BodyFormat nextFormat = bodyFormat == BodyFormat.MULTIPART ? BodyFormat.MULTIPART : BodyFormat.FORM;
     return new PendingRequest(
-        baseUrl, urlParams, queryParams, headers, next, attachments, null, null,
-        "application/x-www-form-urlencoded", timeout, connectTimeout, totalTimeout, maxAttempts,
-        retryDelays, retryWhen, ensureSuccessful, redactUrl, beforeHooks, afterHooks);
+        baseUrl, urlParams, queryParams, nextHeaders, cookies, nextFormat, next, attachments,
+        null, null, FORM_CONTENT_TYPE, timeout, connectTimeout, totalTimeout, maxAttempts,
+        retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
   }
 
   public PendingRequest attach(String field, Attachment attachment) {
     Map<String, Attachment> next = new LinkedHashMap<>(attachments);
     next.put(field, attachment);
     return new PendingRequest(
-        baseUrl, urlParams, queryParams, headers, formFields, next, null, null, null,
-        timeout, connectTimeout, totalTimeout, maxAttempts, retryDelays,
-        retryWhen, ensureSuccessful, redactUrl, beforeHooks, afterHooks);
+        baseUrl, urlParams, queryParams, headers, cookies, BodyFormat.MULTIPART, formFields, next,
+        null, null, null, timeout, connectTimeout, totalTimeout, maxAttempts, retryDelays,
+        retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
   }
 
   public PendingRequest body(byte[] content, String contentType) {
+    Map<String, String> nextHeaders = removeHeaderIgnoreCase(headers, "Content-Type");
     return new PendingRequest(
-        baseUrl, urlParams, queryParams, headers, Map.of(), Map.of(), content, null, contentType,
-        timeout, connectTimeout, totalTimeout, maxAttempts, retryDelays,
-        retryWhen, ensureSuccessful, redactUrl, beforeHooks, afterHooks);
+        baseUrl, urlParams, queryParams, nextHeaders, cookies, bodyFormat, Map.of(), Map.of(),
+        content, null, contentType, timeout, connectTimeout, totalTimeout, maxAttempts,
+        retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
+  }
+
+  public PendingRequest withBody(String content, String contentType) {
+    return body(content.getBytes(StandardCharsets.UTF_8), contentType);
+  }
+
+  public PendingRequest withBody(byte[] content, String contentType) {
+    return body(content, contentType);
   }
 
   public PendingRequest bodyFile(Path path, String contentType) {
+    Map<String, String> nextHeaders = removeHeaderIgnoreCase(headers, "Content-Type");
     return new PendingRequest(
-        baseUrl, urlParams, queryParams, headers, Map.of(), Map.of(), null, path, contentType,
-        timeout, connectTimeout, totalTimeout, maxAttempts, retryDelays,
-        retryWhen, ensureSuccessful, redactUrl, beforeHooks, afterHooks);
+        baseUrl, urlParams, queryParams, nextHeaders, cookies, bodyFormat, Map.of(), Map.of(),
+        null, path, contentType, timeout, connectTimeout, totalTimeout, maxAttempts,
+        retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
   }
+
+  // ---- Timeouts, Retries & Transport -----------------------------------------------------
 
   public PendingRequest timeout(Duration duration) {
     return new PendingRequest(
-        baseUrl, urlParams, queryParams, headers, formFields, attachments, rawBody, bodyFile,
-        bodyContentType, duration, connectTimeout, totalTimeout, maxAttempts, retryDelays,
-        retryWhen, ensureSuccessful, redactUrl, beforeHooks, afterHooks);
+        baseUrl, urlParams, queryParams, headers, cookies, bodyFormat, formFields, attachments,
+        rawBody, bodyFile, bodyContentType, duration, connectTimeout, totalTimeout, maxAttempts,
+        retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
   }
 
   public PendingRequest connectTimeout(Duration duration) {
     return new PendingRequest(
-        baseUrl, urlParams, queryParams, headers, formFields, attachments, rawBody, bodyFile,
-        bodyContentType, timeout, duration, totalTimeout, maxAttempts, retryDelays,
-        retryWhen, ensureSuccessful, redactUrl, beforeHooks, afterHooks);
+        baseUrl, urlParams, queryParams, headers, cookies, bodyFormat, formFields, attachments,
+        rawBody, bodyFile, bodyContentType, timeout, duration, totalTimeout, maxAttempts,
+        retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
   }
 
   public PendingRequest totalTimeout(Duration duration) {
     return new PendingRequest(
-        baseUrl, urlParams, queryParams, headers, formFields, attachments, rawBody, bodyFile,
-        bodyContentType, timeout, connectTimeout, duration, maxAttempts, retryDelays,
-        retryWhen, ensureSuccessful, redactUrl, beforeHooks, afterHooks);
+        baseUrl, urlParams, queryParams, headers, cookies, bodyFormat, formFields, attachments,
+        rawBody, bodyFile, bodyContentType, timeout, connectTimeout, duration, maxAttempts,
+        retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
   }
 
   public PendingRequest retry(int attempts, Duration... waits) {
@@ -261,23 +439,96 @@ public final class PendingRequest {
       throw new IllegalArgumentException("retry attempts must be at least 1");
     }
     return new PendingRequest(
-        baseUrl, urlParams, queryParams, headers, formFields, attachments, rawBody, bodyFile,
-        bodyContentType, timeout, connectTimeout, totalTimeout, attempts, List.of(waits),
-        retryWhen, ensureSuccessful, redactUrl, beforeHooks, afterHooks);
+        baseUrl, urlParams, queryParams, headers, cookies, bodyFormat, formFields, attachments,
+        rawBody, bodyFile, bodyContentType, timeout, connectTimeout, totalTimeout, attempts,
+        List.of(waits), retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
+  }
+
+  public PendingRequest retry(int attempts, Duration wait, boolean throwOnFail) {
+    if (attempts < 1) {
+      throw new IllegalArgumentException("retry attempts must be at least 1");
+    }
+    return new PendingRequest(
+        baseUrl, urlParams, queryParams, headers, cookies, bodyFormat, formFields, attachments,
+        rawBody, bodyFile, bodyContentType, timeout, connectTimeout, totalTimeout, attempts,
+        List.of(wait), retryWhen, throwOnFail, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
   }
 
   public PendingRequest retryWhen(BiPredicate<Throwable, Integer> predicate) {
     return new PendingRequest(
-        baseUrl, urlParams, queryParams, headers, formFields, attachments, rawBody, bodyFile,
-        bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts, retryDelays,
-        predicate, ensureSuccessful, redactUrl, beforeHooks, afterHooks);
+        baseUrl, urlParams, queryParams, headers, cookies, bodyFormat, formFields, attachments,
+        rawBody, bodyFile, bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts,
+        retryDelays, predicate, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
+  }
+
+  public PendingRequest throwOnRetryFailure(boolean throwOnFail) {
+    return new PendingRequest(
+        baseUrl, urlParams, queryParams, headers, cookies, bodyFormat, formFields, attachments,
+        rawBody, bodyFile, bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts,
+        retryDelays, retryWhen, throwOnFail, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
   }
 
   public PendingRequest ensureSuccessful() {
     return new PendingRequest(
-        baseUrl, urlParams, queryParams, headers, formFields, attachments, rawBody, bodyFile,
-        bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts, retryDelays,
-        retryWhen, true, redactUrl, beforeHooks, afterHooks);
+        baseUrl, urlParams, queryParams, headers, cookies, bodyFormat, formFields, attachments,
+        rawBody, bodyFile, bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts,
+        retryDelays, retryWhen, throwOnRetryFailure, true, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, afterHooks);
+  }
+
+  /// Disables automatic redirect following (`HttpClient.Redirect.NEVER`).
+  public PendingRequest withoutRedirecting() {
+    return new PendingRequest(
+        baseUrl, urlParams, queryParams, headers, cookies, bodyFormat, formFields, attachments,
+        rawBody, bodyFile, bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts,
+        retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        false, null, verifyTls, http3, sink, beforeHooks, afterHooks);
+  }
+
+  /// Follows HTTP redirects manually up to `max` hops (`0` disables redirecting).
+  public PendingRequest maxRedirects(int max) {
+    if (max < 0) {
+      throw new IllegalArgumentException("maxRedirects must be >= 0");
+    }
+    if (max == 0) {
+      return withoutRedirecting();
+    }
+    return new PendingRequest(
+        baseUrl, urlParams, queryParams, headers, cookies, bodyFormat, formFields, attachments,
+        rawBody, bodyFile, bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts,
+        retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        true, max, verifyTls, http3, sink, beforeHooks, afterHooks);
+  }
+
+  /// Disables TLS certificate and hostname verification for this request (dev/self-signed only).
+  public PendingRequest withoutVerifying() {
+    return new PendingRequest(
+        baseUrl, urlParams, queryParams, headers, cookies, bodyFormat, formFields, attachments,
+        rawBody, bodyFile, bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts,
+        retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, false, http3, sink, beforeHooks, afterHooks);
+  }
+
+  /// Opts into HTTP/3 transport on JDK 27's [HttpClient].
+  public PendingRequest http3() {
+    return new PendingRequest(
+        baseUrl, urlParams, queryParams, headers, cookies, bodyFormat, formFields, attachments,
+        rawBody, bodyFile, bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts,
+        retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, true, sink, beforeHooks, afterHooks);
+  }
+
+  /// Streams the response body directly to `destination` instead of buffering it in memory.
+  public PendingRequest sink(Path destination) {
+    return new PendingRequest(
+        baseUrl, urlParams, queryParams, headers, cookies, bodyFormat, formFields, attachments,
+        rawBody, bodyFile, bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts,
+        retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, destination, beforeHooks, afterHooks);
   }
 
   public PendingRequest beforeSending(Consumer<OutgoingRequest> hook) {
@@ -285,9 +536,10 @@ public final class PendingRequest {
     next.addAll(beforeHooks);
     next.add(hook);
     return new PendingRequest(
-        baseUrl, urlParams, queryParams, headers, formFields, attachments, rawBody, bodyFile,
-        bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts, retryDelays,
-        retryWhen, ensureSuccessful, redactUrl, next, afterHooks);
+        baseUrl, urlParams, queryParams, headers, cookies, bodyFormat, formFields, attachments,
+        rawBody, bodyFile, bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts,
+        retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, next, afterHooks);
   }
 
   public PendingRequest afterResponse(Consumer<ClientResponse> hook) {
@@ -295,9 +547,10 @@ public final class PendingRequest {
     next.addAll(afterHooks);
     next.add(hook);
     return new PendingRequest(
-        baseUrl, urlParams, queryParams, headers, formFields, attachments, rawBody, bodyFile,
-        bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts, retryDelays,
-        retryWhen, ensureSuccessful, redactUrl, beforeHooks, next);
+        baseUrl, urlParams, queryParams, headers, cookies, bodyFormat, formFields, attachments,
+        rawBody, bodyFile, bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts,
+        retryDelays, retryWhen, throwOnRetryFailure, ensureSuccessful, redactUrl,
+        followRedirects, maxRedirects, verifyTls, http3, sink, beforeHooks, next);
   }
 
   // ---- Execution -------------------------------------------------------------------------
@@ -306,20 +559,40 @@ public final class PendingRequest {
     return send(Method.GET, url);
   }
 
+  public ClientResponse get(String url, Map<String, String> query) {
+    return query(query).send(Method.GET, url);
+  }
+
   public ClientResponse post(String url) {
     return send(Method.POST, url);
+  }
+
+  public ClientResponse post(String url, Object body) {
+    return withPayload(body).send(Method.POST, url);
   }
 
   public ClientResponse put(String url) {
     return send(Method.PUT, url);
   }
 
+  public ClientResponse put(String url, Object body) {
+    return withPayload(body).send(Method.PUT, url);
+  }
+
   public ClientResponse patch(String url) {
     return send(Method.PATCH, url);
   }
 
+  public ClientResponse patch(String url, Object body) {
+    return withPayload(body).send(Method.PATCH, url);
+  }
+
   public ClientResponse delete(String url) {
     return send(Method.DELETE, url);
+  }
+
+  public ClientResponse delete(String url, Object body) {
+    return withPayload(body).send(Method.DELETE, url);
   }
 
   public ClientResponse head(String url) {
@@ -346,8 +619,41 @@ public final class PendingRequest {
     return ensureSuccessful().acceptJson().delete(url).json(type);
   }
 
+  PendingRequest withPayload(Object body) {
+    if (bodyFormat == BodyFormat.FORM && body instanceof Map<?, ?> map) {
+      Map<String, String> fields = new LinkedHashMap<>(map.size());
+      for (Map.Entry<?, ?> entry : map.entrySet()) {
+        fields.put(
+            String.valueOf(entry.getKey()),
+            entry.getValue() == null ? "" : String.valueOf(entry.getValue()));
+      }
+      return form(fields);
+    }
+    if (bodyFormat == BodyFormat.MULTIPART && body instanceof Map<?, ?> map) {
+      PendingRequest current = this;
+      Map<String, String> fields = new LinkedHashMap<>();
+      for (Map.Entry<?, ?> entry : map.entrySet()) {
+        String key = String.valueOf(entry.getKey());
+        Object val = entry.getValue();
+        if (val instanceof Attachment att) {
+          current = current.attach(key, att);
+        } else {
+          fields.put(key, val == null ? "" : String.valueOf(val));
+        }
+      }
+      if (!fields.isEmpty()) {
+        current = current.form(fields);
+      }
+      return current;
+    }
+    return json(body);
+  }
+
   public ClientResponse send(Method method, String url) {
-    HttpClientService service = HttpClientService.KEY.get();
+    return sendWith(HttpClientService.KEY.get(), method, url);
+  }
+
+  ClientResponse sendWith(HttpClientService service, Method method, String url) {
     String fullUrl = resolveUrl(url);
     String safeUrl = sanitizeForLog(fullUrl, redactUrl);
     Instant deadline = totalTimeout == null ? null : service.clock().instant().plus(totalTimeout);
@@ -376,7 +682,7 @@ public final class PendingRequest {
               continue;
             }
           }
-          if (ensureSuccessful || maxAttempts > 1) {
+          if (ensureSuccessful || (maxAttempts > 1 && throwOnRetryFailure)) {
             throw statusErr;
           }
         }
@@ -405,7 +711,7 @@ public final class PendingRequest {
     HttpClientService service = HttpClientService.KEY.get();
     String fullUrl = resolveUrl(url);
     String safeUrl = sanitizeForLog(fullUrl, redactUrl);
-    PreparedPayload payload = preparePayload();
+    PreparedPayload payload = preparePayload(fullUrl);
     OutgoingRequest outgoing = new OutgoingRequest(method, fullUrl, payload.headers(), payload.bytes());
     for (Consumer<OutgoingRequest> hook : beforeHooks) {
       hook.accept(outgoing);
@@ -427,7 +733,7 @@ public final class PendingRequest {
 
     HttpRequest jdkReq = toJdkRequest(outgoing);
     try {
-      HttpResponse<InputStream> res = service.jdkClient(connectTimeout)
+      HttpResponse<InputStream> res = service.jdkClient(clientConfigKey())
           .send(jdkReq, HttpResponse.BodyHandlers.ofInputStream());
       Headers resHeaders = toHeaders(res);
       if (ensureSuccessful && (res.statusCode() < 200 || res.statusCode() >= 300)) {
@@ -449,28 +755,104 @@ public final class PendingRequest {
     }
   }
 
+  private ClientConfigKey clientConfigKey() {
+    boolean clientRedirects = followRedirects && maxRedirects == null;
+    return new ClientConfigKey(connectTimeout, clientRedirects, verifyTls, http3);
+  }
+
   private ClientResponse executeOnce(
       HttpClientService service, Method method, String fullUrl, String safeUrl) {
-    PreparedPayload payload = preparePayload();
+    PreparedPayload payload = preparePayload(fullUrl);
     OutgoingRequest outgoing = new OutgoingRequest(method, fullUrl, payload.headers(), payload.bytes());
     for (Consumer<OutgoingRequest> hook : beforeHooks) {
       hook.accept(outgoing);
     }
 
+    if (maxRedirects == null) {
+      return sendSingleHop(service, outgoing, payload.files(), safeUrl, false);
+    }
+
+    int limit = maxRedirects;
+    Method currentMethod = outgoing.method();
+    String currentUrl = outgoing.url();
+    String currentSafeUrl = safeUrl;
+    Map<String, String> currentHeaders = new LinkedHashMap<>(outgoing.headers());
+    byte[] currentBody = outgoing.body();
+    Map<String, String> currentFiles = payload.files();
+
+    for (int hop = 0; ; hop++) {
+      boolean allowFollow = hop < limit;
+      OutgoingRequest hopReq = new OutgoingRequest(currentMethod, currentUrl, currentHeaders, currentBody);
+      ClientResponse response = sendSingleHop(service, hopReq, currentFiles, currentSafeUrl, allowFollow);
+      if (!allowFollow || !isRedirectStatus(response.status())) {
+        return response;
+      }
+      String location = response.header("Location");
+      if (location == null || location.isBlank()) {
+        return response;
+      }
+      URI prevUri = URI.create(currentUrl);
+      URI nextUri = prevUri.resolve(location);
+      if (!sameOrigin(prevUri, nextUri)) {
+        removeHeaderInPlace(currentHeaders, "Authorization");
+        removeHeaderInPlace(currentHeaders, "Cookie");
+      }
+      int status = response.status();
+      if (status == 303 || ((status == 301 || status == 302) && currentMethod == Method.POST)) {
+        currentMethod = Method.GET;
+        currentBody = new byte[0];
+        currentFiles = Map.of();
+        removeHeaderInPlace(currentHeaders, "Content-Type");
+        removeHeaderInPlace(currentHeaders, "Content-Length");
+      }
+      currentUrl = nextUri.toString();
+      currentSafeUrl = sanitizeForLog(currentUrl, redactUrl);
+    }
+  }
+
+  private ClientResponse sendSingleHop(
+      HttpClientService service,
+      OutgoingRequest outgoing,
+      Map<String, String> files,
+      String safeUrl,
+      boolean skipSinkOnRedirect) {
     HttpFake fake = service.fake();
     if (fake != null) {
       RecordedRequest rec = new RecordedRequest(
-          method, fullUrl, outgoing.headers(), payload.bytes(), payload.files());
+          outgoing.method(), outgoing.url(), outgoing.headers(), outgoing.body(), files);
       ClientResponse faked = fake.handle(rec);
       if (faked != null) {
+        if (sink != null && !(skipSinkOnRedirect && isRedirectWithLocation(faked))) {
+          writeSinkBytes(sink, faked.body(), safeUrl);
+          return new ClientResponse(faked.status(), faked.headers(), new byte[0], safeUrl);
+        }
         return new ClientResponse(faked.status(), faked.headers(), faked.body(), safeUrl);
       }
     }
 
     HttpRequest jdkReq = toJdkRequest(outgoing);
+    HttpClient client = service.jdkClient(clientConfigKey());
     try {
-      HttpResponse<byte[]> res = service.jdkClient(connectTimeout)
-          .send(jdkReq, HttpResponse.BodyHandlers.ofByteArray());
+      if (sink != null && !skipSinkOnRedirect) {
+        createParentDirectories(sink);
+        HttpResponse<Path> res = client.send(jdkReq, HttpResponse.BodyHandlers.ofFile(sink));
+        return new ClientResponse(res.statusCode(), toHeaders(res), new byte[0], safeUrl);
+      }
+      if (sink != null) {
+        HttpResponse<InputStream> res = client.send(jdkReq, HttpResponse.BodyHandlers.ofInputStream());
+        Headers resHeaders = toHeaders(res);
+        boolean redirect = isRedirectStatus(res.statusCode())
+            && resHeaders.first("Location") != null
+            && !resHeaders.first("Location").isBlank();
+        try (InputStream stream = res.body()) {
+          if (!redirect) {
+            createParentDirectories(sink);
+            Files.copy(stream, sink, StandardCopyOption.REPLACE_EXISTING);
+          }
+        }
+        return new ClientResponse(res.statusCode(), resHeaders, new byte[0], safeUrl);
+      }
+      HttpResponse<byte[]> res = client.send(jdkReq, HttpResponse.BodyHandlers.ofByteArray());
       return new ClientResponse(res.statusCode(), toHeaders(res), res.body(), safeUrl);
     } catch (HttpTimeoutException e) {
       throw new HttpConnectionException("request to " + safeUrl + " timed out", true, e);
@@ -481,6 +863,62 @@ public final class PendingRequest {
       Thread.currentThread().interrupt();
       throw new HttpConnectionException("request to " + safeUrl + " interrupted", false, e);
     }
+  }
+
+  private static void writeSinkBytes(Path destination, byte[] data, String safeUrl) {
+    try {
+      createParentDirectories(destination);
+      Files.write(destination, data);
+    } catch (IOException e) {
+      throw new HttpConnectionException(
+          "failed to write response from " + safeUrl + " to " + destination + ": " + e.getMessage(),
+          false,
+          e);
+    }
+  }
+
+  private static void createParentDirectories(Path destination) throws IOException {
+    Path parent = destination.toAbsolutePath().getParent();
+    if (parent != null) {
+      Files.createDirectories(parent);
+    }
+  }
+
+  private static boolean isRedirectStatus(int status) {
+    return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+  }
+
+  private static boolean isRedirectWithLocation(ClientResponse response) {
+    if (!isRedirectStatus(response.status())) {
+      return false;
+    }
+    String location = response.header("Location");
+    return location != null && !location.isBlank();
+  }
+
+  private static boolean sameOrigin(URI a, URI b) {
+    return Objects.equals(lowerOrNull(a.getScheme()), lowerOrNull(b.getScheme()))
+        && Objects.equals(lowerOrNull(a.getHost()), lowerOrNull(b.getHost()))
+        && effectivePort(a) == effectivePort(b);
+  }
+
+  private static @Nullable String lowerOrNull(@Nullable String s) {
+    return s == null ? null : s.toLowerCase(Locale.ROOT);
+  }
+
+  private static int effectivePort(URI uri) {
+    int port = uri.getPort();
+    if (port >= 0) {
+      return port;
+    }
+    String scheme = lowerOrNull(uri.getScheme());
+    if ("https".equals(scheme)) {
+      return 443;
+    }
+    if ("http".equals(scheme)) {
+      return 80;
+    }
+    return -1;
   }
 
   private HttpRequest toJdkRequest(OutgoingRequest outgoing) {
@@ -498,20 +936,21 @@ public final class PendingRequest {
     return b.build();
   }
 
-  private PreparedPayload preparePayload() {
+  private PreparedPayload preparePayload(String fullUrl) {
     Map<String, String> hdrs = new LinkedHashMap<>(headers);
     Map<String, String> files = new LinkedHashMap<>();
     byte[] bytes;
-    if (!attachments.isEmpty()) {
+    if (!attachments.isEmpty() || (bodyFormat == BodyFormat.MULTIPART && !formFields.isEmpty())) {
       String boundary = "----TarvaBoundary" + UUID.randomUUID().toString().replace("-", "");
       bytes = MultipartEncoder.encode(boundary, formFields, attachments);
+      removeHeaderInPlace(hdrs, "Content-Type");
       hdrs.put("Content-Type", "multipart/form-data; boundary=" + boundary);
       for (Map.Entry<String, Attachment> e : attachments.entrySet()) {
         files.put(e.getKey(), e.getValue().filename());
       }
     } else if (!formFields.isEmpty()) {
       bytes = encodeForm(formFields);
-      hdrs.putIfAbsent("Content-Type", "application/x-www-form-urlencoded");
+      putHeaderIfAbsentIgnoreCase(hdrs, "Content-Type", FORM_CONTENT_TYPE);
     } else if (bodyFile != null) {
       try {
         bytes = Files.readAllBytes(bodyFile);
@@ -519,21 +958,129 @@ public final class PendingRequest {
         throw new HttpConnectionException("failed to read body file " + bodyFile, false, e);
       }
       if (bodyContentType != null) {
-        hdrs.putIfAbsent("Content-Type", bodyContentType);
+        putHeaderIfAbsentIgnoreCase(hdrs, "Content-Type", bodyContentType);
       }
     } else if (rawBody != null) {
       bytes = rawBody;
       if (bodyContentType != null) {
-        hdrs.putIfAbsent("Content-Type", bodyContentType);
+        putHeaderIfAbsentIgnoreCase(hdrs, "Content-Type", bodyContentType);
       }
     } else {
       bytes = new byte[0];
     }
+
+    applyCookies(hdrs, fullUrl);
+
     TraceContext trace = Tracer.currentContext();
-    if (trace != null && !hdrs.containsKey("traceparent") && !hdrs.containsKey("Traceparent")) {
+    if (trace != null && !hasHeaderIgnoreCase(hdrs, "traceparent")) {
       hdrs.put("traceparent", trace.toTraceparent());
     }
     return new PreparedPayload(hdrs, bytes, files);
+  }
+
+  private void applyCookies(Map<String, String> hdrs, String fullUrl) {
+    if (cookies.isEmpty()) {
+      return;
+    }
+    String host;
+    try {
+      String rawHost = URI.create(fullUrl).getHost();
+      host = rawHost == null ? null : rawHost.toLowerCase(Locale.ROOT);
+    } catch (IllegalArgumentException e) {
+      host = null;
+    }
+    StringBuilder sb = new StringBuilder();
+    for (RequestCookie cookie : cookies) {
+      if (domainMatches(host, cookie.domain())) {
+        if (!sb.isEmpty()) {
+          sb.append("; ");
+        }
+        sb.append(cookie.name()).append('=').append(cookie.value());
+      }
+    }
+    if (sb.isEmpty()) {
+      return;
+    }
+    String existing = findHeaderIgnoreCase(hdrs, "Cookie");
+    removeHeaderInPlace(hdrs, "Cookie");
+    if (existing != null && !existing.isBlank()) {
+      hdrs.put("Cookie", existing + "; " + sb);
+    } else {
+      hdrs.put("Cookie", sb.toString());
+    }
+  }
+
+  private static <K, V> Map<K, V> copyOrdered(Map<K, V> source) {
+    if (source.isEmpty()) {
+      return Map.of();
+    }
+    return Collections.unmodifiableMap(new LinkedHashMap<>(source));
+  }
+
+  private static String normalizeDomain(String domain) {
+    String trimmed = domain.strip().toLowerCase(Locale.ROOT);
+    while (trimmed.startsWith(".")) {
+      trimmed = trimmed.substring(1);
+    }
+    return trimmed;
+  }
+
+  private static boolean domainMatches(@Nullable String host, String domain) {
+    if (domain.isEmpty()) {
+      return true;
+    }
+    if (host == null) {
+      return false;
+    }
+    return host.equals(domain) || host.endsWith("." + domain);
+  }
+
+  private static boolean hasHeaderIgnoreCase(Map<String, String> hdrs, String name) {
+    return findHeaderIgnoreCase(hdrs, name) != null;
+  }
+
+  private static @Nullable String findHeaderIgnoreCase(Map<String, String> hdrs, String name) {
+    for (Map.Entry<String, String> e : hdrs.entrySet()) {
+      if (e.getKey().equalsIgnoreCase(name)) {
+        return e.getValue();
+      }
+    }
+    return null;
+  }
+
+  private static void putHeaderIfAbsentIgnoreCase(
+      Map<String, String> hdrs, String name, String value) {
+    if (!hasHeaderIgnoreCase(hdrs, name)) {
+      hdrs.put(name, value);
+    }
+  }
+
+  private static void removeHeaderInPlace(Map<String, String> hdrs, String name) {
+    hdrs.entrySet().removeIf(e -> e.getKey().equalsIgnoreCase(name));
+  }
+
+  private static Map<String, String> putHeaderIgnoreCase(
+      Map<String, String> source, String name, String value) {
+    Map<String, String> next = new LinkedHashMap<>(source);
+    removeHeaderInPlace(next, name);
+    next.put(name, value);
+    return next;
+  }
+
+  private static Map<String, String> removeHeaderIgnoreCase(
+      Map<String, String> source, String name) {
+    Map<String, String> next = new LinkedHashMap<>(source);
+    removeHeaderInPlace(next, name);
+    return next;
+  }
+
+  private static Map<String, String> removeContentTypeIfEquals(
+      Map<String, String> source, String contentType) {
+    String existing = findHeaderIgnoreCase(source, "Content-Type");
+    if (existing != null && existing.equalsIgnoreCase(contentType)) {
+      return removeHeaderIgnoreCase(source, "Content-Type");
+    }
+    return source;
   }
 
   private boolean shouldRetry(Throwable error, int attempt) {
@@ -543,7 +1090,7 @@ public final class PendingRequest {
   private @Nullable Duration computeRetryWait(
       int attempt,
       @Nullable ClientResponse response,
-      java.time.InstantSource clock,
+      InstantSource clock,
       @Nullable Instant deadline) {
     Duration wait = Duration.ZERO;
     if (!retryDelays.isEmpty()) {
@@ -568,7 +1115,7 @@ public final class PendingRequest {
   }
 
   private static @Nullable Duration parseRetryAfter(
-      @Nullable String header, java.time.InstantSource clock) {
+      @Nullable String header, InstantSource clock) {
     if (header == null || header.isBlank()) {
       return null;
     }

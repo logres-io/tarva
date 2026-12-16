@@ -44,8 +44,18 @@ const valid = ExportSigner.verifyBytes(ring, csvBytes, manifest);
 
 Encrypt payloads to a recipient's `ML-KEM-768` or `ML-KEM-1024` public key (`tarva-pq-envelope/v1`):
 
-```ts
+:::tabs
+```java Java 27
+var recipient = PqKeyPair.generate("kem-2026", KemAlgorithm.ML_KEM_768);
+
+PqEnvelope sealed = PqEnvelope.seal(
+    recipient.publicOnly(), sensitiveBytes, Map.of("tenant", "acme"));
+
+byte[] plaintext = sealed.open(recipient);
+```
+```ts TypeScript
 const recipient = PqEnvelope.generateKeyPair("ML-KEM-768");
 const sealed = PqEnvelope.seal(recipient, sensitiveBytes);
 const plaintext = PqEnvelope.open(recipient, sealed);
 ```
+:::

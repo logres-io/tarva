@@ -26,6 +26,22 @@ public final class HttpFake {
     return fake;
   }
 
+  /// Installs a fresh [HttpFake] on `app`, replacing any previously installed fake.
+  public static HttpFake replace(Application app) {
+    HttpFake fake = new HttpFake();
+    app.run(() -> HttpClientService.KEY.get().replaceFake(fake));
+    return fake;
+  }
+
+  /// Removes any installed [HttpFake] from `app`.
+  public static void reset(Application app) {
+    app.run(() -> HttpClientService.KEY.get().replaceFake(null));
+  }
+
+  static HttpFake create() {
+    return new HttpFake();
+  }
+
   public static FakeResponse status(int status) {
     return FakeResponse.status(status);
   }
@@ -145,6 +161,30 @@ public final class HttpFake {
 
   public HttpFake assertNothingSent() {
     return assertSentCount(0);
+  }
+
+  /// Verifies that the recorded requests match `predicates` in exact order and count.
+  public HttpFake assertSentInOrder(List<Predicate<RecordedRequest>> predicates) {
+    assertSentCount(predicates.size());
+    for (int i = 0; i < predicates.size(); i++) {
+      RecordedRequest req = exchanges.get(i).request();
+      if (!predicates.get(i).test(req)) {
+        throw new AssertionError(
+            "expected HTTP request #" + (i + 1) + " to match predicate, but got "
+                + req.method() + " " + req.url());
+      }
+    }
+    return this;
+  }
+
+  /// Verifies that the recorded requests match `predicates` in exact order and count.
+  @SafeVarargs
+  public final HttpFake assertSentInOrder(Predicate<RecordedRequest>... predicates) {
+    List<Predicate<RecordedRequest>> list = new ArrayList<>(predicates.length);
+    for (Predicate<RecordedRequest> predicate : predicates) {
+      list.add(predicate);
+    }
+    return assertSentInOrder(list);
   }
 
   public List<RecordedRequest> sent() {

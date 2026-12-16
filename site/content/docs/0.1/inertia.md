@@ -16,14 +16,25 @@ Both Tarva Java and `@tarva/ui` implement the complete Inertia v3 server protoco
 return Inertia.render("Projects/Index", Map.of(
     "title", "Projects",
     "items", Inertia.merge(projects),
+    "feed", Inertia.scroll(activityPage),
+    "online", Inertia.live("workspace." + workspaceId, "presence.updated", () -> presence.count()),
     "stats", Inertia.defer(() -> analytics.summary(), "analytics"),
     "audit", Inertia.optional(() -> auditLog.recent())
 ));
 ```
 ```ts TypeScript
+import { Inertia } from "@tarva/ui";
+
 return Inertia.render(req, "Projects/Index", {
   title: "Projects",
   items: Inertia.merge(projects),
+  feed: Inertia.scroll(activityPage, {
+    pageName: "page",
+    currentPage: page,
+    previousPage: page > 1 ? page - 1 : null,
+    nextPage: hasMore ? page + 1 : null,
+  }),
+  online: Inertia.live(`workspace.${workspaceId}`, "presence.updated", () => presence.count()),
   stats: Inertia.defer(() => analytics.summary(), "analytics"),
   audit: Inertia.optional(() => auditLog.recent()),
 });

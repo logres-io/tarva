@@ -9,10 +9,13 @@ When a multi-step business workflow fails halfway (for example, payment succeede
 
 :::tabs
 ```java Java 27
-WorkflowResult<String> res = Workflows.run("order-fulfillment", orderId, (ctx, id) -> {
-    Receipt receipt = ctx.step("charge-card", () -> billing.charge(id));
-    return ctx.step("create-shipment", () -> shipping.dispatch(receipt.id()));
+Workflows.register("order-fulfillment", String.class, (ctx, orderId) -> {
+    Receipt receipt = ctx.step("charge-card", Receipt.class, () -> billing.charge(orderId));
+    return ctx.step("create-shipment", String.class, () -> shipping.dispatch(receipt.id()));
 });
+
+WorkflowInstance instance = Workflows.start("order-fulfillment", orderId);
+String trackingId = Workflows.output(instance.id(), String.class);
 ```
 ```ts TypeScript
 const engine = new WorkflowEngine(new DatabaseWorkflowStore(db));

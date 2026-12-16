@@ -7,6 +7,7 @@ export * from "./http/types.js";
 export * from "./http/middleware.js";
 export * from "./http/router.js";
 export * from "./http/production.js";
+export * from "./http-client/index.js";
 export * from "./datastar.js";
 export * from "./lang.js";
 export * from "./support.js";

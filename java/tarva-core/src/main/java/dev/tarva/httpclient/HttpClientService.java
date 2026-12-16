@@ -6,6 +6,7 @@ import dev.tarva.foundation.ServiceKey;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.time.InstantSource;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.jspecify.annotations.Nullable;
@@ -19,7 +20,8 @@ public final class HttpClientService implements AutoCloseable {
   private final InstantSource clock;
   private final PendingRequest defaults;
   private final Object clientLock = new Object();
-  private volatile @Nullable HttpClient jdkClient;
+  private final ConcurrentHashMap<ClientConfigKey, HttpClient> jdkClients =
+      new ConcurrentHashMap<>();
   private volatile @Nullable ExecutorService virtualExecutor;
   private volatile @Nullable HttpFake fake;
 
@@ -61,34 +63,59 @@ public final class HttpClientService implements AutoCloseable {
     }
   }
 
+  void replaceFake(@Nullable HttpFake newFake) {
+    synchronized (clientLock) {
+      this.fake = newFake;
+    }
+  }
+
   HttpClient jdkClient(Duration connectTimeout) {
-    HttpClient c = jdkClient;
-    if (c != null) {
-      return c;
+    return jdkClient(new ClientConfigKey(connectTimeout, true, true, false));
+  }
+
+  HttpClient jdkClient(ClientConfigKey config) {
+    return jdkClients.computeIfAbsent(config, this::buildClient);
+  }
+
+  private HttpClient buildClient(ClientConfigKey config) {
+    HttpClient.Builder builder = HttpClient.newBuilder()
+        .executor(executor())
+        .connectTimeout(config.connectTimeout())
+        .followRedirects(
+            config.followRedirects()
+                ? HttpClient.Redirect.NORMAL
+                : HttpClient.Redirect.NEVER);
+    if (!config.verifyTls()) {
+      builder.sslContext(InsecureTrustManager.sslContext());
+    }
+    if (config.http3()) {
+      builder.version(HttpClient.Version.HTTP_3);
+    }
+    return builder.build();
+  }
+
+  private ExecutorService executor() {
+    ExecutorService exec = virtualExecutor;
+    if (exec != null) {
+      return exec;
     }
     synchronized (clientLock) {
-      c = jdkClient;
-      if (c != null) {
-        return c;
+      exec = virtualExecutor;
+      if (exec != null) {
+        return exec;
       }
-      ExecutorService exec = Executors.newThreadPerTaskExecutor(Threads.virtual("http-client"));
+      exec = Executors.newThreadPerTaskExecutor(Threads.virtual("http-client"));
       virtualExecutor = exec;
-      c = HttpClient.newBuilder()
-          .executor(exec)
-          .connectTimeout(connectTimeout)
-          .followRedirects(HttpClient.Redirect.NORMAL)
-          .build();
-      jdkClient = c;
-      return c;
+      return exec;
     }
   }
 
   @Override
   public void close() {
-    HttpClient c = jdkClient;
-    if (c != null) {
-      c.close();
+    for (HttpClient client : jdkClients.values()) {
+      client.close();
     }
+    jdkClients.clear();
     ExecutorService exec = virtualExecutor;
     if (exec != null) {
       exec.close();
