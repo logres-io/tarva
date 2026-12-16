@@ -32,6 +32,20 @@ For local variable type inference (`var`), follow OpenJDK's LVTI guidelines:
     - `WorkflowInstance instance = Workflows.start("order-fulfillment", orderId)`
     - `ClientResponse res = Http.withToken(...)...post(...)`
 
+## Error handling & Result conventions
+
+Tarva follows **Laravel's exception-driven model** in both Java and TypeScript. Do **not** introduce
+a generic `Result<T, E>` wrapper into Tarva's core HTTP, ORM, auth, validation, or controller APIs:
+
+- **Control-flow failures throw** (`HttpException` / `abort(...)`, `ValidationException`,
+  `AuthorizationException`, `ModelNotFoundException`, etc.) and bubble to the central
+  `ExceptionHandler` so controllers stay flat and Laravel-like.
+- **Return non-throwing values only where branching is normal**: `find()` (`Optional`/`null`) vs
+  `findOrFail()` (throws), `Http` returning `Response` (`res.ok()`, `res.failed()`, opt-in
+  `res.throw()`), `Gate.allows()` vs `Gate.authorize()`, `Validator.fails()` vs `request.validate()`.
+- Keep Tarva's exception hierarchy small, typed, and `instanceof`-friendly so the exception handler
+  (and callers that explicitly catch) can narrow reliably in TypeScript without typed throws.
+
 ## Documentation & versioning
 
 - Docs live in `site/content/docs/main/` and version snapshots (e.g. `site/content/docs/0.1/`).
