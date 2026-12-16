@@ -200,6 +200,53 @@ export class S3Disk implements StorageDisk {
     return keys;
   }
 
+  async directories(prefix = ""): Promise<string[]> {
+    const keys = await this.files(prefix);
+    const dirs = new Set<string>();
+    const stripPrefix = this.opts.prefix?.replace(/^\/+|\/+$/g, "");
+    for (const rawKey of keys) {
+      const rel =
+        stripPrefix && rawKey.startsWith(`${stripPrefix}/`)
+          ? rawKey.slice(stripPrefix.length + 1)
+          : rawKey;
+      const parts = rel.split("/");
+      parts.pop();
+      let acc = "";
+      for (const part of parts) {
+        acc = acc ? `${acc}/${part}` : part;
+        dirs.add(acc);
+      }
+    }
+    return [...dirs].sort();
+  }
+
+  async size(filePath: string): Promise<number> {
+    const meta = await this.metadata(filePath);
+    if (!meta) {
+      throw new Error(`S3 object not found: "${filePath}"`);
+    }
+    return meta.size;
+  }
+
+  async makeDirectory(_dir: string): Promise<void> {
+    // Object stores synthesize virtual directories from key prefixes.
+  }
+
+  async deleteDirectory(dir: string): Promise<boolean> {
+    const clean = dir.replace(/^\/+|\/+$/g, "");
+    const keys = await this.files(clean ? `${clean}/` : "");
+    if (keys.length === 0) return false;
+    const stripPrefix = this.opts.prefix?.replace(/^\/+|\/+$/g, "");
+    for (const rawKey of keys) {
+      const rel =
+        stripPrefix && rawKey.startsWith(`${stripPrefix}/`)
+          ? rawKey.slice(stripPrefix.length + 1)
+          : rawKey;
+      await this.delete(rel);
+    }
+    return true;
+  }
+
   temporaryUrl(filePath: string, expiresSeconds = 900): string {
     return presignAwsUrl({
       method: "GET",

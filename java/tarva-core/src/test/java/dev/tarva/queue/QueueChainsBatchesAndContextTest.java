@@ -5,6 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.tarva.config.Env;
 import dev.tarva.context.Context;
 import dev.tarva.foundation.Application;
+import dev.tarva.telemetry.MemorySpanExporter;
+import dev.tarva.telemetry.SpanData;
+import dev.tarva.telemetry.SpanKind;
+import dev.tarva.telemetry.TraceContext;
+import dev.tarva.telemetry.Tracer;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -166,5 +171,108 @@ final class QueueChainsBatchesAndContextTest {
       assertThat(seenVisible.get()).isEqualTo("acme-42");
       assertThat(seenHidden.get()).isEqualTo("internal-flag");
     }
+  }
+
+  @Test
+  void propagatesOtelTraceContextThroughJobEnvelopeIntoAsyncAndSyncJobs() {
+    MemorySpanExporter exporter = new MemorySpanExporter();
+    AtomicReference<TraceContext> asyncTrace = new AtomicReference<>();
+    AtomicReference<Object> asyncCtxTraceId = new AtomicReference<>();
+    AtomicReference<Object> asyncCtxSpanId = new AtomicReference<>();
+    AtomicReference<TraceContext> syncTrace = new AtomicReference<>();
+    AtomicReference<Object> syncCtxTraceId = new AtomicReference<>();
+    AtomicReference<Object> syncCtxSpanId = new AtomicReference<>();
+
+    try (Application app =
+        Application.configure(
+                Env.of(Map.of("APP_ENV", "testing", "QUEUE_CONNECTION", "memory")))
+            .withServices(
+                Tracer.KEY, ctx -> new Tracer("queue-test", ctx.clock(), exporter))
+            .withServices(
+                QueueManager.KEY,
+                QueueManager.builder()
+                    .handle(
+                        AuditLogJob.class,
+                        job -> {
+                          if ("async-trace".equals(job.action())) {
+                            asyncTrace.set(Tracer.currentContext());
+                            asyncCtxTraceId.set(Context.get("trace_id"));
+                            asyncCtxSpanId.set(Context.get("span_id"));
+                          } else {
+                            syncTrace.set(Tracer.currentContext());
+                            syncCtxTraceId.set(Context.get("trace_id"));
+                            syncCtxSpanId.set(Context.get("span_id"));
+                          }
+                        })
+                    .boot())
+            .build()) {
+      AtomicReference<TraceContext> parentCtx = new AtomicReference<>();
+      AtomicReference<Object> outerCtxSpanAfterSync = new AtomicReference<>();
+      app.run(
+          () ->
+              Context.scope(
+                  () -> {
+                    Tracer tracer = Tracer.KEY.get();
+                    tracer.inSpan(
+                        "http.checkout",
+                        () -> {
+                          TraceContext current = Tracer.currentContext();
+                          parentCtx.set(current);
+                          Context.add("trace_id", current.traceId());
+                          Context.add("span_id", current.spanId());
+
+                          Queue.dispatch(new AuditLogJob("async-trace"));
+                          Queue.dispatchSync(new AuditLogJob("sync-trace"));
+                          outerCtxSpanAfterSync.set(Context.get("span_id"));
+                        });
+                  }));
+
+      assertThat(QueueWorker.of(app).drain()).isEqualTo(1);
+
+      TraceContext parent = parentCtx.get();
+      assertThat(parent).isNotNull();
+
+      // Async job received child TraceContext and Context trace_id/span_id
+      TraceContext asyncChild = asyncTrace.get();
+      assertThat(asyncChild).isNotNull();
+      assertThat(asyncChild.traceId()).isEqualTo(parent.traceId());
+      assertThat(asyncChild.spanId()).isNotEqualTo(parent.spanId());
+      assertThat(asyncCtxTraceId.get()).isEqualTo(parent.traceId());
+      assertThat(asyncCtxSpanId.get()).isEqualTo(asyncChild.spanId());
+
+      // Sync job received child TraceContext and did not clobber outer Context span_id
+      TraceContext syncChild = syncTrace.get();
+      assertThat(syncChild).isNotNull();
+      assertThat(syncChild.traceId()).isEqualTo(parent.traceId());
+      assertThat(syncChild.spanId()).isNotEqualTo(parent.spanId());
+      assertThat(syncCtxTraceId.get()).isEqualTo(parent.traceId());
+      assertThat(syncCtxSpanId.get()).isEqualTo(syncChild.spanId());
+      assertThat(outerCtxSpanAfterSync.get()).isEqualTo(parent.spanId());
+
+      // Both job spans exported as CONSUMER children of the dispatching span
+      List<SpanData> consumerSpans =
+          exporter.spans().stream().filter(s -> s.kind() == SpanKind.CONSUMER).toList();
+      assertThat(consumerSpans).hasSize(2);
+      assertThat(consumerSpans)
+          .allSatisfy(
+              s -> {
+                assertThat(s.traceId()).isEqualTo(parent.traceId());
+                assertThat(s.parentSpanId()).isEqualTo(parent.spanId());
+              });
+    }
+  }
+
+  @Test
+  void jobEnvelopeDecodeRemainsBackwardCompatibleWithoutTraceparent() {
+    String legacyJson = "{\"__tarva_ctx\":true,\"payload\":\"{\\\"action\\\":\\\"hi\\\"}\",\"visible\":{\"k\":\"v\"}}";
+    JobEnvelope decoded = JobEnvelope.decode(legacyJson);
+    assertThat(decoded.payloadJson()).isEqualTo("{\"action\":\"hi\"}");
+    assertThat(decoded.visible()).containsEntry("k", "v");
+    assertThat(decoded.hidden()).isEmpty();
+    assertThat(decoded.traceparent()).isNull();
+
+    JobEnvelope plain = JobEnvelope.decode("{\"action\":\"raw\"}");
+    assertThat(plain.payloadJson()).isEqualTo("{\"action\":\"raw\"}");
+    assertThat(plain.traceparent()).isNull();
   }
 }

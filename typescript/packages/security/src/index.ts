@@ -58,10 +58,21 @@ export {
   type ApplicationIdentityStore,
   type ApplicationPrincipal,
   type CustomerPrincipal,
+  type GateAfterCheck,
+  type GateBeforeCheck,
   type GateCheck,
   type Principal,
   type WorkforcePrincipal,
 } from "./principal.js";
+
+export {
+  AuthSession,
+  authenticate,
+  redirectIfAuthenticated,
+  type AuthSessionOptions,
+  type AuthenticateOptions,
+  type RedirectIfAuthenticatedOptions,
+} from "./auth-session.js";
 
 export {
   DatabasePassportStore,

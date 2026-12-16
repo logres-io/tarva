@@ -3,6 +3,7 @@ package dev.tarva.validation;
 import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
@@ -115,6 +116,168 @@ public interface Rule {
   /// `no`, `off`, `0` or `false`.
   static Rule declined() {
     return PresenceRules.DECLINED;
+  }
+
+  // ---- Conditional presence & exclusion ---------------------------------------------------
+
+  /// Required when `condition` is `true`.
+  static Rule requiredIf(boolean condition) {
+    return ConditionalRules.requiredIf(condition);
+  }
+
+  /// Required when `condition` evaluates to `true`.
+  static Rule requiredIf(BooleanSupplier condition) {
+    return ConditionalRules.requiredIf(condition);
+  }
+
+  /// Required when `condition` holds for the current [RuleContext].
+  static Rule requiredIf(Predicate<RuleContext> condition) {
+    return ConditionalRules.requiredIf(condition);
+  }
+
+  /// Required when `otherField` equals one of `values`.
+  static Rule requiredIf(String otherField, String... values) {
+    return ConditionalRules.requiredIf(otherField, values);
+  }
+
+  /// Required unless `condition` is `true`.
+  static Rule requiredUnless(boolean condition) {
+    return ConditionalRules.requiredUnless(condition);
+  }
+
+  /// Required unless `condition` evaluates to `true`.
+  static Rule requiredUnless(BooleanSupplier condition) {
+    return ConditionalRules.requiredUnless(condition);
+  }
+
+  /// Required unless `condition` holds for the current [RuleContext].
+  static Rule requiredUnless(Predicate<RuleContext> condition) {
+    return ConditionalRules.requiredUnless(condition);
+  }
+
+  /// Required unless `otherField` equals one of `values`.
+  static Rule requiredUnless(String otherField, String... values) {
+    return ConditionalRules.requiredUnless(otherField, values);
+  }
+
+  /// Prohibited when `condition` is `true`.
+  static Rule prohibitedIf(boolean condition) {
+    return ConditionalRules.prohibitedIf(condition);
+  }
+
+  /// Prohibited when `condition` evaluates to `true`.
+  static Rule prohibitedIf(BooleanSupplier condition) {
+    return ConditionalRules.prohibitedIf(condition);
+  }
+
+  /// Prohibited when `condition` holds for the current [RuleContext].
+  static Rule prohibitedIf(Predicate<RuleContext> condition) {
+    return ConditionalRules.prohibitedIf(condition);
+  }
+
+  /// Prohibited when `otherField` equals one of `values`.
+  static Rule prohibitedIf(String otherField, String... values) {
+    return ConditionalRules.prohibitedIf(otherField, values);
+  }
+
+  /// Prohibited unless `condition` is `true`.
+  static Rule prohibitedUnless(boolean condition) {
+    return ConditionalRules.prohibitedUnless(condition);
+  }
+
+  /// Prohibited unless `condition` evaluates to `true`.
+  static Rule prohibitedUnless(BooleanSupplier condition) {
+    return ConditionalRules.prohibitedUnless(condition);
+  }
+
+  /// Prohibited unless `condition` holds for the current [RuleContext].
+  static Rule prohibitedUnless(Predicate<RuleContext> condition) {
+    return ConditionalRules.prohibitedUnless(condition);
+  }
+
+  /// Prohibited unless `otherField` equals one of `values`.
+  static Rule prohibitedUnless(String otherField, String... values) {
+    return ConditionalRules.prohibitedUnless(otherField, values);
+  }
+
+  /// Accepted (`yes`, `on`, `1`, `true`) when `condition` is `true`.
+  static Rule acceptedIf(boolean condition) {
+    return ConditionalRules.acceptedIf(condition);
+  }
+
+  /// Accepted when `condition` evaluates to `true`.
+  static Rule acceptedIf(BooleanSupplier condition) {
+    return ConditionalRules.acceptedIf(condition);
+  }
+
+  /// Accepted when `condition` holds for the current [RuleContext].
+  static Rule acceptedIf(Predicate<RuleContext> condition) {
+    return ConditionalRules.acceptedIf(condition);
+  }
+
+  /// Accepted when `otherField` equals one of `values`.
+  static Rule acceptedIf(String otherField, String... values) {
+    return ConditionalRules.acceptedIf(otherField, values);
+  }
+
+  /// Declined (`no`, `off`, `0`, `false`) when `condition` is `true`.
+  static Rule declinedIf(boolean condition) {
+    return ConditionalRules.declinedIf(condition);
+  }
+
+  /// Declined when `condition` evaluates to `true`.
+  static Rule declinedIf(BooleanSupplier condition) {
+    return ConditionalRules.declinedIf(condition);
+  }
+
+  /// Declined when `condition` holds for the current [RuleContext].
+  static Rule declinedIf(Predicate<RuleContext> condition) {
+    return ConditionalRules.declinedIf(condition);
+  }
+
+  /// Declined when `otherField` equals one of `values`.
+  static Rule declinedIf(String otherField, String... values) {
+    return ConditionalRules.declinedIf(otherField, values);
+  }
+
+  /// Excludes the field from validation (skipping all other rules) when `condition` is `true`.
+  static Rule excludeIf(boolean condition) {
+    return ConditionalRules.excludeIf(condition);
+  }
+
+  /// Excludes the field from validation when `condition` evaluates to `true`.
+  static Rule excludeIf(BooleanSupplier condition) {
+    return ConditionalRules.excludeIf(condition);
+  }
+
+  /// Excludes the field from validation when `condition` holds for the current [RuleContext].
+  static Rule excludeIf(Predicate<RuleContext> condition) {
+    return ConditionalRules.excludeIf(condition);
+  }
+
+  /// Excludes the field from validation when `otherField` equals one of `values`.
+  static Rule excludeIf(String otherField, String... values) {
+    return ConditionalRules.excludeIf(otherField, values);
+  }
+
+  /// Excludes the field from validation unless `condition` is `true`.
+  static Rule excludeUnless(boolean condition) {
+    return ConditionalRules.excludeUnless(condition);
+  }
+
+  /// Excludes the field from validation unless `condition` evaluates to `true`.
+  static Rule excludeUnless(BooleanSupplier condition) {
+    return ConditionalRules.excludeUnless(condition);
+  }
+
+  /// Excludes the field from validation unless `condition` holds for the current [RuleContext].
+  static Rule excludeUnless(Predicate<RuleContext> condition) {
+    return ConditionalRules.excludeUnless(condition);
+  }
+
+  /// Excludes the field from validation unless `otherField` equals one of `values`.
+  static Rule excludeUnless(String otherField, String... values) {
+    return ConditionalRules.excludeUnless(otherField, values);
   }
 
   // ---- Sizes ------------------------------------------------------------------------------

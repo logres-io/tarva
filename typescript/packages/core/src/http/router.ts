@@ -1,6 +1,35 @@
 import type { MiddlewareRegistry } from "./middleware.js";
-import type { Handler, HttpMethod, Middleware, MiddlewareRef, TarvaRequest, TarvaResponse } from "./types.js";
-import { HttpException } from "./types.js";
+import type { Handler, HttpMethod, Middleware, MiddlewareRef, TarvaRequest } from "./types.js";
+import { HttpException, TarvaResponse } from "./types.js";
+
+export type ResourceAction =
+  | "index"
+  | "create"
+  | "store"
+  | "show"
+  | "edit"
+  | "update"
+  | "destroy";
+
+export type ApiResourceAction = "index" | "store" | "show" | "update" | "destroy";
+
+export interface ResourceController {
+  index?: Handler;
+  create?: Handler;
+  store?: Handler;
+  show?: Handler;
+  edit?: Handler;
+  update?: Handler;
+  destroy?: Handler;
+}
+
+export interface ResourceOptions {
+  readonly only?: readonly ResourceAction[];
+  readonly except?: readonly ResourceAction[];
+  readonly param?: string;
+  readonly names?: Partial<Record<ResourceAction, string>>;
+  readonly middleware?: readonly MiddlewareRef[];
+}
 
 export interface CompiledRoute {
   readonly methods: readonly HttpMethod[];
@@ -257,6 +286,83 @@ export class Router {
     return this.add(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], uri, handler);
   }
 
+  redirect(from: string, to: string, status = 302): RouteBuilder {
+    return this.any(from, () => TarvaResponse.redirect(to, status));
+  }
+
+  permanentRedirect(from: string, to: string): RouteBuilder {
+    return this.redirect(from, to, 301);
+  }
+
+  resource(
+    name: string,
+    controller: ResourceController,
+    opts: ResourceOptions = {},
+  ): RouteBuilder[] {
+    const clean = name.replace(/^\/+|\/+$/g, "");
+    const segments = clean.split(".").filter(Boolean);
+    const leaf = segments[segments.length - 1] ?? clean;
+    const param = opts.param ?? singularizeParam(leaf);
+
+    let basePath: string;
+    if (segments.length > 1) {
+      const parts: string[] = [];
+      for (let i = 0; i < segments.length - 1; i++) {
+        const seg = segments[i]!;
+        parts.push(seg, `{${singularizeParam(seg)}}`);
+      }
+      parts.push(leaf);
+      basePath = `/${parts.join("/")}`;
+    } else {
+      basePath = `/${clean}`;
+    }
+
+    const namePrefix = clean.replace(/\//g, ".");
+    const onlySet = opts.only ? new Set<ResourceAction>(opts.only) : undefined;
+    const exceptSet = opts.except ? new Set<ResourceAction>(opts.except) : undefined;
+    const allowed = (action: ResourceAction): boolean => {
+      if (onlySet && !onlySet.has(action)) return false;
+      if (exceptSet && exceptSet.has(action)) return false;
+      return typeof controller[action] === "function";
+    };
+
+    const specs: ReadonlyArray<{
+      readonly action: ResourceAction;
+      readonly methods: readonly HttpMethod[];
+      readonly uri: string;
+    }> = [
+      { action: "index", methods: ["GET", "HEAD"], uri: basePath },
+      { action: "create", methods: ["GET", "HEAD"], uri: `${basePath}/create` },
+      { action: "store", methods: ["POST"], uri: basePath },
+      { action: "show", methods: ["GET", "HEAD"], uri: `${basePath}/{${param}}` },
+      { action: "edit", methods: ["GET", "HEAD"], uri: `${basePath}/{${param}}/edit` },
+      { action: "update", methods: ["PUT", "PATCH"], uri: `${basePath}/{${param}}` },
+      { action: "destroy", methods: ["DELETE"], uri: `${basePath}/{${param}}` },
+    ];
+
+    const registered: RouteBuilder[] = [];
+    for (const spec of specs) {
+      if (!allowed(spec.action)) continue;
+      const handler = controller[spec.action]!;
+      const routeName = opts.names?.[spec.action] ?? `${namePrefix}.${spec.action}`;
+      const rb = this.add(spec.methods, spec.uri, handler).name(routeName);
+      if (opts.middleware && opts.middleware.length > 0) {
+        rb.middleware(...opts.middleware);
+      }
+      registered.push(rb);
+    }
+    return registered;
+  }
+
+  apiResource(
+    name: string,
+    controller: ResourceController,
+    opts: ResourceOptions = {},
+  ): RouteBuilder[] {
+    const except: ResourceAction[] = [...(opts.except ?? []), "create", "edit"];
+    return this.resource(name, controller, { ...opts, except });
+  }
+
   prefix(path: string): GroupBuilder {
     return new GroupBuilder(this).prefix(path);
   }
@@ -318,4 +424,12 @@ function joinPaths(base: string, child: string): string {
   const b = child.startsWith("/") ? child : `/${child}`;
   const joined = `${a}${b}`.replace(/\/+/g, "/");
   return joined.length > 1 && joined.endsWith("/") ? joined.slice(0, -1) : joined;
+}
+
+function singularizeParam(segment: string): string {
+  const s = segment.replace(/[^A-Za-z0-9_]/g, "_");
+  if (s.length > 3 && s.endsWith("ies")) return `${s.slice(0, -3)}y`;
+  if (s.length > 3 && /(?:ses|xes|zes|ches|shes)$/.test(s)) return s.slice(0, -2);
+  if (s.length > 1 && s.endsWith("s") && !s.endsWith("ss")) return s.slice(0, -1);
+  return s;
 }

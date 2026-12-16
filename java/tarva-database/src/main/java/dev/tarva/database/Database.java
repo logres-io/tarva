@@ -1,6 +1,7 @@
 package dev.tarva.database;
 
 import dev.tarva.concurrent.Threads;
+import dev.tarva.database.model.GlobalScopes;
 import dev.tarva.database.model.ModelHooks;
 import dev.tarva.database.model.ModelJsonModule;
 import dev.tarva.database.query.Query;
@@ -42,6 +43,7 @@ public final class Database implements AutoCloseable {
   private final InstantSource clock;
   private final TimePrecision timePrecision;
   private final ModelHooks hooks = new ModelHooks();
+  private final GlobalScopes globalScopes = new GlobalScopes();
   private final ScopedValue<Transaction> transaction = ScopedValue.newInstance();
 
   Database(SqlExecutor executor, Dialect dialect, InstantSource clock) {
@@ -110,6 +112,11 @@ public final class Database implements AutoCloseable {
   /// Model lifecycle observer registry scoped to this database.
   public ModelHooks hooks() {
     return hooks;
+  }
+
+  /// Named global model query scope registry scoped to this database.
+  public GlobalScopes globalScopes() {
+    return globalScopes;
   }
 
   /// Live snapshot of JDBC connection-pool occupancy and counters, or `null` on backends without

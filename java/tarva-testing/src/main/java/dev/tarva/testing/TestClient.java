@@ -12,6 +12,7 @@ import dev.tarva.http.Request;
 import dev.tarva.http.Response;
 import dev.tarva.http.UploadedFile;
 import dev.tarva.json.Json;
+import dev.tarva.routing.MiddlewareBypass;
 import dev.tarva.session.SessionManager;
 import java.io.ByteArrayOutputStream;
 import java.net.URLEncoder;
@@ -23,6 +24,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import org.jspecify.annotations.Nullable;
 
 /// Sends requests straight to an application, with no server and no sockets. Each request runs
@@ -49,6 +51,7 @@ public final class TestClient {
   private final String remoteAddress;
   private final boolean followRedirects;
   private final boolean withoutExceptionHandling;
+  private final MiddlewareBypass middlewareBypass;
 
   private TestClient(
       Application app,
@@ -58,7 +61,8 @@ public final class TestClient {
       @Nullable Authenticatable actingUser,
       String remoteAddress,
       boolean followRedirects,
-      boolean withoutExceptionHandling) {
+      boolean withoutExceptionHandling,
+      MiddlewareBypass middlewareBypass) {
     this.app = app;
     this.headers = headers;
     this.removedHeaders = removedHeaders;
@@ -67,33 +71,63 @@ public final class TestClient {
     this.remoteAddress = remoteAddress;
     this.followRedirects = followRedirects;
     this.withoutExceptionHandling = withoutExceptionHandling;
+    this.middlewareBypass = middlewareBypass;
   }
 
   public static TestClient of(Application app) {
     return new TestClient(
-        app, Map.of(), Set.of(), new TestCookieJar(), null, "127.0.0.1", false, false);
+        app,
+        Map.of(),
+        Set.of(),
+        new TestCookieJar(),
+        null,
+        "127.0.0.1",
+        false,
+        false,
+        MiddlewareBypass.NONE);
   }
 
   /// A fresh browser with its own empty cookie jar against the same application.
   public TestClient newBrowser() {
     return new TestClient(
-        app, headers, removedHeaders, new TestCookieJar(), null, remoteAddress, followRedirects,
-        withoutExceptionHandling);
+        app,
+        headers,
+        removedHeaders,
+        new TestCookieJar(),
+        null,
+        remoteAddress,
+        followRedirects,
+        withoutExceptionHandling,
+        middlewareBypass);
   }
 
   /// A client sharing this browser's cookies that sends requests from `ip`.
   public TestClient withIp(String ip) {
     return new TestClient(
-        app, headers, removedHeaders, cookies, actingUser, ip, followRedirects,
-        withoutExceptionHandling);
+        app,
+        headers,
+        removedHeaders,
+        cookies,
+        actingUser,
+        ip,
+        followRedirects,
+        withoutExceptionHandling,
+        middlewareBypass);
   }
 
   /// A client sharing this browser's cookies that authenticates requests as `user` (works on both
   /// `AuthSession` routes and stateless `AuthVia` guards without running the guard).
   public TestClient actingAs(Authenticatable user) {
     return new TestClient(
-        app, headers, removedHeaders, cookies, user, remoteAddress, followRedirects,
-        withoutExceptionHandling);
+        app,
+        headers,
+        removedHeaders,
+        cookies,
+        user,
+        remoteAddress,
+        followRedirects,
+        withoutExceptionHandling,
+        middlewareBypass);
   }
 
   /// Sends `Authorization: Bearer <token>` on every request.
@@ -121,21 +155,103 @@ public final class TestClient {
   /// Automatically follows 3xx redirect responses up to 10 hops (matching Laravel's `followingRedirects()`).
   public TestClient followingRedirects() {
     return new TestClient(
-        app, headers, removedHeaders, cookies, actingUser, remoteAddress, true,
-        withoutExceptionHandling);
+        app,
+        headers,
+        removedHeaders,
+        cookies,
+        actingUser,
+        remoteAddress,
+        true,
+        withoutExceptionHandling,
+        middlewareBypass);
   }
 
   /// Lets unhandled exceptions propagate directly out of `TestClient` calls instead of rendering
   /// HTTP error responses (matching Laravel's `withoutExceptionHandling()`).
   public TestClient withoutExceptionHandling() {
     return new TestClient(
-        app, headers, removedHeaders, cookies, actingUser, remoteAddress, followRedirects, true);
+        app,
+        headers,
+        removedHeaders,
+        cookies,
+        actingUser,
+        remoteAddress,
+        followRedirects,
+        true,
+        middlewareBypass);
   }
 
   /// Re-enables standard HTTP exception rendering after [#withoutExceptionHandling()].
   public TestClient withExceptionHandling() {
     return new TestClient(
-        app, headers, removedHeaders, cookies, actingUser, remoteAddress, followRedirects, false);
+        app,
+        headers,
+        removedHeaders,
+        cookies,
+        actingUser,
+        remoteAddress,
+        followRedirects,
+        false,
+        middlewareBypass);
+  }
+
+  /// Bypasses all global and route middleware for requests sent by this client (matching Laravel's
+  /// `withoutMiddleware()`).
+  public TestClient withoutMiddleware() {
+    return new TestClient(
+        app,
+        headers,
+        removedHeaders,
+        cookies,
+        actingUser,
+        remoteAddress,
+        followRedirects,
+        withoutExceptionHandling,
+        MiddlewareBypass.ALL);
+  }
+
+  /// Bypasses middleware whose runtime class is an instance of any class in `middlewareClasses`
+  /// (matching Laravel's `withoutMiddleware(Throttle::class)`).
+  public TestClient withoutMiddleware(Class<?>... middlewareClasses) {
+    return new TestClient(
+        app,
+        headers,
+        removedHeaders,
+        cookies,
+        actingUser,
+        remoteAddress,
+        followRedirects,
+        withoutExceptionHandling,
+        middlewareBypass.withExcludedClasses(middlewareClasses));
+  }
+
+  /// Bypasses route middleware resolved through any of the given alias or group names (including
+  /// parameterized alias base names such as `"throttle"`).
+  public TestClient withoutMiddleware(String... aliases) {
+    return new TestClient(
+        app,
+        headers,
+        removedHeaders,
+        cookies,
+        actingUser,
+        remoteAddress,
+        followRedirects,
+        withoutExceptionHandling,
+        middlewareBypass.withExcludedAliases(aliases));
+  }
+
+  /// Re-enables all middleware after [#withoutMiddleware()].
+  public TestClient withMiddleware() {
+    return new TestClient(
+        app,
+        headers,
+        removedHeaders,
+        cookies,
+        actingUser,
+        remoteAddress,
+        followRedirects,
+        withoutExceptionHandling,
+        MiddlewareBypass.NONE);
   }
 
   /// A client sharing this browser's cookies that sends `name: value` on every request.
@@ -145,8 +261,15 @@ public final class TestClient {
     Set<String> nextRemoved = new LinkedHashSet<>(removedHeaders);
     nextRemoved.remove(name.toLowerCase(Locale.ROOT));
     return new TestClient(
-        app, next, nextRemoved, cookies, actingUser, remoteAddress, followRedirects,
-        withoutExceptionHandling);
+        app,
+        next,
+        nextRemoved,
+        cookies,
+        actingUser,
+        remoteAddress,
+        followRedirects,
+        withoutExceptionHandling,
+        middlewareBypass);
   }
 
   /// A client sharing this browser's cookies that omits a default or previously set header (such
@@ -158,8 +281,15 @@ public final class TestClient {
     Set<String> nextRemoved = new LinkedHashSet<>(removedHeaders);
     nextRemoved.add(lower);
     return new TestClient(
-        app, next, nextRemoved, cookies, actingUser, remoteAddress, followRedirects,
-        withoutExceptionHandling);
+        app,
+        next,
+        nextRemoved,
+        cookies,
+        actingUser,
+        remoteAddress,
+        followRedirects,
+        withoutExceptionHandling,
+        middlewareBypass);
   }
 
   /// Sets the `Referer` header, matching Laravel's `from("/posts/create")`.
@@ -428,19 +558,21 @@ public final class TestClient {
     @Nullable Throwable[] err = new Throwable[1];
     Thread t = Thread.ofVirtual().name("test-request").start(() -> {
       try {
+        Callable<Response> dispatch =
+            actingUser != null
+                ? () -> Auth.withActingAs(actingUser, () -> app.handle(request))
+                : () -> app.handle(request);
+        ScopedValue.Carrier carrier = null;
         if (withoutExceptionHandling) {
-          out[0] =
-              ScopedValue.where(Application.PROPAGATE_EXCEPTIONS, Boolean.TRUE)
-                  .call(
-                      () ->
-                          actingUser != null
-                              ? Auth.withActingAs(actingUser, () -> app.handle(request))
-                              : app.handle(request));
-        } else if (actingUser != null) {
-          out[0] = Auth.withActingAs(actingUser, () -> app.handle(request));
-        } else {
-          out[0] = app.handle(request);
+          carrier = ScopedValue.where(Application.PROPAGATE_EXCEPTIONS, Boolean.TRUE);
         }
+        if (!middlewareBypass.isEmpty()) {
+          carrier =
+              carrier == null
+                  ? ScopedValue.where(MiddlewareBypass.CURRENT, middlewareBypass)
+                  : carrier.where(MiddlewareBypass.CURRENT, middlewareBypass);
+        }
+        out[0] = carrier != null ? carrier.call(dispatch::call) : dispatch.call();
       } catch (Throwable thrown) {
         err[0] = thrown;
       }

@@ -18,7 +18,7 @@ import java.util.regex.Pattern;
 final class ExtraFormatRules {
 
   private static final Pattern MAC_PATTERN =
-      Pattern.compile("^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$");
+      Pattern.compile("^([0-9A-Fa-f]{2})([:-])(?:[0-9A-Fa-f]{2}\\2){4}[0-9A-Fa-f]{2}$");
   private static final Pattern BASE64_CHARS = Pattern.compile("^[A-Za-z0-9+/]*={0,2}$");
 
   static final Rule TIMEZONE =
@@ -91,7 +91,10 @@ final class ExtraFormatRules {
             return;
           }
           try {
-            fmt.parse(t);
+            java.time.temporal.TemporalAccessor parsed = fmt.parse(t);
+            if (!fmt.format(parsed).equals(t)) {
+              ctx.fail("The :attribute field must match the format " + pattern + ".");
+            }
           } catch (DateTimeParseException e) {
             ctx.fail("The :attribute field must match the format " + pattern + ".");
           }

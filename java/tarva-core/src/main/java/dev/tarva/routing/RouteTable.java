@@ -98,7 +98,7 @@ public final class RouteTable {
 
   private static Handler pipeline(
       RouteBuilder b, String label, MiddlewareRegistry registry, UnaryOperator<Handler> boundary) {
-    List<Middleware> chain = registry.resolve(
+    List<ResolvedMiddleware> chain = registry.resolveWithNames(
         b.middlewareEntries(),
         b.excludedMiddlewareNames(),
         b.excludedMiddlewareTypes(),
@@ -146,7 +146,7 @@ public final class RouteTable {
         }
       };
     }
-    return compose(chain, target, boundary);
+    return composeResolved(chain, target, boundary);
   }
 
   /// Wraps a handler in middleware, first in the list outermost. Built once, not per request.
@@ -162,7 +162,32 @@ public final class RouteTable {
     for (int i = middleware.size() - 1; i >= 0; i--) {
       Middleware m = middleware.get(i);
       Handler inner = next;
-      next = boundary.apply(request -> m.handle(request, inner));
+      next = boundary.apply(request -> {
+        if (MiddlewareBypass.CURRENT.isBound()
+            && MiddlewareBypass.CURRENT.get().matches(m, Set.of())) {
+          return inner.handle(request);
+        }
+        return m.handle(request, inner);
+      });
+    }
+    return next;
+  }
+
+  private static Handler composeResolved(
+      List<ResolvedMiddleware> middleware, Handler handler, UnaryOperator<Handler> boundary) {
+    Handler next = boundary.apply(handler);
+    for (int i = middleware.size() - 1; i >= 0; i--) {
+      ResolvedMiddleware rm = middleware.get(i);
+      Middleware m = rm.middleware();
+      Set<String> names = rm.names();
+      Handler inner = next;
+      next = boundary.apply(request -> {
+        if (MiddlewareBypass.CURRENT.isBound()
+            && MiddlewareBypass.CURRENT.get().matches(m, names)) {
+          return inner.handle(request);
+        }
+        return m.handle(request, inner);
+      });
     }
     return next;
   }

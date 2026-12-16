@@ -105,7 +105,17 @@ public abstract class AbstractOAuthProvider implements OAuthProvider {
       throw new OAuthException(
           "OAuth token exchange failed for provider '" + name() + "' with HTTP " + res.status());
     }
-    Map<String, @Nullable Object> body = res.json(Map.class);
+    Map<String, @Nullable Object> body;
+    try {
+      body = res.json(Map.class);
+    } catch (RuntimeException e) {
+      throw new OAuthException(
+          "OAuth token endpoint returned malformed JSON for '" + name() + "'", e);
+    }
+    if (body == null) {
+      throw new OAuthException(
+          "OAuth token endpoint returned empty JSON object for '" + name() + "'");
+    }
     Object err = body.get("error");
     if (err != null) {
       throw new OAuthException("OAuth token error from '" + name() + "': " + err);

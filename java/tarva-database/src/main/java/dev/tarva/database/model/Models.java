@@ -26,6 +26,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
 
 /// Reads and writes models on the bound database (`DB.connection()`), like Laravel Go's
@@ -58,6 +59,22 @@ public final class Models {
     DB.connection().hooks().observe(type, observer);
   }
 
+  /// Registers or replaces a named global query scope for `modelClass` on the bound database.
+  public static <T> void addGlobalScope(
+      Class<T> modelClass, String name, UnaryOperator<ModelQuery<T>> scope) {
+    DB.connection().globalScopes().add(modelClass, name, scope);
+  }
+
+  /// Removes a named global query scope from `modelClass` on the bound database.
+  public static boolean removeGlobalScope(Class<?> modelClass, String name) {
+    return DB.connection().globalScopes().remove(modelClass, name);
+  }
+
+  /// Removes all registered global query scopes for `modelClass` on the bound database.
+  public static void clearGlobalScopes(Class<?> modelClass) {
+    DB.connection().globalScopes().clear(modelClass);
+  }
+
   /// Runs `body` without invoking model observers or dispatching [ModelEvent]s.
   public static <R extends @Nullable Object> R withoutEvents(Callable<R> body) throws Exception {
     return ScopedValue.where(SUPPRESS_EVENTS, Boolean.TRUE).call(body::call);
@@ -83,7 +100,7 @@ public final class Models {
   public static <T> T find(Class<T> type, Object id) {
     ModelMeta<T> meta = ModelMeta.of(type);
     Database db = DB.connection();
-    if (!isPlainValue(id)) {
+    if (!isPlainValue(id) || db.globalScopes().hasScopes(type)) {
       return new ModelQuery<>(meta, db).find(id);
     }
     // The statement `query(type).find(id)` builds, made once per model and dialect.
@@ -1033,6 +1050,34 @@ public final class Models {
     }
   }
 
+  /// Adds one pivot row linking `parent` to `childId` (key or model) with extra pivot column
+  /// attributes.
+  public static <T> void attach(
+      T parent,
+      String relation,
+      Object childId,
+      Map<String, ? extends @Nullable Object> pivotAttributes) {
+    Pivots.attach(DB.connection(), parent, relation, childId, pivotAttributes);
+  }
+
+  /// Adds one pivot row linking `parent` to `childId` (key or model) with extra pivot column
+  /// [Values].
+  public static <T> void attach(
+      T parent, String relation, Object childId, Values pivotAttributes) {
+    Pivots.attach(DB.connection(), parent, relation, childId, valuesToMap(pivotAttributes));
+  }
+
+  /// Adds pivot rows for every entry in `childPivotAttributes` (key or model -> extra pivot column
+  /// attributes).
+  public static <T> void attach(
+      T parent,
+      String relation,
+      Map<?, ? extends Map<String, ? extends @Nullable Object>> childPivotAttributes) {
+    if (!childPivotAttributes.isEmpty()) {
+      Pivots.attach(DB.connection(), parent, relation, childPivotAttributes);
+    }
+  }
+
   /// Removes the pivot rows linking `parent` to `ids`, or every pivot row of `parent` when no
   /// ids are given; returns how many were removed.
   public static <T> long detach(T parent, String relation, Object... ids) {
@@ -1043,6 +1088,54 @@ public final class Models {
   /// transaction: removes the others and adds the missing ones.
   public static <T> Changes sync(T parent, String relation, Collection<?> ids) {
     return Pivots.sync(DB.connection(), parent, relation, ids);
+  }
+
+  /// Makes the pivot rows of `parent` link exactly the keys in `childPivotAttributes`, writing
+  /// extra pivot columns for newly attached rows and updating extra columns on existing rows.
+  public static <T> Changes sync(
+      T parent,
+      String relation,
+      Map<?, ? extends Map<String, ? extends @Nullable Object>> childPivotAttributes) {
+    return Pivots.sync(DB.connection(), parent, relation, childPivotAttributes);
+  }
+
+  /// Attaches any missing `ids` without detaching existing pivot rows.
+  public static <T> Changes syncWithoutDetaching(T parent, String relation, Collection<?> ids) {
+    return Pivots.syncWithoutDetaching(DB.connection(), parent, relation, ids);
+  }
+
+  /// Attaches missing keys with their extra pivot columns and updates extra columns on existing
+  /// keys without detaching other existing pivot rows.
+  public static <T> Changes syncWithoutDetaching(
+      T parent,
+      String relation,
+      Map<?, ? extends Map<String, ? extends @Nullable Object>> childPivotAttributes) {
+    return Pivots.syncWithoutDetaching(DB.connection(), parent, relation, childPivotAttributes);
+  }
+
+  /// Updates extra pivot column attributes on the existing pivot row linking `parent` to
+  /// `childId` (key or model). Returns how many rows were updated.
+  public static <T> long updateExistingPivot(
+      T parent,
+      String relation,
+      Object childId,
+      Map<String, ? extends @Nullable Object> pivotAttributes) {
+    return Pivots.updateExistingPivot(DB.connection(), parent, relation, childId, pivotAttributes);
+  }
+
+  /// Updates extra pivot column [Values] on the existing pivot row linking `parent` to `childId`.
+  public static <T> long updateExistingPivot(
+      T parent, String relation, Object childId, Values pivotAttributes) {
+    return Pivots.updateExistingPivot(
+        DB.connection(), parent, relation, childId, valuesToMap(pivotAttributes));
+  }
+
+  private static Map<String, @Nullable Object> valuesToMap(Values values) {
+    Map<String, @Nullable Object> out = new LinkedHashMap<>(Math.max(4, values.size() * 2));
+    for (int i = 0; i < values.size(); i++) {
+      out.put(values.column(i), values.value(i));
+    }
+    return out;
   }
 
   // ---- Helpers ---------------------------------------------------------------------------

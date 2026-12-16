@@ -4,6 +4,11 @@ import dev.tarva.context.Context;
 import dev.tarva.foundation.Application;
 import dev.tarva.json.Json;
 import dev.tarva.rate.TooManyAttemptsException;
+import dev.tarva.telemetry.Span;
+import dev.tarva.telemetry.SpanKind;
+import dev.tarva.telemetry.SpanStatus;
+import dev.tarva.telemetry.TraceContext;
+import dev.tarva.telemetry.Tracer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -13,6 +18,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -204,7 +210,26 @@ public final class QueueWorker {
             job.createdAt(),
             job.retryUntil());
 
+    TraceContext parentTrace = TraceContext.parseTraceparent(envelope.traceparent());
     try {
+      invokeWithContextAndTrace(reg, job, payload, ctx, envelope, parentTrace);
+      handleReturn(manager, driver, reg, job, payload, ctx);
+    } catch (TooManyAttemptsException throttled) {
+      handleRateLimited(manager, driver, reg, job, payload, throttled);
+    } catch (Exception error) {
+      handleFailure(manager, driver, reg, job, payload, error);
+    }
+  }
+
+  private static void invokeWithContextAndTrace(
+      JobRegistration<?> reg,
+      QueuedJob job,
+      Object payload,
+      JobContext ctx,
+      JobEnvelope envelope,
+      @Nullable TraceContext parentTrace)
+      throws Exception {
+    if (parentTrace == null) {
       ScopedValue.where(JobContext.CURRENT, ctx)
           .call(
               () ->
@@ -215,12 +240,53 @@ public final class QueueWorker {
                         reg.invoke(payload);
                         return null;
                       }));
-      handleReturn(manager, driver, reg, job, payload, ctx);
-    } catch (TooManyAttemptsException throttled) {
-      handleRateLimited(manager, driver, reg, job, payload, throttled);
-    } catch (Exception error) {
-      handleFailure(manager, driver, reg, job, payload, error);
+      return;
     }
+    if (Tracer.KEY.isBound()) {
+      Tracer tracer = Tracer.KEY.get();
+      try (Span span = tracer.startSpan("job " + job.name(), SpanKind.CONSUMER, parentTrace)) {
+        span.setAttribute("messaging.system", "tarva.queue");
+        span.setAttribute("messaging.destination.name", job.queue());
+        span.setAttribute("messaging.operation.name", "process");
+        span.setAttribute("messaging.message.id", job.id());
+        span.setAttribute("job.name", job.name());
+        TraceContext childTrace = span.context();
+        ScopedValue.where(JobContext.CURRENT, ctx)
+            .where(Tracer.CURRENT, childTrace)
+            .call(
+                () ->
+                    Context.scope(
+                        envelope.visible(),
+                        envelope.hidden(),
+                        () -> {
+                          Context.add("trace_id", childTrace.traceId());
+                          Context.add("span_id", childTrace.spanId());
+                          try {
+                            reg.invoke(payload);
+                            span.setStatus(SpanStatus.OK);
+                          } catch (Throwable t) {
+                            span.recordException(t);
+                            throw t;
+                          }
+                          return null;
+                        }));
+      }
+      return;
+    }
+    TraceContext childTrace = parentTrace.createChild();
+    ScopedValue.where(JobContext.CURRENT, ctx)
+        .where(Tracer.CURRENT, childTrace)
+        .call(
+            () ->
+                Context.scope(
+                    envelope.visible(),
+                    envelope.hidden(),
+                    () -> {
+                      Context.add("trace_id", childTrace.traceId());
+                      Context.add("span_id", childTrace.spanId());
+                      reg.invoke(payload);
+                      return null;
+                    }));
   }
 
   private void handleReturn(

@@ -9,18 +9,24 @@ import dev.tarva.http.Response;
 import dev.tarva.identity.Principal;
 import java.util.List;
 
-/// Route middleware enforcing that the authenticated [Principal] possesses every required scope
-/// (returning `401` if unauthenticated, `403` if any required scope is missing).
+/// Route middleware enforcing that the authenticated [Principal] possesses required scopes
+/// (returning `401` if unauthenticated, `403` if required scopes are not satisfied).
 public final class RequireScopes implements Middleware {
 
   private final List<String> required;
+  private final boolean requireAll;
 
-  private RequireScopes(List<String> required) {
+  private RequireScopes(List<String> required, boolean requireAll) {
     this.required = List.copyOf(required);
+    this.requireAll = requireAll;
   }
 
   public static RequireScopes all(String... scopes) {
-    return new RequireScopes(List.of(scopes));
+    return new RequireScopes(List.of(scopes), true);
+  }
+
+  public static RequireScopes any(String... scopes) {
+    return new RequireScopes(List.of(scopes), false);
   }
 
   @Override
@@ -29,9 +35,22 @@ public final class RequireScopes implements Middleware {
     if (principal == null) {
       throw HttpException.unauthorized();
     }
-    for (String scope : required) {
-      if (!principal.hasScope(scope)) {
-        throw new HttpException(403, "missing required scope: " + scope);
+    if (requireAll) {
+      for (String scope : required) {
+        if (!principal.hasScope(scope)) {
+          throw new HttpException(403, "missing required scope: " + scope);
+        }
+      }
+    } else if (!required.isEmpty()) {
+      boolean matched = false;
+      for (String scope : required) {
+        if (principal.hasScope(scope)) {
+          matched = true;
+          break;
+        }
+      }
+      if (!matched) {
+        throw new HttpException(403, "missing any required scope: " + String.join(", ", required));
       }
     }
     return next.handle(request);

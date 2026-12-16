@@ -190,6 +190,11 @@ export class Session {
   }
 
   /** @internal */
+  _incomingFlash(): Record<string, unknown> {
+    return { ...this.incomingFlash };
+  }
+
+  /** @internal */
   _serialize(): SessionData {
     return {
       values: this.values,
@@ -215,6 +220,12 @@ export function startSession(options: SessionMiddlewareOptions): Middleware {
     const loaded = existingId ? await options.store.read(existingId) : undefined;
     const sessionId = loaded && existingId ? existingId : randomBytes(32).toString("base64url");
     const session = new Session(sessionId, loaded);
+    const seed = Current.requestAttribute<Record<string, unknown>>("tarva.testing.sessionSeed");
+    if (seed) {
+      for (const [k, v] of Object.entries(seed)) {
+        session.put(k, v);
+      }
+    }
     Current.setRequestAttribute(SESSION_ATTR, session);
 
     let res = await next(req);

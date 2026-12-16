@@ -60,8 +60,14 @@ final class Validator {
     runAll(f.rules());
   }
 
-  /// Runs rules on the current field until one fails.
+  /// Runs rules on the current field until one fails or excludes the field.
   void runAll(List<Rule> rules) {
+    for (int i = 0; i < rules.size(); i++) {
+      if (rules.get(i) instanceof ExcludeRule ex && ex.shouldExclude(ctx)) {
+        ctx.exclude();
+        return;
+      }
+    }
     int before = ctx.failures();
     for (int i = 0; i < rules.size(); i++) {
       Rule rule = rules.get(i);
@@ -72,7 +78,7 @@ final class Validator {
       ctx.setActiveRule(rule instanceof NamedRule nr ? nr.name() : null);
       rule.validate(ctx);
       ctx.setActiveRule(null);
-      if (ctx.failures() != before) {
+      if (ctx.isExcluded() || ctx.failures() != before) {
         return;
       }
     }

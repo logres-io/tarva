@@ -19,7 +19,10 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
@@ -62,6 +65,9 @@ public final class ModelQuery<T> {
   private boolean limited;
   private TrashedScope trashed = TrashedScope.WITHOUT;
   private boolean trashedApplied;
+  private boolean scopesApplied;
+  private boolean withoutAllGlobalScopes;
+  private @Nullable Set<String> excludedGlobalScopes;
 
   /// A query on the model's table selecting its columns.
   ModelQuery(ModelMeta<T> meta, Database db) {
@@ -90,6 +96,8 @@ public final class ModelQuery<T> {
 
   private ModelQuery(ModelMeta<T> meta, Database db, Query query) {
     this(meta, db, query, meta.table());
+    this.trashedApplied = true;
+    this.scopesApplied = true;
   }
 
   /// The model's metadata.
@@ -263,6 +271,82 @@ public final class ModelQuery<T> {
   /// [#whereGroup] joined with `or`.
   public ModelQuery<T> orWhereGroup(Consumer<ModelQuery<T>> group) {
     query.orWhereGroup(nested -> group.accept(new ModelQuery<>(meta, db, nested)));
+    return this;
+  }
+
+  /// `column in (<subquery>)`.
+  public ModelQuery<T> whereIn(String column, Query subquery) {
+    query.whereIn(column(column), subquery);
+    return this;
+  }
+
+  /// `column not in (<subquery>)`.
+  public ModelQuery<T> whereNotIn(String column, Query subquery) {
+    query.whereNotIn(column(column), subquery);
+    return this;
+  }
+
+  /// Filters rows where the JSON column contains `value`.
+  public ModelQuery<T> whereJsonContains(String column, Object value) {
+    query.whereJsonContains(column(column), value);
+    return this;
+  }
+
+  /// Filters rows by the length of a JSON array column.
+  public ModelQuery<T> whereJsonLength(String column, String operator, int length) {
+    query.whereJsonLength(column(column), operator, length);
+    return this;
+  }
+
+  /// Full-text search across model `columns`.
+  public ModelQuery<T> whereFullText(List<String> columns, String search) {
+    List<String> qualifiedCols = new ArrayList<>(columns.size());
+    for (String c : columns) {
+      qualifiedCols.add(column(c));
+    }
+    query.whereFullText(qualifiedCols, search);
+    return this;
+  }
+
+  /// Full-text search on a single model `column`.
+  public ModelQuery<T> whereFullText(String column, String search) {
+    query.whereFullText(List.of(column(column)), search);
+    return this;
+  }
+
+  /// `exists (<subquery>)`.
+  public ModelQuery<T> whereExists(Query subquery) {
+    query.whereExists(subquery);
+    return this;
+  }
+
+  /// `or exists (<subquery>)`.
+  public ModelQuery<T> orWhereExists(Query subquery) {
+    query.orWhereExists(subquery);
+    return this;
+  }
+
+  /// `not exists (<subquery>)`.
+  public ModelQuery<T> whereNotExists(Query subquery) {
+    query.whereNotExists(subquery);
+    return this;
+  }
+
+  /// `or not exists (<subquery>)`.
+  public ModelQuery<T> orWhereNotExists(Query subquery) {
+    query.orWhereNotExists(subquery);
+    return this;
+  }
+
+  /// `column operator (<subquery>)`.
+  public ModelQuery<T> whereSub(String column, String operator, Query subquery) {
+    query.whereSub(column(column), operator, subquery);
+    return this;
+  }
+
+  /// `or column operator (<subquery>)`.
+  public ModelQuery<T> orWhereSub(String column, String operator, Query subquery) {
+    query.orWhereSub(column(column), operator, subquery);
     return this;
   }
 
@@ -590,8 +674,57 @@ public final class ModelQuery<T> {
     return col;
   }
 
+  /// Excludes the named global scope registered via [Models#addGlobalScope] from this query.
+  /// Does not affect `@SoftDeletes` (use [#withTrashed()] or [#onlyTrashed()] for soft deletes).
+  public ModelQuery<T> withoutGlobalScope(String name) {
+    Set<String> set = excludedGlobalScopes;
+    if (set == null) {
+      set = new LinkedHashSet<>(4);
+      excludedGlobalScopes = set;
+    }
+    set.add(name);
+    return this;
+  }
+
+  /// Excludes all custom global scopes registered via [Models#addGlobalScope] from this query.
+  /// Does not affect `@SoftDeletes` (use [#withTrashed()] or [#onlyTrashed()] for soft deletes).
+  public ModelQuery<T> withoutGlobalScopes() {
+    this.withoutAllGlobalScopes = true;
+    return this;
+  }
+
+  /// Excludes the listed named global scopes from this query.
+  public ModelQuery<T> withoutGlobalScopes(String... names) {
+    for (String name : names) {
+      withoutGlobalScope(name);
+    }
+    return this;
+  }
+
   void applyTrashedScopePublic() {
+    applyScopes();
+  }
+
+  private void applyScopes() {
     applyTrashedScope();
+    applyGlobalScopes();
+  }
+
+  private void applyGlobalScopes() {
+    if (scopesApplied || withoutAllGlobalScopes) {
+      return;
+    }
+    scopesApplied = true;
+    Map<String, UnaryOperator<ModelQuery<T>>> scopes = db.globalScopes().forType(meta.type());
+    if (scopes == null || scopes.isEmpty()) {
+      return;
+    }
+    for (Map.Entry<String, UnaryOperator<ModelQuery<T>>> entry : scopes.entrySet()) {
+      if (excludedGlobalScopes != null && excludedGlobalScopes.contains(entry.getKey())) {
+        continue;
+      }
+      entry.getValue().apply(this);
+    }
   }
 
   private void applyTrashedScope() {
@@ -619,13 +752,13 @@ public final class ModelQuery<T> {
 
   /// The first model; [NotFoundException] (a 404 in a handler) when there is none.
   public T first() {
-    applyTrashedScope();
+    applyScopes();
     return loaded(query.first(meta));
   }
 
   /// The first matching model, or `null` when there is none.
   public @Nullable T firstOrNull() {
-    applyTrashedScope();
+    applyScopes();
     T found = query.firstOrNull(meta);
     return found == null ? null : loaded(found);
   }
@@ -640,74 +773,74 @@ public final class ModelQuery<T> {
   /// The only matching model: [NotFoundException] when there is none,
   /// [MultipleRowsException] when there are several.
   public T sole() {
-    applyTrashedScope();
+    applyScopes();
     return loaded(query.sole(meta));
   }
 
   /// One column of every matching row.
   public <V> List<V> pluck(Class<V> type, String column) {
-    applyTrashedScope();
+    applyScopes();
     return query.pluck(type, column(column));
   }
 
   /// One typed column of every matching row (e.g. `pluck(Post_.title)`).
   public <V> List<V> pluck(TypedColumn<T, V> column) {
-    applyTrashedScope();
+    applyScopes();
     return query.pluck(column.type(), column(column.name()));
   }
 
   /// One column of the first matching row; [NotFoundException] when there is none.
   public <V> V value(Class<V> type, String column) {
-    applyTrashedScope();
+    applyScopes();
     return query.value(type, column(column));
   }
 
   /// One typed column of the first matching row; [NotFoundException] when there is none.
   public <V> V value(TypedColumn<T, V> column) {
-    applyTrashedScope();
+    applyScopes();
     return query.value(column.type(), column(column.name()));
   }
 
   /// The number of matching rows.
   public long count() {
-    applyTrashedScope();
+    applyScopes();
     return query.count();
   }
 
   /// Whether any row matches.
   public boolean exists() {
-    applyTrashedScope();
+    applyScopes();
     return query.exists();
   }
 
   /// The sum of `column` as `type`; zero when no rows match.
   public <V> V sum(Class<V> type, String column) {
-    applyTrashedScope();
+    applyScopes();
     return query.sum(type, column(column));
   }
 
   /// The average of `column`; null when no rows match.
   public <V> @Nullable V avg(Class<V> type, String column) {
-    applyTrashedScope();
+    applyScopes();
     return query.avg(type, column(column));
   }
 
   /// The smallest value of `column`; null when no rows match.
   public <V> @Nullable V min(Class<V> type, String column) {
-    applyTrashedScope();
+    applyScopes();
     return query.min(type, column(column));
   }
 
   /// The largest value of `column`; null when no rows match.
   public <V> @Nullable V max(Class<V> type, String column) {
-    applyTrashedScope();
+    applyScopes();
     return query.max(type, column(column));
   }
 
   /// Hands the matching models to `action` in pages of `size`, by key, each page with its
   /// eager loads. The query's order, limit and offset are replaced.
   public void chunkById(int size, Consumer<List<T>> action) {
-    applyTrashedScope();
+    applyScopes();
     String key = qualified(meta.keyColumn());
     query.chunkById(meta, size, key, page -> action.accept(loadAll(page)));
   }
@@ -719,7 +852,7 @@ public final class ModelQuery<T> {
       throw new UnsupportedOperationException(
           "lazyById cannot eager-load relationships; use chunkById");
     }
-    applyTrashedScope();
+    applyScopes();
     String key = qualified(meta.keyColumn());
     return query.lazyById(meta, size, key);
   }
@@ -735,7 +868,7 @@ public final class ModelQuery<T> {
   ///     .paginate(Page.fromRequest(15));
   /// ```
   public Paginator<T> paginate(Page page) {
-    applyTrashedScope();
+    applyScopes();
     Paginator<T> paginator = query.paginate(meta, page);
     return eager == null && counts == null && aggregates == null
         ? paginator
@@ -745,7 +878,7 @@ public final class ModelQuery<T> {
   /// One page of models without the total: one query reading a row more than the page holds,
   /// then the eager loads of the page's models.
   public SimplePaginator<T> simplePaginate(Page page) {
-    applyTrashedScope();
+    applyScopes();
     SimplePaginator<T> paginator = query.simplePaginate(meta, page);
     return eager == null && counts == null && aggregates == null
         ? paginator
@@ -756,7 +889,7 @@ public final class ModelQuery<T> {
   /// the model's key column ascending if no `orderBy` was set, and applies eager loads/counts/aggregates
   /// to the returned page only.
   public CursorPaginator<T> cursorPaginate(CursorPage page) {
-    applyTrashedScope();
+    applyScopes();
     if (query.orderSpecs().isEmpty() && !query.hasUnstructuredOrder()) {
       orderBy(meta.keyColumn());
     }
@@ -795,7 +928,7 @@ public final class ModelQuery<T> {
   /// Type-safe two-column projection directly into a DTO constructor (`PostSummary::new`).
   public <A, B, R> List<R> selectInto(
       BiFunction<A, B, R> constructor, TypedColumn<T, A> a, TypedColumn<T, B> b) {
-    applyTrashedScope();
+    applyScopes();
     Class<A> typeA = a.type();
     Class<B> typeB = b.type();
     return query.select(column(a.name()), column(b.name()))
@@ -808,7 +941,7 @@ public final class ModelQuery<T> {
       TypedColumn<T, A> a,
       TypedColumn<T, B> b,
       TypedColumn<T, C> c) {
-    applyTrashedScope();
+    applyScopes();
     Class<A> typeA = a.type();
     Class<B> typeB = b.type();
     Class<C> typeC = c.type();
@@ -852,7 +985,7 @@ public final class ModelQuery<T> {
   /// Updates every matching row, setting `updated_at` too when the model has it and it is not
   /// given; returns how many rows changed. Values may be `DB.raw(...)`.
   public long update(Values values) {
-    applyTrashedScope();
+    applyScopes();
     for (int i = 0; i < values.size(); i++) {
       requireColumn(values.column(i));
     }
@@ -868,9 +1001,9 @@ public final class ModelQuery<T> {
   /// Deletes every matching row; for `@SoftDeletes` models, stamps the soft-delete column
   /// instead of issuing SQL `DELETE`. Returns how many rows changed.
   public long delete() {
+    applyScopes();
     String softDelete = meta.softDeleteColumn();
     if (softDelete != null) {
-      applyTrashedScope();
       java.time.Instant now = db.now();
       Values set = Values.of(softDelete, now);
       String updatedAt = meta.updatedAtColumn();
@@ -885,7 +1018,7 @@ public final class ModelQuery<T> {
   /// Permanently removes matching rows with SQL `DELETE`, even for `@SoftDeletes` models.
   /// Call [#withTrashed()] or [#onlyTrashed()] first to include soft-deleted rows.
   public long forceDelete() {
-    applyTrashedScope();
+    applyScopes();
     return query.delete();
   }
 
@@ -896,7 +1029,7 @@ public final class ModelQuery<T> {
     if (trashed == TrashedScope.WITHOUT) {
       trashed = TrashedScope.ONLY;
     }
-    applyTrashedScope();
+    applyScopes();
     Values set = Values.of(softDelete, null);
     String updatedAt = meta.updatedAtColumn();
     if (updatedAt != null) {
@@ -907,7 +1040,7 @@ public final class ModelQuery<T> {
 
   /// The select this query would run, with its bound values.
   public Sql toSql() {
-    applyTrashedScope();
+    applyScopes();
     return query.toSql();
   }
 
@@ -925,7 +1058,7 @@ public final class ModelQuery<T> {
 
   /// Runs the select with `rowMapper` and applies the eager loads.
   List<T> fetch(RowMapper<T> rowMapper) {
-    applyTrashedScope();
+    applyScopes();
     return loadAll(query.get(rowMapper));
   }
 

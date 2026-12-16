@@ -8,6 +8,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -131,11 +132,27 @@ public final class MiddlewareRegistry {
       Set<String> excludedNames,
       Set<Class<? extends Middleware>> excludedTypes,
       String routeLabel) {
-    List<Middleware> out = new ArrayList<>(entries.size());
+    List<ResolvedMiddleware> resolved =
+        resolveWithNames(entries, excludedNames, excludedTypes, routeLabel);
+    List<Middleware> out = new ArrayList<>(resolved.size());
+    for (ResolvedMiddleware rm : resolved) {
+      out.add(rm.middleware());
+    }
+    return out;
+  }
+
+  /// Resolves a route's middleware chain while recording the alias/group names through which each
+  /// middleware was expanded (used by runtime test bypasses like `TestClient.withoutMiddleware`).
+  List<ResolvedMiddleware> resolveWithNames(
+      List<MiddlewareEntry> entries,
+      Set<String> excludedNames,
+      Set<Class<? extends Middleware>> excludedTypes,
+      String routeLabel) {
+    List<ResolvedMiddleware> out = new ArrayList<>(entries.size());
     for (MiddlewareEntry e : entries) {
       if (e.instance() != null) {
         if (!isExcludedType(e.instance(), excludedTypes)) {
-          out.add(e.instance());
+          out.add(new ResolvedMiddleware(e.instance(), Set.of()));
         }
       } else if (e.name() != null) {
         expand(e.name(), routeLabel, excludedNames, excludedTypes, out, new ArrayDeque<>());
@@ -149,7 +166,7 @@ public final class MiddlewareRegistry {
       String routeLabel,
       Set<String> excludedNames,
       Set<Class<? extends Middleware>> excludedTypes,
-      List<Middleware> out,
+      List<ResolvedMiddleware> out,
       Deque<String> path) {
     if (excludedNames.contains(name)) {
       return;
@@ -164,7 +181,10 @@ public final class MiddlewareRegistry {
       if (factory != null) {
         Middleware built = factory.apply(name.substring(colon + 1));
         if (!isExcludedType(built, excludedTypes)) {
-          out.add(built);
+          Set<String> names = new LinkedHashSet<>(path);
+          names.add(name);
+          names.add(base);
+          out.add(new ResolvedMiddleware(built, names));
         }
         return;
       }
@@ -172,7 +192,9 @@ public final class MiddlewareRegistry {
     Middleware m = aliases.get(name);
     if (m != null) {
       if (!isExcludedType(m, excludedTypes)) {
-        out.add(m);
+        Set<String> names = new LinkedHashSet<>(path);
+        names.add(name);
+        out.add(new ResolvedMiddleware(m, names));
       }
       return;
     }

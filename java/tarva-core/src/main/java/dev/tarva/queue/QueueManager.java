@@ -5,6 +5,11 @@ import dev.tarva.foundation.AfterCommit;
 import dev.tarva.foundation.BootContext;
 import dev.tarva.foundation.ServiceKey;
 import dev.tarva.json.Json;
+import dev.tarva.telemetry.Span;
+import dev.tarva.telemetry.SpanKind;
+import dev.tarva.telemetry.SpanStatus;
+import dev.tarva.telemetry.TraceContext;
+import dev.tarva.telemetry.Tracer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -281,25 +286,41 @@ public final class QueueManager {
             now,
             retryUntil);
     try {
-      ScopedValue.where(JobContext.CURRENT, ctx)
-          .call(
-              () -> {
-                if (Context.isBound()) {
-                  reg.invoke(payload);
-                } else {
-                  Context.scope(
-                      () -> {
-                        try {
-                          reg.invoke(payload);
-                        } catch (RuntimeException re) {
-                          throw re;
-                        } catch (Exception e) {
-                          throw new QueueException("synchronous job failed", e);
-                        }
-                      });
-                }
-                return null;
-              });
+      TraceContext parentTrace = Tracer.currentContext();
+      if (parentTrace != null && Tracer.KEY.isBound()) {
+        Tracer tracer = Tracer.KEY.get();
+        try (Span span = tracer.startSpan("job " + reg.name(), SpanKind.CONSUMER, parentTrace)) {
+          span.setAttribute("messaging.system", "tarva.queue");
+          span.setAttribute("messaging.destination.name", queue);
+          span.setAttribute("messaging.operation.name", "process");
+          span.setAttribute("messaging.message.id", ctx.jobId());
+          span.setAttribute("job.name", reg.name());
+          TraceContext childTrace = span.context();
+          ScopedValue.where(JobContext.CURRENT, ctx)
+              .where(Tracer.CURRENT, childTrace)
+              .call(
+                  () -> {
+                    invokeSyncInContext(reg, payload, childTrace, span);
+                    return null;
+                  });
+        }
+      } else if (parentTrace != null) {
+        TraceContext childTrace = parentTrace.createChild();
+        ScopedValue.where(JobContext.CURRENT, ctx)
+            .where(Tracer.CURRENT, childTrace)
+            .call(
+                () -> {
+                  invokeSyncInContext(reg, payload, childTrace, null);
+                  return null;
+                });
+      } else {
+        ScopedValue.where(JobContext.CURRENT, ctx)
+            .call(
+                () -> {
+                  invokeSyncInContext(reg, payload, null, null);
+                  return null;
+                });
+      }
       if (ctx.isFailed()) {
         Throwable err = ctx.failure();
         if (err != null) {
@@ -310,6 +331,71 @@ public final class QueueManager {
     } catch (Exception e) {
       invokeFailureHook(reg, payload, e);
       rethrow(e);
+    }
+  }
+
+  private static void invokeSyncInContext(
+      JobRegistration<?> reg,
+      Object payload,
+      @Nullable TraceContext childTrace,
+      @Nullable Span span)
+      throws Exception {
+    if (Context.isBound()) {
+      Object prevTraceId = childTrace != null ? Context.get("trace_id") : null;
+      Object prevSpanId = childTrace != null ? Context.get("span_id") : null;
+      if (childTrace != null) {
+        Context.add("trace_id", childTrace.traceId());
+        Context.add("span_id", childTrace.spanId());
+      }
+      try {
+        reg.invoke(payload);
+        if (span != null) {
+          span.setStatus(SpanStatus.OK);
+        }
+      } catch (Throwable t) {
+        if (span != null) {
+          span.recordException(t);
+        }
+        throw t;
+      } finally {
+        if (childTrace != null) {
+          restoreContextKey("trace_id", prevTraceId);
+          restoreContextKey("span_id", prevSpanId);
+        }
+      }
+      return;
+    }
+    Context.scope(
+        () -> {
+          if (childTrace != null) {
+            Context.add("trace_id", childTrace.traceId());
+            Context.add("span_id", childTrace.spanId());
+          }
+          try {
+            reg.invoke(payload);
+            if (span != null) {
+              span.setStatus(SpanStatus.OK);
+            }
+          } catch (Throwable t) {
+            if (span != null) {
+              span.recordException(t);
+            }
+            if (t instanceof RuntimeException re) {
+              throw re;
+            }
+            if (t instanceof Error err) {
+              throw err;
+            }
+            throw new QueueException("synchronous job failed", t);
+          }
+        });
+  }
+
+  private static void restoreContextKey(String key, @Nullable Object previous) {
+    if (previous == null) {
+      Context.forget(key);
+    } else {
+      Context.add(key, previous);
     }
   }
 

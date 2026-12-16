@@ -37,6 +37,90 @@ export class EventBus {
   }
 }
 
+export interface DispatchedEvent<T = unknown> {
+  readonly event: string;
+  readonly payload: T;
+}
+
+/**
+ * Test fake for `EventBus` that records dispatched events and provides Laravel-style assertions.
+ */
+export class EventFake extends EventBus {
+  readonly dispatched: DispatchedEvent[] = [];
+  private readonly onlyFake?: Set<string>;
+
+  constructor(eventsToFake?: readonly string[]) {
+    super();
+    if (eventsToFake && eventsToFake.length > 0) {
+      this.onlyFake = new Set(eventsToFake);
+    }
+  }
+
+  override async dispatch<T>(eventName: string, payload: T): Promise<void> {
+    if (this.onlyFake && !this.onlyFake.has(eventName)) {
+      await super.dispatch(eventName, payload);
+      return;
+    }
+    this.dispatched.push({ event: eventName, payload: structuredClone(payload) });
+  }
+
+  dispatchedFor<T = unknown>(eventName: string): readonly T[] {
+    return this.dispatched
+      .filter((e) => e.event === eventName)
+      .map((e) => e.payload as T);
+  }
+
+  assertDispatched(
+    eventName: string,
+    predicateOrTimes?: number | ((payload: unknown) => boolean),
+  ): void {
+    const matches = this.dispatched.filter((e) => e.event === eventName);
+    if (typeof predicateOrTimes === "number") {
+      this.assertDispatchedTimes(eventName, predicateOrTimes);
+      return;
+    }
+    if (typeof predicateOrTimes === "function") {
+      if (!matches.some((e) => predicateOrTimes(e.payload))) {
+        throw new Error(
+          `Expected event "${eventName}" to be dispatched matching predicate (saw ${matches.length} dispatch(es)).`,
+        );
+      }
+      return;
+    }
+    if (matches.length === 0) {
+      throw new Error(`Expected event "${eventName}" to be dispatched.`);
+    }
+  }
+
+  assertDispatchedTimes(eventName: string, times = 1): void {
+    const count = this.dispatched.filter((e) => e.event === eventName).length;
+    if (count !== times) {
+      throw new Error(
+        `Expected event "${eventName}" to be dispatched ${times} time(s), got ${count}.`,
+      );
+    }
+  }
+
+  assertNotDispatched(eventName: string, predicate?: (payload: unknown) => boolean): void {
+    const matches = this.dispatched.filter((e) => e.event === eventName);
+    const hit = predicate ? matches.some((e) => predicate(e.payload)) : matches.length > 0;
+    if (hit) {
+      throw new Error(`Expected event "${eventName}" NOT to be dispatched.`);
+    }
+  }
+
+  assertNothingDispatched(): void {
+    if (this.dispatched.length > 0) {
+      const names = this.dispatched.map((e) => e.event).join(", ");
+      throw new Error(`Expected no events to be dispatched, but saw: [${names}].`);
+    }
+  }
+
+  reset(): void {
+    this.dispatched.length = 0;
+  }
+}
+
 export type FeatureResolver<S = unknown> = (scope: S) => boolean | Promise<boolean>;
 
 export class FeatureManager {
@@ -66,6 +150,83 @@ export class FeatureManager {
     const resolver = this.resolvers.get(flag);
     if (!resolver) return false;
     return Boolean(await resolver(scope));
+  }
+}
+
+export interface FeatureCheckRecord {
+  readonly flag: string;
+  readonly scope?: unknown;
+  readonly scopeKey?: string;
+  readonly result: boolean;
+}
+
+/**
+ * Test fake for `FeatureManager` supporting preset flag states, check recording, and assertions.
+ */
+export class FeatureFake extends FeatureManager {
+  readonly checked: FeatureCheckRecord[] = [];
+
+  constructor(initialFlags: Record<string, boolean> = {}) {
+    super();
+    for (const [flag, state] of Object.entries(initialFlags)) {
+      this.set(flag, state);
+    }
+  }
+
+  set(flag: string, active: boolean, scopeKey = "*"): this {
+    if (active) this.activate(flag, scopeKey);
+    else this.deactivate(flag, scopeKey);
+    return this;
+  }
+
+  override async active<S = unknown>(
+    flag: string,
+    scope?: S,
+    scopeKey?: string,
+  ): Promise<boolean> {
+    const result = await super.active(flag, scope, scopeKey);
+    this.checked.push({ flag, scope, scopeKey, result });
+    return result;
+  }
+
+  async assertActive<S = unknown>(flag: string, scope?: S, scopeKey?: string): Promise<void> {
+    const isActive = await super.active(flag, scope, scopeKey);
+    if (!isActive) {
+      throw new Error(`Expected feature flag "${flag}" to be active.`);
+    }
+  }
+
+  async assertInactive<S = unknown>(flag: string, scope?: S, scopeKey?: string): Promise<void> {
+    const isActive = await super.active(flag, scope, scopeKey);
+    if (isActive) {
+      throw new Error(`Expected feature flag "${flag}" to be inactive.`);
+    }
+  }
+
+  assertChecked(flag: string, times?: number): void {
+    const count = this.checked.filter((c) => c.flag === flag).length;
+    if (times !== undefined) {
+      if (count !== times) {
+        throw new Error(
+          `Expected feature flag "${flag}" to be checked ${times} time(s), got ${count}.`,
+        );
+      }
+      return;
+    }
+    if (count === 0) {
+      throw new Error(`Expected feature flag "${flag}" to have been checked.`);
+    }
+  }
+
+  assertNotChecked(flag: string): void {
+    const count = this.checked.filter((c) => c.flag === flag).length;
+    if (count > 0) {
+      throw new Error(`Expected feature flag "${flag}" NOT to be checked, but saw ${count} check(s).`);
+    }
+  }
+
+  reset(): void {
+    this.checked.length = 0;
   }
 }
 
@@ -108,9 +269,54 @@ export class BroadcastManager {
     return { auth: `${this.appKey}:${sig}` };
   }
 
-  assertBroadcasted(channel: string, event: string): void {
-    if (!this.sent.some((e) => e.channel === channel && e.event === event)) {
+  assertBroadcasted(
+    channel: string,
+    event: string,
+    predicate?: (data: unknown) => boolean,
+  ): void {
+    const matches = this.sent.filter((e) => e.channel === channel && e.event === event);
+    const ok = predicate ? matches.some((e) => predicate(e.data)) : matches.length > 0;
+    if (!ok) {
       throw new Error(`Expected broadcast event "${event}" on channel "${channel}".`);
     }
+  }
+}
+
+/**
+ * Test fake for `BroadcastManager` with full broadcast assertions.
+ */
+export class BroadcastFake extends BroadcastManager {
+  assertBroadcastedTimes(channel: string, event: string, times = 1): void {
+    const count = this.sent.filter((e) => e.channel === channel && e.event === event).length;
+    if (count !== times) {
+      throw new Error(
+        `Expected broadcast event "${event}" on channel "${channel}" ${times} time(s), got ${count}.`,
+      );
+    }
+  }
+
+  assertNotBroadcasted(channel: string, event?: string): void {
+    const hit = this.sent.some(
+      (e) => e.channel === channel && (event === undefined || e.event === event),
+    );
+    if (hit) {
+      throw new Error(
+        event !== undefined
+          ? `Expected broadcast event "${event}" NOT to be sent on channel "${channel}".`
+          : `Expected no broadcast events on channel "${channel}".`,
+      );
+    }
+  }
+
+  assertNothingBroadcasted(): void {
+    if (this.sent.length > 0) {
+      throw new Error(
+        `Expected no broadcasts, but saw ${this.sent.length} event(s).`,
+      );
+    }
+  }
+
+  reset(): void {
+    this.sent.length = 0;
   }
 }

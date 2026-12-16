@@ -367,6 +367,41 @@ public final class LocalDisk implements StorageDisk {
     if (!resolved.startsWith(root)) {
       throw new StorageException("resolved path escapes storage root: " + normalized);
     }
+    if (Files.exists(root)) {
+      try {
+        Path realRoot = root.toRealPath();
+        Path cur = resolved;
+        while (cur != null && !cur.equals(root)) {
+          if (Files.isSymbolicLink(cur)) {
+            if (Files.exists(cur)) {
+              Path real = cur.toRealPath();
+              if (!real.startsWith(realRoot)) {
+                throw new StorageException("resolved symlink escapes storage root: " + normalized);
+              }
+            } else {
+              Path rawTarget = Files.readSymbolicLink(cur);
+              Path parent = cur.getParent();
+              Path targetResolved =
+                  rawTarget.isAbsolute() || parent == null
+                      ? rawTarget.normalize()
+                      : parent.resolve(rawTarget).normalize();
+              if (!targetResolved.startsWith(realRoot) && !targetResolved.startsWith(root)) {
+                throw new StorageException("resolved symlink escapes storage root: " + normalized);
+              }
+            }
+          } else if (Files.exists(cur)) {
+            Path real = cur.toRealPath();
+            if (!real.startsWith(realRoot)) {
+              throw new StorageException("resolved path escapes storage root: " + normalized);
+            }
+            break;
+          }
+          cur = cur.getParent();
+        }
+      } catch (IOException e) {
+        throw new StorageException("failed to verify storage path '" + normalized + "'", e);
+      }
+    }
     return resolved;
   }
 

@@ -290,12 +290,31 @@ export const Auth = {
 
 export type GateCheck = (principal: Principal, ...args: unknown[]) => boolean | Promise<boolean>;
 
+export type GateBeforeCheck = (
+  principal: Principal,
+  ability: string,
+  ...args: unknown[]
+) => boolean | undefined | void | Promise<boolean | undefined | void>;
+
+export type GateAfterCheck = (
+  principal: Principal,
+  ability: string,
+  result: boolean,
+  ...args: unknown[]
+) => boolean | undefined | void | Promise<boolean | undefined | void>;
+
 export class Gate {
   private readonly abilities = new Map<string, GateCheck>();
-  private beforeCheck?: (principal: Principal, ability: string) => boolean | undefined;
+  private readonly beforeChecks: GateBeforeCheck[] = [];
+  private readonly afterChecks: GateAfterCheck[] = [];
 
-  before(fn: (principal: Principal, ability: string) => boolean | undefined): this {
-    this.beforeCheck = fn;
+  before(fn: GateBeforeCheck): this {
+    this.beforeChecks.push(fn);
+    return this;
+  }
+
+  after(fn: GateAfterCheck): this {
+    this.afterChecks.push(fn);
     return this;
   }
 
@@ -307,13 +326,48 @@ export class Gate {
   async allows(ability: string, ...args: unknown[]): Promise<boolean> {
     const principal = Auth.principal();
     if (!principal) return false;
-    if (this.beforeCheck) {
-      const override = this.beforeCheck(principal, ability);
-      if (override !== undefined) return override;
+
+    let result: boolean | undefined;
+    for (const before of this.beforeChecks) {
+      const override = await before(principal, ability, ...args);
+      if (typeof override === "boolean") {
+        result = override;
+        break;
+      }
     }
-    const fn = this.abilities.get(ability);
-    if (!fn) return false;
-    return Boolean(await fn(principal, ...args));
+
+    if (result === undefined) {
+      const fn = this.abilities.get(ability);
+      result = fn ? Boolean(await fn(principal, ...args)) : false;
+    }
+
+    for (const after of this.afterChecks) {
+      const override = await after(principal, ability, result, ...args);
+      if (typeof override === "boolean") {
+        result = override;
+      }
+    }
+
+    return result;
+  }
+
+  async denies(ability: string, ...args: unknown[]): Promise<boolean> {
+    return !(await this.allows(ability, ...args));
+  }
+
+  async cannot(ability: string, ...args: unknown[]): Promise<boolean> {
+    return this.denies(ability, ...args);
+  }
+
+  async any(abilities: readonly string[], ...args: unknown[]): Promise<boolean> {
+    for (const ability of abilities) {
+      if (await this.allows(ability, ...args)) return true;
+    }
+    return false;
+  }
+
+  async none(abilities: readonly string[], ...args: unknown[]): Promise<boolean> {
+    return !(await this.any(abilities, ...args));
   }
 
   async authorize(ability: string, ...args: unknown[]): Promise<void> {

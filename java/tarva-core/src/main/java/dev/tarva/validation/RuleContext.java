@@ -29,6 +29,7 @@ public final class RuleContext {
   private int index = -1;
   private @Nullable String label;
   private int failures;
+  private boolean excluded;
 
   RuleContext(
       InputData input,
@@ -167,7 +168,16 @@ public final class RuleContext {
     this.parent = parent;
     this.index = index;
     this.label = null;
+    this.excluded = false;
     this.type = typeOf(field, element, value);
+  }
+
+  void exclude() {
+    this.excluded = true;
+  }
+
+  boolean isExcluded() {
+    return excluded;
   }
 
   @Nullable InputField field() {

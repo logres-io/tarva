@@ -19,6 +19,7 @@ import dev.tarva.oidc.OidcManager;
 import dev.tarva.oidc.OidcProviderConfig;
 import dev.tarva.process.ProcessFake;
 import dev.tarva.process.Processes;
+import dev.tarva.rate.Throttle;
 import dev.tarva.session.Session;
 import dev.tarva.session.SessionManager;
 import dev.tarva.session.StartSession;
@@ -372,6 +373,65 @@ class TestingSuiteTest {
       ProcessFake.reset(resetApp);
       ProcessFake.on(resetApp).respond("echo *", ProcessFake.result("ok"));
       ProcessFake.reset(resetApp);
+    }
+  }
+
+  @Test
+  void withoutMiddlewareBypassesByClassAliasAndAllPerTestClient() {
+    try (Application app = Application.configure()
+        .withMiddleware(m -> {
+          m.append(new TestHeaderAuthMiddleware("X-Global-Key", "secret"));
+          m.alias("api_key", new TestHeaderAuthMiddleware("X-Route-Key", "route-secret"));
+          m.parameterized("throttle", arg -> Throttle.perMinute(Integer.parseInt(arg)));
+          m.group("protected", "api_key", "throttle:1");
+        })
+        .withRouting(r -> {
+          r.get("/public", req -> Response.text("ok"));
+          r.get("/limited", req -> Response.text("allowed")).middleware("protected");
+        })
+        .build()) {
+      TestClient client = TestClient.of(app);
+
+      // Global auth middleware blocks unauthenticated requests by default
+      client.get("/public").assertUnauthorized();
+
+      // Bypassing global middleware by class lets /public succeed without header
+      client.withoutMiddleware(TestHeaderAuthMiddleware.class)
+          .get("/public")
+          .assertOk()
+          .assertExactText("ok");
+
+      // Original client remains immutable and unaffected
+      client.get("/public").assertUnauthorized();
+
+      // With global header set, route middleware ("api_key" + "throttle:1") still enforces limits
+      TestClient authed = client.withHeader("X-Global-Key", "secret");
+      authed.get("/limited").assertUnauthorized();
+
+      // Bypass "api_key" alias: throttle still runs (1st succeeds, 2nd returns 429)
+      TestClient noApiKey = authed.withoutMiddleware("api_key");
+      noApiKey.get("/limited").assertOk().assertExactText("allowed");
+      noApiKey.get("/limited").assertStatus(429);
+
+      // Bypass "throttle" parameterized base alias (plus "api_key") lets unlimited requests pass
+      TestClient noThrottleByAlias = authed.withoutMiddleware("api_key", "throttle");
+      noThrottleByAlias.get("/limited").assertOk().assertExactText("allowed");
+      noThrottleByAlias.get("/limited").assertOk().assertExactText("allowed");
+
+      // Bypass Throttle by class (and group "protected" by alias) also works
+      authed.withoutMiddleware("api_key").withoutMiddleware(Throttle.class)
+          .get("/limited")
+          .assertOk()
+          .assertExactText("allowed");
+      authed.withoutMiddleware("protected")
+          .get("/limited")
+          .assertOk()
+          .assertExactText("allowed");
+
+      // withoutMiddleware() bypasses all global + route middleware; withMiddleware() re-enables
+      TestClient bypassedAll = client.withoutMiddleware();
+      bypassedAll.get("/limited").assertOk().assertExactText("allowed");
+      bypassedAll.withMiddleware().get("/public").assertUnauthorized();
     }
   }
 }

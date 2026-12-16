@@ -36,6 +36,104 @@ export interface BootContext {
 
 export type ServiceFactory<T> = (ctx: BootContext) => T;
 
+export interface ServiceProvider {
+  register?(builder: ApplicationBuilder): void;
+  boot?(app: Application): void;
+}
+
+export type ErrorConstructor<E extends Error = Error> = abstract new (...args: never[]) => E;
+
+export type ExceptionReporter<E = unknown> = (
+  err: E,
+  request?: TarvaRequest,
+) => void | boolean | Promise<void | boolean>;
+
+export type ExceptionRenderer<E = unknown> = (
+  err: E,
+  request: TarvaRequest,
+) => TarvaResponse | undefined | Promise<TarvaResponse | undefined>;
+
+export class ExceptionHandler {
+  private readonly ignoredTypes: ErrorConstructor[] = [];
+  private readonly reporters: Array<{
+    readonly type?: ErrorConstructor;
+    readonly fn: ExceptionReporter;
+  }> = [];
+  private readonly renderers: Array<{
+    readonly type?: ErrorConstructor;
+    readonly fn: ExceptionRenderer;
+  }> = [];
+
+  dontReport(...types: ErrorConstructor[]): this {
+    this.ignoredTypes.push(...types);
+    return this;
+  }
+
+  reportable<E extends Error>(type: ErrorConstructor<E>, fn: ExceptionReporter<E>): this;
+  reportable(fn: ExceptionReporter<unknown>): this;
+  reportable<E extends Error>(
+    typeOrFn: ErrorConstructor<E> | ExceptionReporter<unknown>,
+    maybeFn?: ExceptionReporter<E>,
+  ): this {
+    if (maybeFn) {
+      this.reporters.push({
+        type: typeOrFn as ErrorConstructor,
+        fn: maybeFn as ExceptionReporter,
+      });
+    } else {
+      this.reporters.push({ fn: typeOrFn as ExceptionReporter });
+    }
+    return this;
+  }
+
+  renderable<E extends Error>(type: ErrorConstructor<E>, fn: ExceptionRenderer<E>): this;
+  renderable(fn: ExceptionRenderer<unknown>): this;
+  renderable<E extends Error>(
+    typeOrFn: ErrorConstructor<E> | ExceptionRenderer<unknown>,
+    maybeFn?: ExceptionRenderer<E>,
+  ): this {
+    if (maybeFn) {
+      this.renderers.push({
+        type: typeOrFn as ErrorConstructor,
+        fn: maybeFn as ExceptionRenderer,
+      });
+    } else {
+      this.renderers.push({ fn: typeOrFn as ExceptionRenderer });
+    }
+    return this;
+  }
+
+  shouldReport(err: unknown): boolean {
+    for (const ctor of this.ignoredTypes) {
+      if (err instanceof ctor) return false;
+    }
+    return true;
+  }
+
+  async report(err: unknown, request?: TarvaRequest): Promise<void> {
+    if (!this.shouldReport(err)) return;
+    for (const r of this.reporters) {
+      if (r.type && !(err instanceof r.type)) continue;
+      const result = await r.fn(err, request);
+      if (result === false) break;
+    }
+  }
+
+  async render(err: unknown, request: TarvaRequest): Promise<TarvaResponse | undefined> {
+    for (const r of this.renderers) {
+      if (r.type && !(err instanceof r.type)) continue;
+      const res = await r.fn(err, request);
+      if (res !== undefined) return res;
+    }
+    return undefined;
+  }
+}
+
+export interface HandleOptions {
+  readonly attributes?: ReadonlyMap<string, unknown>;
+  readonly onComplete?: (attributes: ReadonlyMap<string, unknown>) => void;
+}
+
 interface RegisteredService {
   readonly key: ServiceKey<unknown>;
   readonly factory: ServiceFactory<unknown>;
@@ -47,6 +145,8 @@ export class ApplicationBuilder {
   private readonly serviceRegs: RegisteredService[] = [];
   private readonly middlewareRegistry = new MiddlewareRegistry();
   private readonly router = new Router();
+  private readonly exceptionHandler = new ExceptionHandler();
+  private readonly providers: ServiceProvider[] = [];
   private serverFactory?: ServerFactory;
   private cpuPoolConfig?: CpuPoolOptions | CpuPool;
 
@@ -74,6 +174,16 @@ export class ApplicationBuilder {
     return this;
   }
 
+  withExceptions(configure: (exceptions: ExceptionHandler) => void): this {
+    configure(this.exceptionHandler);
+    return this;
+  }
+
+  withProvider(provider: ServiceProvider): this {
+    this.providers.push(provider);
+    return this;
+  }
+
   withServer(factory: ServerFactory): this {
     this.serverFactory = factory;
     return this;
@@ -86,6 +196,10 @@ export class ApplicationBuilder {
   }
 
   build(): Application {
+    for (let i = 0; i < this.providers.length; i++) {
+      this.providers[i]!.register?.(this);
+    }
+
     const logger = Logger.fromConfig(this.config, this.appClock);
     const services = new Map<symbol, unknown>();
     const closeHooks: Array<() => void | Promise<void>> = [];
@@ -129,7 +243,7 @@ export class ApplicationBuilder {
       }
     }
 
-    return new Application(
+    const app = new Application(
       this.config,
       this.appClock,
       logger,
@@ -137,10 +251,19 @@ export class ApplicationBuilder {
       routeTable,
       globalMw,
       closeHooks,
+      this.exceptionHandler,
       this.serverFactory,
       configuredCpuPool,
       lazyCpuPoolOptions,
     );
+    if (this.providers.length > 0) {
+      app.call(() => {
+        for (const provider of this.providers) {
+          provider.boot?.(app);
+        }
+      });
+    }
+    return app;
   }
 }
 
@@ -161,6 +284,7 @@ export class Application {
     readonly routeTable: RouteTable,
     globalMiddleware: readonly Middleware[],
     private readonly closeHooks: Array<() => void | Promise<void>>,
+    private readonly exceptionHandler: ExceptionHandler = new ExceptionHandler(),
     private readonly serverFactory?: ServerFactory,
     initialCpuPool?: CpuPool,
     private readonly cpuPoolOptions?: CpuPoolOptions,
@@ -203,41 +327,49 @@ export class Application {
   }
 
   /** Serves one HTTP request inside an isolated `AsyncLocalStorage` scope with Laravel error shapes. */
-  async handle(request: TarvaRequest): Promise<TarvaResponse> {
+  async handle(request: TarvaRequest, options?: HandleOptions): Promise<TarvaResponse> {
     const started = performance.now();
     const requestId = request.header("x-request-id") ?? randomUUID();
+    const attributes = new Map<string, unknown>(options?.attributes);
     const frame: ScopeFrame = {
       app: this,
       services: this.services,
       requestScope: {
         request,
         requestId,
-        attributes: new Map(),
+        attributes,
       },
       contextBag: createContextBag(),
     };
 
-    let response: TarvaResponse;
-    try {
-      response = await SCOPE.run(frame, () => this.pipeline(request));
-    } catch (err) {
-      response = this.renderError(request, err);
-    }
+    const response = await SCOPE.run(frame, async () => {
+      let res: TarvaResponse;
+      try {
+        res = await this.pipeline(request);
+      } catch (err) {
+        await this.exceptionHandler.report(err, request);
+        const custom = await this.exceptionHandler.render(err, request);
+        res = custom ?? this.renderError(request, err);
+      }
+      return res;
+    });
 
-    response = response.withHeader("X-Request-Id", requestId);
+    options?.onComplete?.(attributes);
+
+    let finalResponse = response.withHeader("X-Request-Id", requestId);
     if (request.method === "HEAD") {
-      response = response.withoutBody();
+      finalResponse = finalResponse.withoutBody();
     }
     if (this.logRequests) {
       this.logger.info("request handled", {
         method: request.method,
         path: request.path,
-        status: response.status,
+        status: finalResponse.status,
         duration_ms: Number((performance.now() - started).toFixed(2)),
         request_id: requestId,
       });
     }
-    return response;
+    return finalResponse;
   }
 
   /**

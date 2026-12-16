@@ -4,6 +4,7 @@ export * from "./scope.js";
 export * from "./logging.js";
 export * from "./http/cookies.js";
 export * from "./http/types.js";
+export * from "./http/redirect.js";
 export * from "./http/middleware.js";
 export * from "./http/router.js";
 export * from "./http/production.js";

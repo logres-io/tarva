@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Current, HttpException } from "@tarva/core";
 import { DB, type Database } from "./database.js";
-import type { SqlRow, SqlValue } from "./driver.js";
+import { quoteIdent, type SqlDialect, type SqlRow, type SqlValue } from "./driver.js";
 import { OptimisticLockException } from "./optimistic-lock.js";
 import type { QueryBuilder } from "./query-builder.js";
 
@@ -695,48 +695,301 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
       specs: readonly AggregateSpec[],
       db?: Database,
     ): Promise<readonly (R & Record<string, unknown>)[]> {
-      const relationNames = Array.from(new Set(specs.map((s) => s.relation)));
-      const loaded = await repo.load(records, relationNames, db);
-      return loaded.map((rec) => {
-        const copy: Record<string, unknown> = { ...rec };
-        for (const spec of specs) {
-          const raw = (rec as Record<string, unknown>)[spec.relation];
-          const items: SqlRow[] = Array.isArray(raw) ? (raw as SqlRow[]) : raw ? [raw as SqlRow] : [];
-          const col = spec.column;
-          const alias =
-            spec.as ??
-            (spec.fn === "count"
-              ? `${spec.relation}_count`
-              : spec.fn === "exists"
-                ? `${spec.relation}_exists`
-                : `${spec.relation}_${spec.fn}_${col ?? "id"}`);
+      if (records.length === 0 || specs.length === 0) {
+        return records.map((r) => ({ ...r })) as readonly (R & Record<string, unknown>)[];
+      }
+      const database = resolveDb(db);
+      const dialect: SqlDialect = database.dialect;
+      const q = (ident: string): string => quoteIdent(dialect, ident);
+      const out = records.map((r) => ({ ...r })) as Array<R & Record<string, unknown>>;
 
-          if (spec.fn === "count") {
-            copy[alias] = items.length;
-          } else if (spec.fn === "exists") {
-            copy[alias] = items.length > 0;
-          } else {
-            const nums = items
-              .map((row) => (col ? Number(row[col]) : NaN))
-              .filter((n) => Number.isFinite(n));
-            if (nums.length === 0) {
-              copy[alias] = spec.fn === "sum" ? 0 : null;
-            } else if (spec.fn === "sum") {
-              copy[alias] = nums.reduce((a, b) => a + b, 0);
-            } else if (spec.fn === "avg") {
-              copy[alias] = nums.reduce((a, b) => a + b, 0) / nums.length;
-            } else if (spec.fn === "min") {
-              copy[alias] = Math.min(...nums);
-            } else if (spec.fn === "max") {
-              copy[alias] = Math.max(...nums);
+      const specsByRelation = new Map<string, AggregateSpec[]>();
+      for (const spec of specs) {
+        let list = specsByRelation.get(spec.relation);
+        if (!list) {
+          list = [];
+          specsByRelation.set(spec.relation, list);
+        }
+        list.push(spec);
+      }
+
+      const defaultAggValue = (spec: AggregateSpec): number | boolean | null => {
+        if (spec.fn === "count") return 0;
+        if (spec.fn === "exists") return false;
+        if (spec.fn === "sum") return 0;
+        return null;
+      };
+
+      const aliasFor = (spec: AggregateSpec): string =>
+        spec.as ??
+        (spec.fn === "count"
+          ? `${spec.relation}_count`
+          : spec.fn === "exists"
+            ? `${spec.relation}_exists`
+            : `${spec.relation}_${spec.fn}_${spec.column ?? "id"}`);
+
+      const buildAggSelects = (
+        relSpecs: readonly AggregateSpec[],
+        tablePrefix?: string,
+        fallbackCol = "id",
+      ): string =>
+        relSpecs
+          .map((spec, idx) => {
+            const alias = q(`__agg_${idx}`);
+            if (spec.fn === "count" || spec.fn === "exists") {
+              return `COUNT(*) AS ${alias}`;
             }
+            const rawCol = spec.column ?? fallbackCol;
+            const colExpr = tablePrefix ? q(`${tablePrefix}.${rawCol}`) : q(rawCol);
+            const sqlFn = spec.fn.toUpperCase();
+            return `${sqlFn}(${colExpr}) AS ${alias}`;
+          })
+          .join(", ");
+
+      const coerceAggRowValue = (spec: AggregateSpec, raw: unknown): number | boolean | null => {
+        if (spec.fn === "count") return raw === null || raw === undefined ? 0 : Number(raw);
+        if (spec.fn === "exists") return Number(raw ?? 0) > 0;
+        if (spec.fn === "sum") return raw === null || raw === undefined ? 0 : Number(raw);
+        return raw === null || raw === undefined ? null : Number(raw);
+      };
+
+      const applyAggMap = (
+        relSpecs: readonly AggregateSpec[],
+        keyOf: (rec: R & Record<string, unknown>) => string | undefined,
+        rowsByKey: Map<string, SqlRow>,
+      ): void => {
+        for (const rec of out) {
+          const k = keyOf(rec);
+          const aggRow = k !== undefined ? rowsByKey.get(k) : undefined;
+          for (let i = 0; i < relSpecs.length; i++) {
+            const spec = relSpecs[i]!;
+            const alias = aliasFor(spec);
+            (rec as Record<string, unknown>)[alias] = aggRow
+              ? coerceAggRowValue(spec, aggRow[`__agg_${i}`])
+              : defaultAggValue(spec);
           }
         }
-        for (const rel of relationNames) {
-          delete copy[rel];
+      };
+
+      for (const [relName, relSpecs] of specsByRelation.entries()) {
+        const rel = relations[relName];
+        if (!rel) {
+          throw new Error(`Relation "${relName}" is not defined on model "${config.table}".`);
         }
-        return copy as R & Record<string, unknown>;
-      });
+
+        if (rel.kind === "hasMany" || rel.kind === "hasOne") {
+          const targetRepo = rel.target();
+          const localKey = rel.localKey ?? pk;
+          const localValues = Array.from(
+            new Set(
+              out
+                .map((r) => r[localKey] as SqlValue)
+                .filter((v): v is Exclude<SqlValue, null> => v !== null && v !== undefined),
+            ),
+          );
+          const byKey = new Map<string, SqlRow>();
+          if (localValues.length > 0) {
+            const placeholders = localValues.map(() => "?").join(", ");
+            const fkCol = q(rel.foreignKey);
+            const aggs = buildAggSelects(relSpecs, undefined, targetRepo.primaryKey);
+            const softFilter = targetRepo.softDeleteColumn
+              ? ` AND ${q(targetRepo.softDeleteColumn)} IS NULL`
+              : "";
+            const sql = `SELECT ${fkCol} AS ${q("__tarva_gk")}, ${aggs} FROM ${q(targetRepo.table)} WHERE ${fkCol} IN (${placeholders})${softFilter} GROUP BY ${fkCol}`;
+            const rows = await database.query(sql, localValues);
+            for (const row of rows) {
+              byKey.set(String(row["__tarva_gk"]), row);
+            }
+          }
+          applyAggMap(
+            relSpecs,
+            (rec) => {
+              const v = rec[localKey];
+              return v === null || v === undefined ? undefined : String(v);
+            },
+            byKey,
+          );
+        } else if (rel.kind === "belongsTo") {
+          const targetRepo = rel.target();
+          const ownerKey = rel.ownerKey ?? targetRepo.primaryKey;
+          const fkValues = Array.from(
+            new Set(
+              out
+                .map((r) => r[rel.foreignKey] as SqlValue)
+                .filter((v): v is Exclude<SqlValue, null> => v !== null && v !== undefined),
+            ),
+          );
+          const byKey = new Map<string, SqlRow>();
+          if (fkValues.length > 0) {
+            const placeholders = fkValues.map(() => "?").join(", ");
+            const okCol = q(ownerKey);
+            const aggs = buildAggSelects(relSpecs, undefined, targetRepo.primaryKey);
+            const softFilter = targetRepo.softDeleteColumn
+              ? ` AND ${q(targetRepo.softDeleteColumn)} IS NULL`
+              : "";
+            const sql = `SELECT ${okCol} AS ${q("__tarva_gk")}, ${aggs} FROM ${q(targetRepo.table)} WHERE ${okCol} IN (${placeholders})${softFilter} GROUP BY ${okCol}`;
+            const rows = await database.query(sql, fkValues);
+            for (const row of rows) {
+              byKey.set(String(row["__tarva_gk"]), row);
+            }
+          }
+          applyAggMap(
+            relSpecs,
+            (rec) => {
+              const v = rec[rel.foreignKey];
+              return v === null || v === undefined ? undefined : String(v);
+            },
+            byKey,
+          );
+        } else if (rel.kind === "morphMany" || rel.kind === "morphOne") {
+          const targetRepo = rel.target();
+          const localKey = rel.localKey ?? pk;
+          const localValues = Array.from(
+            new Set(
+              out
+                .map((r) => r[localKey] as SqlValue)
+                .filter((v): v is Exclude<SqlValue, null> => v !== null && v !== undefined),
+            ),
+          );
+          const byKey = new Map<string, SqlRow>();
+          if (localValues.length > 0) {
+            const placeholders = localValues.map(() => "?").join(", ");
+            const idCol = q(rel.morphIdColumn);
+            const typeCol = q(rel.morphTypeColumn);
+            const aggs = buildAggSelects(relSpecs, undefined, targetRepo.primaryKey);
+            const softFilter = targetRepo.softDeleteColumn
+              ? ` AND ${q(targetRepo.softDeleteColumn)} IS NULL`
+              : "";
+            const sql = `SELECT ${idCol} AS ${q("__tarva_gk")}, ${aggs} FROM ${q(targetRepo.table)} WHERE ${typeCol} = ? AND ${idCol} IN (${placeholders})${softFilter} GROUP BY ${idCol}`;
+            const rows = await database.query(sql, [rel.morphTypeValue, ...localValues]);
+            for (const row of rows) {
+              byKey.set(String(row["__tarva_gk"]), row);
+            }
+          }
+          applyAggMap(
+            relSpecs,
+            (rec) => {
+              const v = rec[localKey];
+              return v === null || v === undefined ? undefined : String(v);
+            },
+            byKey,
+          );
+        } else if (rel.kind === "belongsToMany") {
+          const targetRepo = rel.target();
+          const localKey = rel.localKey ?? pk;
+          const relatedKey = rel.relatedKey ?? targetRepo.primaryKey;
+          const localValues = Array.from(
+            new Set(
+              out
+                .map((r) => r[localKey] as SqlValue)
+                .filter((v): v is Exclude<SqlValue, null> => v !== null && v !== undefined),
+            ),
+          );
+          const byKey = new Map<string, SqlRow>();
+          if (localValues.length > 0) {
+            const placeholders = localValues.map(() => "?").join(", ");
+            const pivotFk = q(`${rel.pivotTable}.${rel.foreignPivotKey}`);
+            const pivotRelKey = q(`${rel.pivotTable}.${rel.relatedPivotKey}`);
+            const targetRelKey = q(`${targetRepo.table}.${relatedKey}`);
+            const aggs = buildAggSelects(relSpecs, targetRepo.table, targetRepo.primaryKey);
+            const softFilter = targetRepo.softDeleteColumn
+              ? ` AND ${q(`${targetRepo.table}.${targetRepo.softDeleteColumn}`)} IS NULL`
+              : "";
+            const sql = `SELECT ${pivotFk} AS ${q("__tarva_gk")}, ${aggs} FROM ${q(targetRepo.table)} INNER JOIN ${q(rel.pivotTable)} ON ${pivotRelKey} = ${targetRelKey} WHERE ${pivotFk} IN (${placeholders})${softFilter} GROUP BY ${pivotFk}`;
+            const rows = await database.query(sql, localValues);
+            for (const row of rows) {
+              byKey.set(String(row["__tarva_gk"]), row);
+            }
+          }
+          applyAggMap(
+            relSpecs,
+            (rec) => {
+              const v = rec[localKey];
+              return v === null || v === undefined ? undefined : String(v);
+            },
+            byKey,
+          );
+        } else if (rel.kind === "hasManyThrough" || rel.kind === "hasOneThrough") {
+          const targetRepo = rel.target();
+          const localKey = rel.localKey ?? pk;
+          const secondLocalKey = rel.secondLocalKey ?? "id";
+          const localValues = Array.from(
+            new Set(
+              out
+                .map((r) => r[localKey] as SqlValue)
+                .filter((v): v is Exclude<SqlValue, null> => v !== null && v !== undefined),
+            ),
+          );
+          const byKey = new Map<string, SqlRow>();
+          if (localValues.length > 0) {
+            const placeholders = localValues.map(() => "?").join(", ");
+            const throughFirst = q(`${rel.throughTable}.${rel.firstKey}`);
+            const throughSecondLocal = q(`${rel.throughTable}.${secondLocalKey}`);
+            const targetSecond = q(`${targetRepo.table}.${rel.secondKey}`);
+            const aggs = buildAggSelects(relSpecs, targetRepo.table, targetRepo.primaryKey);
+            const softFilter = targetRepo.softDeleteColumn
+              ? ` AND ${q(`${targetRepo.table}.${targetRepo.softDeleteColumn}`)} IS NULL`
+              : "";
+            const sql = `SELECT ${throughFirst} AS ${q("__tarva_gk")}, ${aggs} FROM ${q(targetRepo.table)} INNER JOIN ${q(rel.throughTable)} ON ${throughSecondLocal} = ${targetSecond} WHERE ${throughFirst} IN (${placeholders})${softFilter} GROUP BY ${throughFirst}`;
+            const rows = await database.query(sql, localValues);
+            for (const row of rows) {
+              byKey.set(String(row["__tarva_gk"]), row);
+            }
+          }
+          applyAggMap(
+            relSpecs,
+            (rec) => {
+              const v = rec[localKey];
+              return v === null || v === undefined ? undefined : String(v);
+            },
+            byKey,
+          );
+        } else if (rel.kind === "morphTo") {
+          const idsByType = new Map<string, Set<SqlValue>>();
+          for (const rec of out) {
+            const t = rec[rel.morphTypeColumn];
+            const id = rec[rel.morphIdColumn] as SqlValue;
+            if (typeof t !== "string" || id === null || id === undefined) continue;
+            let set = idsByType.get(t);
+            if (!set) {
+              set = new Set();
+              idsByType.set(t, set);
+            }
+            set.add(id);
+          }
+          const byComposite = new Map<string, SqlRow>();
+          for (const [morphType, ids] of idsByType.entries()) {
+            const factory = rel.morphMap[morphType];
+            if (!factory || ids.size === 0) continue;
+            const targetRepo = factory();
+            const idList = Array.from(ids);
+            const placeholders = idList.map(() => "?").join(", ");
+            const pkCol = q(targetRepo.primaryKey);
+            const aggs = buildAggSelects(relSpecs, undefined, targetRepo.primaryKey);
+            const softFilter = targetRepo.softDeleteColumn
+              ? ` AND ${q(targetRepo.softDeleteColumn)} IS NULL`
+              : "";
+            const sql = `SELECT ${pkCol} AS ${q("__tarva_gk")}, ${aggs} FROM ${q(targetRepo.table)} WHERE ${pkCol} IN (${placeholders})${softFilter} GROUP BY ${pkCol}`;
+            const rows = await database.query(sql, idList);
+            for (const row of rows) {
+              byComposite.set(`${morphType}:${String(row["__tarva_gk"])}`, row);
+            }
+          }
+          applyAggMap(
+            relSpecs,
+            (rec) => {
+              const t = rec[rel.morphTypeColumn];
+              const id = rec[rel.morphIdColumn];
+              return typeof t === "string" && id !== null && id !== undefined
+                ? `${t}:${String(id)}`
+                : undefined;
+            },
+            byComposite,
+          );
+        }
+      }
+
+      return out;
     },
 
     async attach(

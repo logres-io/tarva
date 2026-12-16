@@ -65,7 +65,15 @@ export class Encrypter {
     } catch {
       throw new Error("Invalid encrypted payload.");
     }
-    if (parsed.v !== 1 || parsed.alg !== "aes-256-gcm" || !parsed.iv || !parsed.tag || !parsed.ct) {
+    if (
+      parsed.v !== 1 ||
+      parsed.alg !== "aes-256-gcm" ||
+      typeof parsed.iv !== "string" ||
+      !parsed.iv ||
+      typeof parsed.tag !== "string" ||
+      !parsed.tag ||
+      typeof parsed.ct !== "string"
+    ) {
       throw new Error("Malformed encrypted payload.");
     }
     const iv = Buffer.from(parsed.iv, "base64url");

@@ -35,11 +35,16 @@ export {
 } from "./workflow.js";
 
 export {
+  BroadcastFake,
   BroadcastManager,
   EventBus,
+  EventFake,
+  FeatureFake,
   FeatureManager,
   type BroadcastEvent,
+  type DispatchedEvent,
   type EventListener,
+  type FeatureCheckRecord,
   type FeatureResolver,
 } from "./events.js";
 
@@ -49,6 +54,7 @@ export {
   MemoryDisk,
   ProcessFake,
   ProcessRunner,
+  StorageFake,
   type MailMessage,
   type Mailer,
   type ProcessResult,

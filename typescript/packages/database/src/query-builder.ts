@@ -41,6 +41,15 @@ export interface CursorPage<T> {
   readonly hasMore: boolean;
 }
 
+export interface SimplePage<T> {
+  readonly data: readonly T[];
+  readonly page: number;
+  readonly perPage: number;
+  readonly hasMore: boolean;
+  readonly from: number;
+  readonly to: number;
+}
+
 const ALLOWED_OPS = new Set<string>(["=", "!=", "<>", "<", "<=", ">", ">=", "LIKE", "NOT LIKE"]);
 
 /**
@@ -60,6 +69,7 @@ export class QueryBuilder<T extends SqlRow = SqlRow> {
   private readonly orders: OrderClause[] = [];
   private readonly groups: string[] = [];
   private readonly havings: WhereClause[] = [];
+  private readonly unions: Array<{ readonly all: boolean; readonly query: QueryBuilder<SqlRow> }> = [];
   private limitValue: number | undefined;
   private offsetValue: number | undefined;
   private lockMode: "none" | "update" | "update_skip_locked" = "none";
@@ -82,6 +92,7 @@ export class QueryBuilder<T extends SqlRow = SqlRow> {
     copy.orders.push(...this.orders);
     copy.groups.push(...this.groups);
     copy.havings.push(...this.havings);
+    copy.unions.push(...this.unions);
     copy.limitValue = this.limitValue;
     copy.offsetValue = this.offsetValue;
     copy.lockMode = this.lockMode;
@@ -98,12 +109,44 @@ export class QueryBuilder<T extends SqlRow = SqlRow> {
     return this;
   }
 
-  where(column: string, valueOrOp: SqlValue | ComparisonOp, maybeValue?: SqlValue): this {
-    return this.addWhere("AND", column, valueOrOp, maybeValue);
+  where(cb: (q: QueryBuilder<T>) => void): this;
+  where(column: string, valueOrOp: SqlValue | ComparisonOp, maybeValue?: SqlValue): this;
+  where(
+    columnOrCb: string | ((q: QueryBuilder<T>) => void),
+    valueOrOp?: SqlValue | ComparisonOp,
+    maybeValue?: SqlValue,
+  ): this {
+    if (typeof columnOrCb === "function") {
+      return this.addWhereGroup("AND", columnOrCb);
+    }
+    return this.addWhere("AND", columnOrCb, valueOrOp as SqlValue | ComparisonOp, maybeValue);
   }
 
-  orWhere(column: string, valueOrOp: SqlValue | ComparisonOp, maybeValue?: SqlValue): this {
-    return this.addWhere("OR", column, valueOrOp, maybeValue);
+  orWhere(cb: (q: QueryBuilder<T>) => void): this;
+  orWhere(column: string, valueOrOp: SqlValue | ComparisonOp, maybeValue?: SqlValue): this;
+  orWhere(
+    columnOrCb: string | ((q: QueryBuilder<T>) => void),
+    valueOrOp?: SqlValue | ComparisonOp,
+    maybeValue?: SqlValue,
+  ): this {
+    if (typeof columnOrCb === "function") {
+      return this.addWhereGroup("OR", columnOrCb);
+    }
+    return this.addWhere("OR", columnOrCb, valueOrOp as SqlValue | ComparisonOp, maybeValue);
+  }
+
+  private addWhereGroup(bool: "AND" | "OR", cb: (q: QueryBuilder<T>) => void): this {
+    const nested = new QueryBuilder<T>(this.db, this.tableName);
+    cb(nested);
+    const compiled = nested.compileWhere(nested.wheres);
+    if (compiled.sql) {
+      this.wheres.push({
+        boolean: bool,
+        sql: `(${compiled.sql})`,
+        params: compiled.params,
+      });
+    }
+    return this;
   }
 
   private addWhere(
@@ -141,13 +184,21 @@ export class QueryBuilder<T extends SqlRow = SqlRow> {
   }
 
   whereIn(column: string, values: readonly SqlValue[]): this {
+    return this.addWhereIn("AND", column, values);
+  }
+
+  orWhereIn(column: string, values: readonly SqlValue[]): this {
+    return this.addWhereIn("OR", column, values);
+  }
+
+  private addWhereIn(bool: "AND" | "OR", column: string, values: readonly SqlValue[]): this {
     if (values.length === 0) {
-      this.wheres.push({ boolean: "AND", sql: "1 = 0", params: [] });
+      this.wheres.push({ boolean: bool, sql: "1 = 0", params: [] });
       return this;
     }
     const placeholders = values.map(() => "?").join(", ");
     this.wheres.push({
-      boolean: "AND",
+      boolean: bool,
       sql: `${this.q(column)} IN (${placeholders})`,
       params: values,
     });
@@ -170,8 +221,18 @@ export class QueryBuilder<T extends SqlRow = SqlRow> {
     return this;
   }
 
+  orWhereNull(column: string): this {
+    this.wheres.push({ boolean: "OR", sql: `${this.q(column)} IS NULL`, params: [] });
+    return this;
+  }
+
   whereNotNull(column: string): this {
     this.wheres.push({ boolean: "AND", sql: `${this.q(column)} IS NOT NULL`, params: [] });
+    return this;
+  }
+
+  orWhereNotNull(column: string): this {
+    this.wheres.push({ boolean: "OR", sql: `${this.q(column)} IS NOT NULL`, params: [] });
     return this;
   }
 
@@ -181,6 +242,66 @@ export class QueryBuilder<T extends SqlRow = SqlRow> {
       sql: `${this.q(column)} BETWEEN ? AND ?`,
       params: [start, end],
     });
+    return this;
+  }
+
+  whereNotBetween(column: string, start: SqlValue, end: SqlValue): this {
+    this.wheres.push({
+      boolean: "AND",
+      sql: `${this.q(column)} NOT BETWEEN ? AND ?`,
+      params: [start, end],
+    });
+    return this;
+  }
+
+  whereColumn(first: string, opOrSecond: ComparisonOp | string, maybeSecond?: string): this {
+    let op: string;
+    let second: string;
+    if (maybeSecond !== undefined) {
+      op = String(opOrSecond).toUpperCase();
+      if (!ALLOWED_OPS.has(op)) {
+        throw new Error(`Unsupported SQL comparison operator: "${op}"`);
+      }
+      second = maybeSecond;
+    } else {
+      op = "=";
+      second = opOrSecond;
+    }
+    this.wheres.push({
+      boolean: "AND",
+      sql: `${this.q(first)} ${op} ${this.q(second)}`,
+      params: [],
+    });
+    return this;
+  }
+
+  whereExists(sub: QueryBuilder<SqlRow>): this {
+    const compiled = sub.toSelectSql();
+    this.wheres.push({
+      boolean: "AND",
+      sql: `EXISTS (${compiled.sql})`,
+      params: compiled.params,
+    });
+    return this;
+  }
+
+  whereNotExists(sub: QueryBuilder<SqlRow>): this {
+    const compiled = sub.toSelectSql();
+    this.wheres.push({
+      boolean: "AND",
+      sql: `NOT EXISTS (${compiled.sql})`,
+      params: compiled.params,
+    });
+    return this;
+  }
+
+  union(other: QueryBuilder<SqlRow>): this {
+    this.unions.push({ all: false, query: other.clone() });
+    return this;
+  }
+
+  unionAll(other: QueryBuilder<SqlRow>): this {
+    this.unions.push({ all: true, query: other.clone() });
     return this;
   }
 
@@ -274,6 +395,12 @@ export class QueryBuilder<T extends SqlRow = SqlRow> {
     if (h.sql) {
       sql += ` HAVING ${h.sql}`;
       params.push(...h.params);
+    }
+
+    for (const u of this.unions) {
+      const compiled = u.query.toSelectSql();
+      sql += `${u.all ? " UNION ALL " : " UNION "}${compiled.sql}`;
+      params.push(...compiled.params);
     }
 
     if (this.orders.length > 0) {
@@ -405,6 +532,96 @@ export class QueryBuilder<T extends SqlRow = SqlRow> {
     const nextCursor =
       hasMore && last !== undefined ? encodeCursor(last[column] as SqlValue) : null;
     return { data, perPage: safePerPage, nextCursor, hasMore };
+  }
+
+  /** Offset pagination without executing a `COUNT(*)` query (fetches `perPage + 1` rows). */
+  async simplePaginate(perPage = 15, page = 1): Promise<SimplePage<T>> {
+    const safePerPage = Math.max(1, Math.min(500, Math.floor(perPage)));
+    const safePage = Math.max(1, Math.floor(page));
+    const offset = (safePage - 1) * safePerPage;
+    const rows = await this.clone().limit(safePerPage + 1).offset(offset).get();
+    const hasMore = rows.length > safePerPage;
+    const data = hasMore ? rows.slice(0, safePerPage) : rows;
+    return {
+      data,
+      page: safePage,
+      perPage: safePerPage,
+      hasMore,
+      from: data.length === 0 ? 0 : offset + 1,
+      to: offset + data.length,
+    };
+  }
+
+  /**
+   * Keyset-based chunking by monotonically ordered column (default `"id"`).
+   * Safe against row deletions/updates during iteration; return `false` from `cb` to stop early.
+   */
+  async chunkById(
+    size: number,
+    cb: (rows: readonly T[], page: number) => void | boolean | Promise<void | boolean>,
+    column = "id",
+  ): Promise<boolean> {
+    const safeSize = Math.max(1, Math.floor(size));
+    let lastId: SqlValue | undefined;
+    let page = 1;
+    while (true) {
+      const q = this.clone();
+      if (lastId !== undefined) {
+        q.where(column, ">", lastId);
+      }
+      q.orderBy(column, "asc").limit(safeSize);
+      const rows = await q.get();
+      if (rows.length === 0) {
+        return true;
+      }
+      const res = await cb(rows, page++);
+      if (res === false) {
+        return false;
+      }
+      if (rows.length < safeSize) {
+        return true;
+      }
+      lastId = rows[rows.length - 1]![column] as SqlValue;
+    }
+  }
+
+  async increment(
+    column: string,
+    amount = 1,
+    extra: Record<string, SqlValue> = {},
+  ): Promise<number> {
+    return this.adjustNumericColumn(column, "+", amount, extra);
+  }
+
+  async decrement(
+    column: string,
+    amount = 1,
+    extra: Record<string, SqlValue> = {},
+  ): Promise<number> {
+    return this.adjustNumericColumn(column, "-", amount, extra);
+  }
+
+  private async adjustNumericColumn(
+    column: string,
+    op: "+" | "-",
+    amount: number,
+    extra: Record<string, SqlValue>,
+  ): Promise<number> {
+    const colQuoted = this.q(column);
+    const setParts: string[] = [`${colQuoted} = ${colQuoted} ${op} ?`];
+    const params: SqlValue[] = [amount];
+    for (const [k, v] of Object.entries(extra)) {
+      setParts.push(`${this.q(k)} = ?`);
+      params.push(v);
+    }
+    let sql = `UPDATE ${this.q(this.tableName)} SET ${setParts.join(", ")}`;
+    const w = this.compileWhere(this.wheres);
+    if (w.sql) {
+      sql += ` WHERE ${w.sql}`;
+      params.push(...w.params);
+    }
+    const res = await this.db.execute(sql, params);
+    return res.affectedRows;
   }
 
   async insert(values: Record<string, SqlValue>): Promise<SqlExecResult> {

@@ -26,6 +26,7 @@ export {
   type ComparisonOp,
   type CursorPage,
   type OffsetPage,
+  type SimplePage,
   type SortDirection,
 } from "./query-builder.js";
 
@@ -38,6 +39,15 @@ export {
 } from "./schema.js";
 
 export { OptimisticLock, OptimisticLockException } from "./optimistic-lock.js";
+
+export {
+  DatabaseSeeders,
+  Seeder,
+  defineSeeder,
+  type SeederConstructor,
+  type SeederContext,
+  type SeederInput,
+} from "./seeder.js";
 
 export {
   ModelFactory,

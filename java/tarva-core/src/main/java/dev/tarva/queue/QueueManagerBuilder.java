@@ -16,6 +16,7 @@ public final class QueueManagerBuilder {
 
   private final List<JobRegistration<?>> jobs = new ArrayList<>();
   private final Map<String, Function<BootContext, QueueDriver>> drivers = new LinkedHashMap<>();
+  private @Nullable Function<BootContext, BatchRepository> batchRepositoryFactory;
   private @Nullable String defaultConnection;
   private @Nullable String defaultQueue;
   private @Nullable Boolean afterCommit;
@@ -25,6 +26,18 @@ public final class QueueManagerBuilder {
   /// Registers a named [QueueDriver] factory (for example `"database"` or `"redis"`).
   public QueueManagerBuilder driver(String name, Function<BootContext, QueueDriver> factory) {
     drivers.put(name, factory);
+    return this;
+  }
+
+  /// Configures a custom [BatchRepository] factory (for example `DatabaseQueue::batches`).
+  public QueueManagerBuilder batchRepository(Function<BootContext, BatchRepository> factory) {
+    this.batchRepositoryFactory = factory;
+    return this;
+  }
+
+  /// Configures a fixed [BatchRepository] instance.
+  public QueueManagerBuilder batchRepository(BatchRepository repository) {
+    this.batchRepositoryFactory = ctx -> repository;
     return this;
   }
 
@@ -67,6 +80,7 @@ public final class QueueManagerBuilder {
   public Function<BootContext, QueueManager> boot() {
     List<JobRegistration<?>> snapshotJobs = List.copyOf(jobs);
     Map<String, Function<BootContext, QueueDriver>> snapshotDrivers = Map.copyOf(drivers);
+    Function<BootContext, BatchRepository> snapshotBatchRepo = batchRepositoryFactory;
     String connOverride = defaultConnection;
     String queueOverride = defaultQueue;
     Boolean afterCommitOverride = afterCommit;
@@ -101,6 +115,9 @@ public final class QueueManagerBuilder {
       }
       for (Map.Entry<String, Function<BootContext, QueueDriver>> entry : snapshotDrivers.entrySet()) {
         manager.registerDriver(entry.getKey(), entry.getValue().apply(ctx));
+      }
+      if (snapshotBatchRepo != null) {
+        manager.batchRepository(snapshotBatchRepo.apply(ctx));
       }
       for (JobRegistration<?> reg : snapshotJobs) {
         manager.registerJob(reg);
