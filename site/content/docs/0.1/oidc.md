@@ -29,6 +29,14 @@ const workforce = entra.verifyIdToken(idToken, expectedNonce);
 ```
 :::
 
+## Login State & Multi-Domain Resilience
+
+Both `dev.tarva.oidc.OidcManager` and `dev.tarva.oauth.OAuthDriver` guard browser sign-in callbacks against multi-domain host mismatches and multi-tab races:
+
+- **Canonical callback-host redirect:** if `redirect()` is called on a request whose host (`X-Forwarded-Host` or `Host`) differs from the provider's configured `redirectUri` host, Tarva returns a `302` (`Cache-Control: no-store`) to the same path and query on the callback host before creating or storing state, so the session cookie is always written on the host that receives the callback.
+- **Per-attempt state map with TTL:** states are stored per attempt in a capped session map (`_tarva_oidc_states` / `_oauth_states`, max 10 concurrent attempts, 15-minute TTL) instead of a single session slot.
+- **Non-destructive mismatch & machine-readable error codes:** stale or foreign callbacks leave other in-flight attempts intact, log host and session-authentication context without raw state values, and expose `errorCode()` on `OidcException` / `OAuthException` (`state_mismatch`, `session_expired`, `provider_error`).
+
 ## Zero-Network Testing with `OidcFake`
 
 Use `OidcFake` to register deterministic authorization codes mapped directly to `WorkforcePrincipal` fixtures in integration tests.

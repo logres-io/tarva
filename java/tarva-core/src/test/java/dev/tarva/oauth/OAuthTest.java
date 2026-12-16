@@ -65,7 +65,7 @@ final class OAuthTest {
           FakeResponse.json(
               List.of(Map.of("email", "octocat@github.com", "primary", true, "verified", true))));
 
-      TestClient client = TestClient.of(app);
+      TestClient client = TestClient.of(app).withHeader("Host", "app.test");
       var redirect = client.get("/auth/github");
       redirect.assertStatus(302);
       String location = redirect.header("Location");
@@ -75,14 +75,18 @@ final class OAuthTest {
       assertThat(query).containsEntry("code_challenge_method", "S256");
       assertThat(query.get("state")).isNotBlank();
 
-      // Tampered state is rejected
+      // Tampered state is rejected WITHOUT consuming the live attempt from redirect 1
       var badState = client.get("/auth/github/callback?code=abc&state=wrong-state");
       badState.assertStatus(500);
 
-      // Fresh redirect + valid state callback succeeds and sends PKCE code_verifier
+      // Starting a second concurrent attempt preserves attempt 1 too
       var redirect2 = client.get("/auth/github");
-      String state = parseQuery(redirect2.header("Location")).get("state");
-      var ok = client.get("/auth/github/callback?code=valid-code&state=" + state);
+      String state1 = query.get("state");
+      String state2 = parseQuery(redirect2.header("Location")).get("state");
+      assertThat(state2).isNotEqualTo(state1);
+
+      // Original attempt 1 still succeeds after the tampered callback and second attempt!
+      var ok = client.get("/auth/github/callback?code=valid-code&state=" + state1);
       ok.assertOk();
       assertThat(ok.text())
           .contains("\"provider\":\"github\"")
@@ -90,6 +94,12 @@ final class OAuthTest {
           .contains("\"nickname\":\"octocat\"")
           .contains("\"email\":\"octocat@github.com\"")
           .contains("\"token\":\"gho_token_123\"");
+
+      // Secondary host redirects to canonical callback host before generating state
+      var secondary = client.withHeader("Host", "secondary.test").get("/auth/github?next=%2Fhome");
+      secondary.assertStatus(302);
+      assertThat(secondary.header("Location")).isEqualTo("https://app.test/auth/github?next=%2Fhome");
+      assertThat(secondary.header("Cache-Control")).isEqualTo("no-store");
     }
   }
 

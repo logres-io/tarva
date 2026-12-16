@@ -136,6 +136,11 @@ public abstract class AbstractOAuthProvider implements OAuthProvider {
     return mapUser(profile, accessToken, null, null);
   }
 
+  @Override
+  public String redirectUri() {
+    return config.redirectUri();
+  }
+
   protected static @Nullable String stringField(Map<String, @Nullable Object> map, String key) {
     Object v = map.get(key);
     return v == null ? null : v.toString();

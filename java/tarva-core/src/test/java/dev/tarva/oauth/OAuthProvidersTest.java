@@ -78,7 +78,7 @@ final class OAuthProvidersTest {
                   "email", "grace@example.com",
                   "picture", "https://lh3.googleusercontent.com/grace.png")));
 
-      TestClient client = TestClient.of(app);
+      TestClient client = TestClient.of(app).withHeader("Host", "app.test");
       var redirect = client.get("/auth/google");
       redirect.assertStatus(302);
       String location = redirect.header("Location");
@@ -152,7 +152,7 @@ final class OAuthProvidersTest {
                   "email", "linus@acme.test",
                   "avatar_url", "https://idp.acme.test/avatars/7.png")));
 
-      TestClient client = TestClient.of(app);
+      TestClient client = TestClient.of(app).withHeader("Host", "app.test");
       var redirect = client.get("/auth/kc");
       redirect.assertStatus(302);
       String state = parseQuery(redirect.header("Location")).get("state");
@@ -200,7 +200,7 @@ final class OAuthProvidersTest {
                 })
             .build()) {
       HttpFake http = HttpFake.on(app);
-      TestClient client = TestClient.of(app).withoutExceptionHandling();
+      TestClient client = TestClient.of(app).withHeader("Host", "app.test").withoutExceptionHandling();
 
       // 1. Provider callback with ?error=access_denied
       assertThatThrownBy(

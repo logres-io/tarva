@@ -166,7 +166,7 @@ final class EnterpriseOidcTest {
           "https://idp.flowcatalyst.test/jwks.json",
           FakeResponse.json(Map.of("keys", List.of(pqIdpKey.toJwk()))));
 
-      TestClient client = TestClient.of(app);
+      TestClient client = TestClient.of(app).withHeader("Host", "app.test");
       var redirect = client.get("/sso/fc");
       redirect.assertStatus(302);
       Map<String, String> query = parseQuery(redirect.header("Location"));
@@ -202,6 +202,96 @@ final class EnterpriseOidcTest {
             .assertOk()
             .assertSee("fake-sub");
       }
+    }
+  }
+
+  @Test
+  void oidcRedirectsSecondaryHostSupportsConcurrentAttemptsPreservesStateOnMismatchAndExpiresOldStates() {
+    SigningKeyPair pqIdpKey = SigningKeyPair.generate("fc-pq-2", SigningAlgorithm.ML_DSA_65, CLOCK);
+    OidcProviderConfig fc = OidcProviderConfig.generic(
+        "flowcatalyst", "https://idp.flowcatalyst.test", "fc-app", "fc-secret", "https://app.test/sso/fc/cb");
+
+    var mutableNow = new java.util.concurrent.atomic.AtomicReference<>(NOW);
+    InstantSource clock = mutableNow::get;
+    OidcManager oidc = new OidcManager(clock).register(fc);
+
+    try (Application app = Application.configure(Env.of(Map.of(
+            "APP_ENV", "testing",
+            "APP_KEY", "base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")))
+        .withServices(Encrypter.KEY, Encrypter::boot)
+        .withServices(SessionManager.KEY, SessionManager::boot)
+        .withServices(OidcManager.KEY, ctx -> oidc)
+        .withMiddleware(m -> m.append(StartSession.INSTANCE))
+        .withRouting(r -> {
+          r.get("/sso/fc", req -> OidcManager.KEY.get().redirect("flowcatalyst"));
+          r.get("/sso/fc/cb", req -> {
+            try {
+              OidcIdentity id = OidcManager.KEY.get().handleCallback("flowcatalyst", req);
+              return Response.json(Map.of("sub", id.subject(), "email", id.email()));
+            } catch (OidcException e) {
+              return Response.json(401, Map.of("error_code", String.valueOf(e.errorCode()), "message", e.getMessage()));
+            }
+          });
+        })
+        .build()) {
+      HttpFake http = HttpFake.on(app);
+      http.respond(
+          "https://idp.flowcatalyst.test/.well-known/openid-configuration",
+          FakeResponse.json(Map.of(
+              "issuer", "https://idp.flowcatalyst.test",
+              "authorization_endpoint", "https://idp.flowcatalyst.test/authorize",
+              "token_endpoint", "https://idp.flowcatalyst.test/token",
+              "jwks_uri", "https://idp.flowcatalyst.test/jwks.json")));
+      http.respond(
+          "https://idp.flowcatalyst.test/jwks.json",
+          FakeResponse.json(Map.of("keys", List.of(pqIdpKey.toJwk()))));
+
+      // 1. Secondary host bounces to canonical callback host before creating state
+      TestClient secondaryClient = TestClient.of(app).withHeader("Host", "secondary.test");
+      var bounce = secondaryClient.get("/sso/fc?returnTo=%2Forders");
+      bounce.assertStatus(302);
+      assertThat(bounce.header("Location")).isEqualTo("https://app.test/sso/fc?returnTo=%2Forders");
+      assertThat(bounce.header("Cache-Control")).isEqualTo("no-store");
+
+      // 2. Concurrent attempts in two tabs both stay valid
+      TestClient client = TestClient.of(app).withHeader("Host", "app.test");
+      var attempt1 = client.get("/sso/fc");
+      attempt1.assertStatus(302);
+      Map<String, String> q1 = parseQuery(attempt1.header("Location"));
+
+      var attempt2 = client.get("/sso/fc");
+      attempt2.assertStatus(302);
+      Map<String, String> q2 = parseQuery(attempt2.header("Location"));
+      assertThat(q2.get("state")).isNotEqualTo(q1.get("state"));
+
+      // 3. Stale/foreign state fails with state_mismatch WITHOUT consuming attempt1 or attempt2
+      client.get("/sso/fc/cb?code=bogus&state=foreign-state")
+          .assertStatus(401)
+          .assertSee("\"error_code\":\"state_mismatch\"");
+
+      // Attempt 1 still succeeds!
+      String idToken1 = signPq(
+          pqIdpKey,
+          Map.of(
+              "iss", "https://idp.flowcatalyst.test",
+              "aud", "fc-app",
+              "sub", "user-tab-1",
+              "email", "tab1@flowcatalyst.test",
+              "nonce", q1.get("nonce"),
+              "exp", NOW.plusSeconds(300).getEpochSecond()));
+      http.respond(
+          "https://idp.flowcatalyst.test/token",
+          FakeResponse.json(Map.of("id_token", idToken1, "access_token", "at-1")));
+
+      client.get("/sso/fc/cb?code=code-1&state=" + q1.get("state"))
+          .assertOk()
+          .assertSee("user-tab-1");
+
+      // 4. Advance clock past 15m TTL: attempt 2 fails with session_expired
+      mutableNow.set(NOW.plusSeconds(901));
+      client.get("/sso/fc/cb?code=code-2&state=" + q2.get("state"))
+          .assertStatus(401)
+          .assertSee("\"error_code\":\"session_expired\"");
     }
   }
 

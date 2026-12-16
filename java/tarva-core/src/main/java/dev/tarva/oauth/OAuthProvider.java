@@ -15,4 +15,9 @@ public interface OAuthProvider {
   OAuthUser exchangeCode(String code, @Nullable String codeVerifier);
 
   OAuthUser userFromToken(String accessToken);
+
+  /// Configured callback redirect URI for this provider, if known.
+  default @Nullable String redirectUri() {
+    return null;
+  }
 }
