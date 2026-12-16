@@ -1,36 +1,263 @@
 ---
 title: Broadcasting
-lead: Real-time WebSockets speaking the Pusher / Laravel Reverb v7 protocol with public, private, and presence channels.
+lead: Real-time WebSocket event delivery speaking the Pusher / Laravel Reverb v7 wire protocol with public, private, and presence channels, Redis multi-node fan-out, and zero-socket test fakes.
 ---
 
-## Reverb / Pusher Protocol v7
+## Architecture & Configuration
 
-Tarva implements the Pusher / Laravel Reverb v7 wire protocol directly inside `tarva-http-vertx` (`/app/{appKey}`) with optional Redis Pub/Sub multi-node fan-out (`RedisBroadcaster`) and full HMAC-SHA256 channel authentication (`/broadcasting/auth`) for `private-*` and `presence-*` channels.
+Tarva implements the **Pusher / Laravel Reverb v7** WebSocket protocol directly inside `tarva-http-vertx` (`/app/{appKey}`) — no external WebSocket broker is required for single-node deployments. When `BroadcastManager.KEY` is bound on a Java application, `VertxHttpServer` automatically mounts the Reverb WebSocket endpoint, handling `pusher:connection_established`, `pusher:ping`/`pong`, `pusher:subscribe`, `pusher:unsubscribe`, and presence `pusher_internal:member_added` / `member_removed` frames via `BroadcastHub`.
+
+For horizontal scaling across multiple nodes, swap the driver to `RedisBroadcaster` so any node publishing an event fans it out via Redis Pub/Sub to every instance's local subscribers.
 
 :::tabs
 ```java Java 27
-public record OrderShipped(long orderId, String tracking)
-    implements ShouldBroadcast, AfterCommit {
-    @Override public List<Channel> broadcastOn() {
-        return List.of(Channel.privateChannel("orders." + orderId));
-    }
-}
+import dev.tarva.broadcast.BroadcastManager;
+import dev.tarva.foundation.Application;
+import dev.tarva.redis.RedisBroadcast;
 
-Events.dispatch(new OrderShipped(42, "TRK-991"));
+// Single-node in-process Reverb / memory hub (reads REVERB_APP_KEY, REVERB_APP_SECRET,
+// BROADCAST_CONNECTION; built-in drivers: "reverb", "memory", "log", "null" / "discard"):
+Application app = Application.configure(env)
+    .withServices(BroadcastManager.KEY, BroadcastManager::boot)
+    .build();
+
+// Multi-node cluster fan-out via Redis Pub/Sub (set BROADCAST_CONNECTION=redis):
+Application clusterApp = Application.configure(env)
+    .withServices(BroadcastManager.KEY, RedisBroadcast::boot)
+    .build();
 ```
 ```ts TypeScript
-const broadcast = new BroadcastManager(appKey, appSecret);
+import { BroadcastManager, RedisBroadcaster, RedisClient } from "@tarva/async";
 
-// Authenticate private/presence WebSocket subscriptions:
-router.post("/broadcasting/auth", (req) => {
-  const { socket_id, channel_name } = req.json<{ socket_id: string; channel_name: string }>();
-  return TarvaResponse.json(broadcast.authenticateChannel(socket_id, channel_name));
+// Pusher / Reverb v7 broadcaster + HMAC channel authenticator:
+const broadcast = new BroadcastManager(
+  process.env.REVERB_APP_KEY ?? "tarva-key",
+  process.env.REVERB_APP_SECRET ?? "tarva-secret",
+);
+
+// Multi-node horizontal fan-out via Redis Pub/Sub:
+const redis = new RedisClient(process.env.REDIS_URL ?? "redis://127.0.0.1:6379/0");
+const clusterBroadcast = new RedisBroadcaster(redis, "broadcast:", broadcast);
+
+// Subscribe to cluster broadcasts on another node:
+const sub = await clusterBroadcast.subscribe("orders.42", (event) => {
+  console.log(event.channel, event.event, event.data);
 });
-
-await broadcast.publish("private-orders.42", "OrderShipped", { tracking: "TRK-991" });
 ```
 :::
 
+## Channel Types & Broadcast Events
+
+Tarva supports all three Pusher/Reverb channel scopes via `Channel` (Java) or standard prefixes (TypeScript):
+
+- **Public channels** (`Channel.of("announcements")` / `"announcements"`): Anyone can subscribe without authentication.
+- **Private channels** (`Channel.privateChannel("orders.42")` -> `"private-orders.42"`): Requires an HMAC-SHA256 signed `auth` token from `/broadcasting/auth`.
+- **Presence channels** (`Channel.presence("room.5")` -> `"presence-room.5"`): Requires signed `auth` + `channel_data` JSON identifying the connected member; automatically tracks online member snapshots and broadcasts join/leave notifications.
+
+### Sending Broadcasts
+
+In Java, implement `ShouldBroadcast` on a record and call `Broadcast.send(event)` (or `Broadcast.toOthers(socketId, event)` to exclude the originating browser tab, or ad-hoc `Broadcast.send(channels, eventName, data)`). Inside a `DB.transaction(...)`, broadcasts automatically wait for `AfterCommit` unless `broadcastImmediately()` returns `true`.
+
+:::tabs
+```java Java 27
+import dev.tarva.broadcast.Broadcast;
+import dev.tarva.broadcast.Channel;
+import dev.tarva.broadcast.ShouldBroadcast;
+import java.util.List;
+import java.util.Map;
+
+public record OrderShipped(long orderId, String trackingNumber) implements ShouldBroadcast {
+    @Override
+    public List<Channel> broadcastOn() {
+        return List.of(Channel.privateChannel("orders." + orderId));
+    }
+
+    @Override
+    public String broadcastAs() {
+        return "OrderShipped"; // defaults to getClass().getSimpleName()
+    }
+
+    @Override
+    public Map<String, Object> broadcastWith() {
+        return Map.of("orderId", orderId, "trackingNumber", trackingNumber);
+    }
+}
+
+// Broadcast after enclosing DB transaction commits:
+Broadcast.send(new OrderShipped(42, "TRK-991"));
+
+// Exclude the sender's own WebSocket tab (using X-Socket-ID header from client):
+Broadcast.toOthers(request.header("X-Socket-ID"), new OrderShipped(42, "TRK-991"));
+
+// Ad-hoc broadcast without a ShouldBroadcast record:
+Broadcast.send(
+    List.of(Channel.of("status")),
+    "SystemNotice",
+    Map.of("message", "Maintenance starts at 02:00 UTC")
+);
+```
+```ts TypeScript
+// Publish to public, private, or presence channels:
+await broadcast.publish("private-orders.42", "OrderShipped", {
+  orderId: 42,
+  trackingNumber: "TRK-991",
+});
+
+// Publish across nodes with RedisBroadcaster:
+await clusterBroadcast.publish("private-orders.42", "OrderShipped", {
+  orderId: 42,
+  trackingNumber: "TRK-991",
+});
+```
+:::
+
+## Private & Presence Channel Authorization
+
+Mount `POST /broadcasting/auth` behind your authentication middleware to sign Pusher/Reverb v7 HMAC-SHA256 tokens (`<appKey>:<hmac-sha256>`).
+
+In Java, register route-style channel patterns with `Broadcast.channel(pattern, authorizer)` (patterns match the channel name with any `private-` or `presence-` prefix stripped). Return `true`/`false` for private channels, and a `PresenceMember` (or `Map` containing `"id"`) for presence channels.
+
+:::tabs
+```java Java 27
+import dev.tarva.auth.Auth;
+import dev.tarva.broadcast.Broadcast;
+import dev.tarva.broadcast.PresenceMember;
+import java.util.Map;
+
+// 1. Register channel authorization rules (at boot):
+Broadcast.channel("orders.{orderId}", (req, params) -> {
+    long orderId = Long.parseLong(params.get("orderId"));
+    return orderRepository.belongsToUser(orderId, Auth.id());
+});
+
+Broadcast.channel("room.{roomId}", (req, params) -> {
+    User user = Auth.user(User.class);
+    if (user == null || !roomService.canJoin(params.get("roomId"), user.id())) {
+        return false; // returns HTTP 403
+    }
+    return PresenceMember.of(
+        String.valueOf(user.id()),
+        Map.of("name", user.name(), "avatar", user.avatarUrl())
+    );
+});
+
+// 2. Mount the built-in auth endpoint behind session/token auth:
+router.post("/broadcasting/auth", Broadcast.authHandler())
+    .middleware("auth");
+```
+```ts TypeScript
+import { HttpException, TarvaResponse } from "@tarva/core";
+
+router.post("/broadcasting/auth", async (req) => {
+  const user = currentUser(req);
+  if (!user) throw new HttpException(401, "Unauthenticated");
+
+  const { socket_id, channel_name } = req.json<{
+    socket_id: string;
+    channel_name: string;
+  }>();
+
+  // Private channel: private-orders.{id}
+  if (channel_name.startsWith("private-orders.")) {
+    const orderId = Number(channel_name.slice("private-orders.".length));
+    if (!(await orderBelongsToUser(orderId, user.id))) {
+      throw new HttpException(403, "Forbidden");
+    }
+    return TarvaResponse.json(broadcast.authenticateChannel(socket_id, channel_name));
+  }
+
+  // Presence channel: presence-room.{id}
+  if (channel_name.startsWith("presence-room.")) {
+    const authPayload = broadcast.authenticateChannel(socket_id, channel_name, {
+      user_id: String(user.id),
+      user_info: { name: user.name },
+    });
+    return TarvaResponse.json(authPayload);
+  }
+
+  throw new HttpException(403, "Unauthorized channel");
+});
+```
+:::
+
+## Frontend Client Integration (`laravel-echo` / `pusher-js`)
+
+Because Tarva speaks the standard Pusher / Laravel Reverb v7 protocol, existing `laravel-echo` and `pusher-js` clients connect out of the box without any custom SDK:
+
+```ts TypeScript
+import Echo from "laravel-echo";
+import Pusher from "pusher-js";
+
+window.Pusher = Pusher;
+
+const echo = new Echo({
+  broadcaster: "reverb",
+  key: import.meta.env.VITE_REVERB_APP_KEY,
+  wsHost: window.location.hostname,
+  wsPort: Number(window.location.port || 80),
+  wssPort: Number(window.location.port || 443),
+  forceTLS: window.location.protocol === "https:",
+  enabledTransports: ["ws", "wss"],
+  authEndpoint: "/broadcasting/auth",
+});
+
+// Private channel subscription
+echo.private(`orders.${orderId}`).listen(".OrderShipped", (e: { trackingNumber: string }) => {
+  console.log("Shipped:", e.trackingNumber);
+});
+
+// Presence channel subscription
+echo.join(`room.${roomId}`)
+  .here((members) => renderOnlineUsers(members))
+  .joining((member) => addOnlineUser(member))
+  .leaving((member) => removeOnlineUser(member));
+```
+
 ## Testing with `BroadcastFake`
 
-Swap the broadcaster in tests to assert events and channel targets without opening WebSocket connections: `broadcast.assertBroadcasted("private-orders.42", "OrderShipped")`.
+Use `BroadcastFake` to capture outgoing broadcasts without opening WebSocket connections or Redis sockets and assert channel names, event names, and payloads.
+
+:::tabs
+```java Java 27
+import dev.tarva.broadcast.BroadcastFake;
+
+try (BroadcastFake fake = BroadcastFake.on(app)) {
+    TestClient.of(app)
+        .postJson("/api/orders/42/ship", Map.of("tracking", "TRK-991"))
+        .assertStatus(200);
+
+    fake.assertBroadcast("OrderShipped");
+    fake.assertBroadcastOn("private-orders.42", "OrderShipped");
+    fake.assertBroadcast("OrderShipped", m ->
+        "TRK-991".equals(m.data().get("trackingNumber"))
+            && m.channels().contains("private-orders.42")
+    );
+    fake.assertNotBroadcast("OrderCancelled");
+}
+
+// Verify zero broadcasts were sent:
+try (BroadcastFake fake = BroadcastFake.on(app)) {
+    // ...
+    fake.assertNothingBroadcast();
+}
+```
+```ts TypeScript
+import { BroadcastFake } from "@tarva/async";
+
+const fake = new BroadcastFake("tarva-key", "tarva-secret");
+
+await fake.publish("private-orders.42", "OrderShipped", { tracking: "TRK-991" });
+
+fake.assertBroadcasted("private-orders.42", "OrderShipped");
+fake.assertBroadcasted(
+  "private-orders.42",
+  "OrderShipped",
+  (data) => (data as { tracking: string }).tracking === "TRK-991",
+);
+fake.assertBroadcastedTimes("private-orders.42", "OrderShipped", 1);
+fake.assertNotBroadcasted("private-orders.99", "OrderShipped");
+
+fake.reset();
+fake.assertNothingBroadcasted();
+```
+:::

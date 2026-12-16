@@ -1,49 +1,269 @@
 ---
 title: Queues & Jobs
-lead: Offload background work across Memory, Database, Redis, and SQS drivers with automatic Context propagation, AfterCommit, chains, batches, and retry backoff.
+lead: Offload background work across Sync, Memory, Database, Redis, SQS, and Discard drivers with automatic Context propagation, AfterCommit deferral, retry backoff, job chains, batches, and isolated workers.
 ---
 
-## Dispatching Jobs
+## Queue Drivers & Configuration
 
-Jobs automatically snapshot the active `Context` (both visible and hidden keys) on dispatch and restore it inside the worker. Setting `afterCommit: true` / `implements AfterCommit` defers enqueueing until the enclosing database transaction commits.
+Tarva supports multiple queue backends behind one unified API:
+
+| Driver | Java 27 | TypeScript | Notes |
+| --- | --- | --- | --- |
+| `sync` | `SyncQueueDriver` (built-in default) | Run handler directly / `drain()` | Executes immediately in-process |
+| `memory` | `MemoryQueueDriver` (built-in) | `MemoryQueueDriver` | In-memory FIFO + delayed queue for dev & tests |
+| `database` | `DatabaseQueueDriver` (`DatabaseQueue::driver`) | `DatabaseQueueDriver` | `SELECT ... FOR UPDATE SKIP LOCKED` atomic claim |
+| `redis` | `RedisQueueDriver` (`RedisQueue::driver`) | `RedisQueueDriver` | Hash-tagged `{queue}` keys + atomic Lua promotion & attempt fencing |
+| `sqs` | `SqsQueueDriver` (auto-wired via AWS/SQS config) | `SqsQueueDriver` | Pure Java/TS AWS SigV4 over SQS JSON protocol (`AmazonSQS.*`) |
+| `discard` / `null` | `DiscardQueueDriver` (built-in) | — | Silently drops dispatched jobs |
 
 :::tabs
 ```java Java 27
-public record SendInvoiceEmail(long invoiceId) implements Job, AfterCommit {
-    @Override public int maxAttempts() { return 3; }
-    @Override public Duration backoff() { return Duration.ofSeconds(30); }
-    @Override public void handle() {
-        Mail.to(loadEmail(invoiceId)).subject("Invoice ready").send();
-    }
-}
+import dev.tarva.database.queue.DatabaseQueue;
+import dev.tarva.database.queue.QueueSchema;
+import dev.tarva.foundation.Application;
+import dev.tarva.queue.Backoff;
+import dev.tarva.queue.QueueManager;
+import dev.tarva.redis.RedisQueue;
+import java.time.Duration;
 
-Queue.dispatch(new SendInvoiceEmail(42));
-Queue.chain(List.of(new ChargeCard(42), new SendInvoiceEmail(42)));
+// Register drivers, batch repository, and job handlers at application boot:
+Application app = Application.configure(env)
+    .withServices(QueueManager.KEY, QueueManager.builder()
+        .driver("database", DatabaseQueue::driver)
+        .driver("redis", RedisQueue::driver)
+        .batchRepository(DatabaseQueue::batches)
+        .defaultConnection("database") // or set QUEUE_CONNECTION in .env
+        .defaultQueue("default")       // or set QUEUE_DEFAULT in .env
+        .afterCommit(true)             // or set QUEUE_AFTER_COMMIT in .env
+        .job(SendInvoiceEmail.class, job -> job
+            .name("billing.send_invoice")
+            .queue("mail")
+            .tries(4)
+            .maxExceptions(3)
+            .backoff(Backoff.exponential(Duration.ofSeconds(10), Duration.ofMinutes(5)))
+            .retryUntil(Duration.ofHours(2))
+            .handle(SendInvoiceEmail::handle)
+            .failed((payload, err) -> alertBillingTeam(payload.invoiceId(), err)))
+        .handle(GenerateReport.class, GenerateReport::handle)
+        .boot())
+    .build();
 ```
 ```ts TypeScript
-const SendInvoiceEmail: JobHandler<{ invoiceId: number }> = {
-  name: "SendInvoiceEmail",
-  afterCommit: true,
-  maxAttempts: 3,
-  backoffSeconds: 30,
-  async handle({ invoiceId }) {
-    await mailer.send({ to: [await loadEmail(invoiceId)], subject: "Invoice ready", text: "..." });
-  },
-};
+import {
+  DatabaseQueueDriver,
+  MemoryQueueDriver,
+  QueueManager,
+  RedisClient,
+  RedisQueueDriver,
+  SqsQueueDriver,
+} from "@tarva/async";
 
-await queue.dispatch(SendInvoiceEmail, { invoiceId: 42 });
-await queue.dispatchChain([
-  { handler: ChargeCard, payload: { invoiceId: 42 } },
-  { handler: SendInvoiceEmail, payload: { invoiceId: 42 } },
-]);
+// Database driver (creates "tarva_jobs" and "tarva_failed_jobs" tables):
+const dbDriver = new DatabaseQueueDriver(db);
+await dbDriver.ensureTables();
+
+// Redis driver (hash-tagged keys under "queues:" namespace):
+const redis = new RedisClient(process.env.REDIS_URL ?? "redis://127.0.0.1:6379/0");
+const redisDriver = new RedisQueueDriver(redis, "queues:");
+
+// Amazon SQS driver (zero AWS SDK dependency, pure SigV4):
+const sqsDriver = new SqsQueueDriver({
+  queueUrl: process.env.SQS_QUEUE_URL!,
+  region: process.env.AWS_REGION ?? "us-east-1",
+  credentials: {
+    accessKeyId: process.env.AWS_ACCESS_KEY_ID!,
+    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
+  },
+  waitTimeSeconds: 20,
+});
+
+const queue = new QueueManager(dbDriver);
 ```
 :::
 
-## Dedicated Isolated Queue Worker (TypeScript)
+In Java, create the database queue tables in a migration using `QueueSchema.createTables()` (creates `jobs` and `failed_jobs`) and `QueueSchema.createBatchesTable()` (creates `job_batches`). SQS is auto-registered under the `"sqs"` connection whenever AWS credentials and `SQS_PREFIX` (`sqs.prefix`) are configured (with optional `SQS_ENDPOINT` and `SQS_WAIT_TIME_SECONDS`, default `20`).
 
-Running heavy job bursts on the same JS event loop as your HTTP server can inflate HTTP p99 latency. Tarva lets you isolate queue consumption into either a **dedicated worker thread** (`isolate: "thread"`, separate `node:worker_threads` isolate with its own event loop and DB connection) or a **dedicated worker process** (`isolate: "process"`, Bun AOT single-binary safe):
+## Defining & Dispatching Jobs
 
-```ts
+In Java, job payloads are plain serializable records (no base class required) paired with a handler registered on `QueueManager.builder()`. In TypeScript, implement `JobHandler<P>` and register it with `queue.register(handler)` (or let `queue.dispatch(...)` auto-register it).
+
+:::tabs
+```java Java 27
+import dev.tarva.queue.JobContext;
+import dev.tarva.queue.Queue;
+import java.time.Duration;
+
+public record SendInvoiceEmail(long invoiceId) {
+    public static void handle(SendInvoiceEmail job) {
+        int attempt = JobContext.current().attempts();
+        Mail.to(loadEmail(job.invoiceId())).subject("Invoice ready").send();
+    }
+}
+
+// Basic dispatch using registered defaults:
+Queue.dispatch(new SendInvoiceEmail(42));
+
+// Synchronous execution in the current call stack:
+Queue.dispatchSync(new SendInvoiceEmail(42));
+
+// Delayed dispatch:
+Queue.dispatchAfter(Duration.ofMinutes(5), new SendInvoiceEmail(42));
+
+// Fluent per-dispatch customization:
+Queue.of(new SendInvoiceEmail(42))
+    .onConnection("redis")
+    .onQueue("high")
+    .delay(Duration.ofSeconds(30))
+    .afterCommit() // or .beforeCommit()
+    .dispatch();
+```
+```ts TypeScript
+import type { JobHandler } from "@tarva/async";
+
+const SendInvoiceEmail: JobHandler<{ invoiceId: number }> = {
+  name: "SendInvoiceEmail",
+  queue: "mail",
+  maxAttempts: 3,
+  backoffSeconds: 30,
+  afterCommit: true,
+  async handle({ invoiceId }) {
+    await mailer.send({
+      to: [await loadEmail(invoiceId)],
+      subject: "Invoice ready",
+      text: `Invoice #${invoiceId} is ready.`,
+    });
+  },
+};
+
+queue.register(SendInvoiceEmail);
+
+// Basic dispatch:
+const jobId = await queue.dispatch(SendInvoiceEmail, { invoiceId: 42 });
+
+// Override queue, delay, or commit deferral per dispatch:
+await queue.dispatch(
+  SendInvoiceEmail,
+  { invoiceId: 42 },
+  { queue: "high", delaySeconds: 300, afterCommit: true },
+);
+```
+:::
+
+## Retries, Backoff & `JobContext`
+
+When a job throws an uncaught exception and has attempts remaining, the worker releases it back to the queue after the configured backoff delay.
+
+- **Java 27** supports fixed delays (`Backoff.fixed(Duration)`), progressive steps (`Backoff.steps(Duration...)` or `.backoff(Duration.ofSeconds(10), Duration.ofSeconds(60), Duration.ofMinutes(5))`), exponential backoff (`Backoff.exponential(base, max)`), `tries(n)`, `maxExceptions(n)` (separate from rate-limit releases), and `retryUntil(Duration)` time windows. Inside a handler, `JobContext.current()` exposes `jobId()`, `name()`, `queue()`, `attempts()`, `exceptions()`, `maxAttempts()`, `createdAt()`, `retryUntil()`, plus manual `release()`, `release(Duration)`, and `fail(Throwable | String)`. When a handler throws `TooManyAttemptsException`, the worker automatically releases the job for the exception's `retryAfter()` duration without counting against `maxExceptions`.
+- **TypeScript** retries failed jobs up to `maxAttempts` (default `3`) using `backoffSeconds` (default `0`).
+
+```java Java 27
+public static void handle(SyncAccount job) {
+    JobContext ctx = JobContext.current();
+    if (upstreamMaintenance()) {
+        // Put back on the queue without treating this as an exception
+        ctx.release(Duration.ofMinutes(2));
+        return;
+    }
+    if (accountDeleted(job.accountId())) {
+        // Immediately mark permanently failed without further retries
+        ctx.fail("Account " + job.accountId() + " no longer exists");
+        return;
+    }
+    syncRemoteAccount(job.accountId());
+}
+```
+
+## Transactional `AfterCommit` & `Context` Propagation
+
+- **Automatic `Context` Propagation**: Both Java and TypeScript automatically snapshot the caller's active `Context` (both visible and hidden keys — plus the active OpenTelemetry `TraceContext` in Java) at dispatch time and restore it inside the worker before running the job. Correlation IDs, tenant IDs, and trace IDs flow seamlessly from HTTP requests into background workers.
+- **Transaction-Safe `AfterCommit`**: In Java, `QUEUE_AFTER_COMMIT` defaults to `true` — jobs dispatched inside `DB.transaction(...)` wait until the outermost transaction commits and are discarded on rollback. Override globally via `.afterCommit(false)`, per job via `.beforeCommit()`, per payload class via `implements AtDispatchJob`, or per call via `Queue.of(job).beforeCommit()`. In TypeScript, enable commit deferral with `afterCommit: true` on the `JobHandler` or dispatch options.
+
+## Job Chains & Batches
+
+### Sequential Chains
+
+Use chains when step `N + 1` must only run after step `N` succeeds. If any step permanently fails, the remaining steps are never dispatched.
+
+:::tabs
+```java Java 27
+Queue.chain(
+        new ChargeCard(orderId),
+        new IssueLicense(orderId),
+        new SendInvoiceEmail(orderId)
+    )
+    .onQueue("billing")
+    .delay(Duration.ofSeconds(5))
+    .afterCommit()
+    .onFailure(err -> notifyOrderFailure(orderId, err))
+    .dispatch();
+```
+```ts TypeScript
+await queue.dispatchChain(
+  [
+    { handler: ChargeCard, payload: { orderId } },
+    { handler: IssueLicense, payload: { orderId } },
+    { handler: SendInvoiceEmail, payload: { orderId } },
+  ],
+  "billing",
+);
+```
+:::
+
+### Parallel Batches (Java)
+
+Dispatch a group of parallel jobs with progress tracking, completion callbacks (`then`, `onFailure`, `progress`, `finallyDo`), `allowFailures()`, and runtime cancellation via `Queue.batch(...)`:
+
+```java Java 27
+import dev.tarva.queue.Batch;
+import dev.tarva.queue.Queue;
+
+Batch batch = Queue.batch(
+        new ImportCsvChunk(importId, 1),
+        new ImportCsvChunk(importId, 2),
+        new ImportCsvChunk(importId, 3)
+    )
+    .name("csv-import-" + importId)
+    .onQueue("imports")
+    .allowFailures()
+    .progress(b -> log.info("Import progress: {}%", b.progress()))
+    .then(b -> markImportComplete(importId))
+    .onFailure((b, err) -> log.warn("Chunk failed in batch {}", b.id(), err))
+    .finallyDo(b -> cleanupTempFiles(importId))
+    .dispatch();
+
+// Inspect or cancel a running batch from any handler:
+Batch status = Queue.findBatch(batch.id()); // processedJobs(), progress(), finished(), hasFailures()
+Queue.cancelBatch(batch.id());
+```
+
+## Running Workers & CLI Commands
+
+### Java CLI & Programmatic Worker
+
+Run workers from the CLI with full priority queue, virtual-thread concurrency, visibility timeout, and drain controls:
+
+```bash
+# Consume queues in priority order ("high" before "default") with 8 virtual-thread workers
+tarva queue:work --queue=high,default --concurrency=8 --sleep=1 --retry-after=90
+
+# Process a single job or drain until empty (ideal for serverless / cron containers)
+tarva queue:work --once
+tarva queue:work --stop-when-empty --max-jobs=500 --max-time=3600
+
+# Inspect, retry, and flush failed jobs (recorded in failed_jobs / tarva_failed_jobs)
+tarva queue:failed
+tarva queue:retry <uuid>
+tarva queue:retry all
+tarva queue:flush
+```
+
+All `queue:*` commands also accept `--connection=<name>` to target a non-default connection. You can also inspect and retry failed jobs directly from the built-in [TarvaDashboard](../dashboard/).
+
+### Dedicated Isolated Queue Worker (TypeScript)
+
+Running heavy job bursts on the same JS event loop as your HTTP server can inflate HTTP p99 latency. Tarva lets you consume queues via `queue.worker(...)` inline or isolate queue consumption into either a **dedicated worker thread** (`isolate: "thread"`, separate `node:worker_threads` isolate with its own event loop and DB connection) or a **dedicated worker process** (`isolate: "process"`, Bun AOT single-binary safe):
+
+```ts TypeScript
 // 1. Dedicated worker thread (keeps HTTP p99 flat on a separate isolate + DB connection)
 await app.queue({
   isolate: "thread",
@@ -59,7 +279,10 @@ await app.queue({
     const db = await openDatabase(process.env.DATABASE_URL!);
     const queue = new QueueManager(new DatabaseQueueDriver(db));
     queue.register(SendInvoiceEmail);
-    const handle = await queue.worker({ queues: ["high", "default"] }).start(signal);
+    const handle = await queue.worker({
+      queues: ["high", "default"],
+      pollIntervalMs: 100,
+    }).start(signal);
     await new Promise<void>((r) => signal.addEventListener("abort", () => r(), { once: true }));
     await handle.close();
     await db.close();
@@ -67,10 +290,55 @@ await app.queue({
 });
 ```
 
-### Multi-Worker HTTP Coordination
+### Multi-Worker HTTP Coordination (TypeScript)
 
 When `HTTP_WORKERS > 1`, `app.queue()`, `startQueueWorker()`, `QueueWorker.start()`, and `Scheduler.start()` automatically detect `TARVA_HTTP_WORKER_ID` and **skip inside HTTP workers** so background jobs and cron tasks run **once** on a dedicated worker rather than duplicating across all `N` HTTP workers. Calling `app.close()` cleanly drains and stops both HTTP and queue workers.
 
-## Failed Jobs & Live Dashboard Retry
+## Testing with `QueueFake`
 
-Jobs exhausting `maxAttempts` are recorded in `tarva_failed_jobs`. Inspect, retry, or flush failed jobs via `tarva queue:retry` / `queue:flush` or directly from the built-in [TarvaDashboard](../dashboard/).
+Use `QueueFake` to intercept dispatched jobs without executing them and assert payloads, target queues, delays, and counts. To execute queued jobs deterministically in integration tests, use `MemoryQueueDriver` with `QueueWorker.of(app).drain()` (Java) or `await queue.drain()` (TypeScript).
+
+:::tabs
+```java Java 27
+import dev.tarva.queue.QueueFake;
+import java.time.Duration;
+
+try (QueueFake queue = QueueFake.on(app)) {
+    TestClient.of(app)
+        .post("/api/invoices/42/send", "")
+        .assertStatus(202);
+
+    queue.assertPushed(SendInvoiceEmail.class);
+    queue.assertPushed(SendInvoiceEmail.class, job -> job.invoiceId() == 42);
+    queue.assertPushedOn("mail", SendInvoiceEmail.class);
+    queue.assertPushedOn("mail", SendInvoiceEmail.class, job -> job.invoiceId() == 42);
+    queue.assertPushedWithDelay(SendInvoiceEmail.class, Duration.ofSeconds(30));
+    queue.assertPushedTimes(SendInvoiceEmail.class, 1);
+    queue.assertNotPushed(GenerateReport.class);
+}
+
+// Partial faking (QueueFake.only / QueueFake.except) and zero-dispatch assertions:
+try (QueueFake queue = QueueFake.only(app, SendInvoiceEmail.class)) {
+    // ...
+    queue.assertNothingPushed();
+}
+```
+```ts TypeScript
+import { MemoryQueueDriver, QueueFake, QueueManager } from "@tarva/async";
+
+// Zero-execution fake assertions:
+const fake = new QueueFake();
+fake.dispatch(SendInvoiceEmail, { invoiceId: 42 }, "mail");
+fake.assertPushed("SendInvoiceEmail", (p) => (p as { invoiceId: number }).invoiceId === 42);
+
+// Full worker execution in tests using MemoryQueueDriver:
+const driver = new MemoryQueueDriver();
+const queue = new QueueManager(driver);
+queue.register(SendInvoiceEmail);
+
+await queue.dispatch(SendInvoiceEmail, { invoiceId: 42 });
+const processed = await queue.drain("mail");
+expect(processed).toBe(1);
+expect(await driver.failedJobs()).toHaveLength(0);
+```
+:::

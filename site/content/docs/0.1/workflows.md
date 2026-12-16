@@ -1,33 +1,274 @@
 ---
 title: Durable Workflows
-lead: Orchestrate multi-step sagas with automatic step memoization and idempotent crash recovery.
+lead: Orchestrate multi-step business sagas with deterministic step memoization, crash-safe replay across restarts, durable timers, external signals, and SQL persistence.
 ---
 
-## Step-Memoized Execution
+## How Deterministic Replay Works
 
-When a multi-step business workflow fails halfway (for example, payment succeeded in step 1, but the shipping carrier timed out in step 2), `WorkflowEngine` replays step 1's persisted result from `DatabaseWorkflowStore` without double-charging the card and resumes cleanly at step 2:
+Multi-step workflows (checkout fulfillment, KYC onboarding, subscription renewals) often call multiple external services where step 1 succeeds and step 2 times out or the server restarts mid-flight.
+
+Tarva's `WorkflowEngine` solves this with **step memoization**:
+
+1. Every `ctx.step(name, ...)` executes its closure once, serializes the return value as JSON, and immediately persists it to the `WorkflowStore` (`MemoryWorkflowStore` or `DatabaseWorkflowStore`).
+2. If a later step fails, the process crashes, or the workflow suspends on a timer or signal, resuming the workflow replays the handler from the top.
+3. Previously completed steps immediately return their stored JSON values **without re-executing side effects** (so a payment card is never charged twice), and execution picks up cleanly at the first uncompleted step.
+
+## Configuring Workflow Storage
+
+Use `MemoryWorkflowStore` for tests and ephemeral runs, or `DatabaseWorkflowStore` to persist workflow state across deployments and restarts on SQLite, PostgreSQL, or MySQL.
 
 :::tabs
 ```java Java 27
-Workflows.register("order-fulfillment", String.class, (ctx, orderId) -> {
-    Receipt receipt = ctx.step("charge-card", Receipt.class, () -> billing.charge(orderId));
-    return ctx.step("create-shipment", String.class, () -> shipping.dispatch(receipt.id()));
-});
+import dev.tarva.database.Database;
+import dev.tarva.database.DatabaseWorkflowStore;
+import dev.tarva.foundation.Application;
+import dev.tarva.workflow.WorkflowEngine;
 
-WorkflowInstance instance = Workflows.start("order-fulfillment", orderId);
-String trackingId = Workflows.output(instance.id(), String.class);
+Application app = Application.configure(env)
+    .withServices(WorkflowEngine.KEY, ctx -> {
+        DatabaseWorkflowStore store = new DatabaseWorkflowStore(ctx.service(Database.KEY))
+            .ensureTable(); // creates "workflows" table if missing
+        return new WorkflowEngine(ctx.clock(), store);
+    })
+    .build();
 ```
 ```ts TypeScript
-const engine = new WorkflowEngine(new DatabaseWorkflowStore(db));
+import { DatabaseWorkflowStore, MemoryWorkflowStore, WorkflowEngine } from "@tarva/async";
 
-const { output } = await engine.run(
+// Persistent SQL store (creates "tarva_workflows" table if missing):
+const store = new DatabaseWorkflowStore(db);
+await store.ensureTable();
+const engine = new WorkflowEngine(store);
+
+// Or in-memory store for unit tests:
+const memoryEngine = new WorkflowEngine(new MemoryWorkflowStore());
+```
+:::
+
+## Defining & Running Workflows
+
+In Java, register named workflows on `WorkflowEngine` (or the `Workflows` static facade) with an input class and handler, then launch instances via `Workflows.start(name, input)`. In TypeScript, pass the workflow definition directly to `engine.run(name, input, definition, workflowId?)` — re-running with the same `workflowId` replays memoized steps or returns the cached final output if already `"completed"`.
+
+:::tabs
+```java Java 27
+import dev.tarva.workflow.WorkflowInstance;
+import dev.tarva.workflow.WorkflowStatus;
+import dev.tarva.workflow.Workflows;
+
+public record OrderInput(String orderId, long amountCents) {}
+public record ChargeReceipt(String chargeId) {}
+
+Workflows.register("order-fulfillment", OrderInput.class, (ctx, input) -> {
+    // Typed memoized step (executes once; replays from store on resume)
+    ChargeReceipt receipt = ctx.step(
+        "charge-card",
+        ChargeReceipt.class,
+        () -> billing.charge(input.orderId(), input.amountCents())
+    );
+
+    // Step with built-in inline retries (up to 3 attempts)
+    String trackingId = ctx.step(
+        "create-shipment",
+        String.class,
+        3,
+        () -> shipping.dispatch(input.orderId(), receipt.chargeId())
+    );
+
+    // Void side-effect step
+    ctx.step("send-confirmation", () -> mailer.sendOrderShipped(input.orderId(), trackingId));
+
+    return trackingId;
+});
+
+WorkflowInstance instance = Workflows.start("order-fulfillment", new OrderInput("ord_42", 4900));
+if (instance.status() == WorkflowStatus.COMPLETED) {
+    String trackingId = Workflows.output(instance.id(), String.class);
+}
+```
+```ts TypeScript
+interface OrderInput {
+  readonly orderId: string;
+  readonly amountCents: number;
+}
+
+const workflowId = `wf-order-${order.id}`;
+
+const { id, output, state } = await engine.run<OrderInput, string>(
   "order-fulfillment",
-  { orderId: "42" },
+  { orderId: order.id, amountCents: 4900 },
   async (ctx, input) => {
-    const receipt = await ctx.step("charge-card", () => billing.charge(input.orderId));
-    return ctx.step("create-shipment", () => shipping.dispatch(receipt.id));
+    const receipt = await ctx.step("charge-card", () =>
+      billing.charge(input.orderId, input.amountCents),
+    );
+    const trackingId = await ctx.step("create-shipment", () =>
+      shipping.dispatch(input.orderId, receipt.chargeId),
+    );
+    await ctx.step("send-confirmation", () =>
+      mailer.sendOrderShipped(input.orderId, trackingId),
+    );
+    return trackingId;
   },
-  "wf-order-42",
+  workflowId,
 );
+```
+:::
+
+:::warning Deterministic Step Names & Pure Control Flow
+Always give each `ctx.step(...)` a unique, stable name within the workflow, and place non-deterministic operations (API calls, random IDs, database mutations) inside `ctx.step(...)` rather than bare handler code. In Java, read timestamps via `ctx.now()` instead of `Instant.now()` so replay uses the workflow engine's injected clock.
+:::
+
+## Durable Timers (`sleep`) & External Signals (`awaitSignal`) (Java)
+
+Tarva Java's `WorkflowContext` supports long-running durable suspension without holding threads or memory:
+
+- **`ctx.sleep(timerName, Duration)`**: Records a persisted wake timestamp (`wakeAt`) on first execution and suspends the workflow in `WorkflowStatus.WAITING`. Once the clock reaches `wakeAt`, calling `Workflows.resumeDueTimers()` (for example from a scheduled task every minute) resumes every due workflow right past `sleep(...)`.
+- **`ctx.awaitSignal(signalName, payloadType)`**: Suspends the workflow in `WorkflowStatus.WAITING` with `waitingForSignal = signalName`. Delivering the signal via `Workflows.signal(workflowId, signalName, payload)` persists the payload and immediately resumes the workflow if it was waiting on that signal.
+
+```java Java 27
+public record ApprovalDecision(boolean approved, String reviewer) {}
+
+Workflows.register("expense-approval", String.class, (ctx, expenseId) -> {
+    ctx.step("notify-manager", () -> notifyManager(expenseId));
+
+    // Wait durably for an HTTP webhook or admin action to deliver "manager-decision":
+    ApprovalDecision decision = ctx.awaitSignal("manager-decision", ApprovalDecision.class);
+    if (!decision.approved()) {
+        ctx.step("mark-rejected", () -> expenses.reject(expenseId, decision.reviewer()));
+        return "rejected";
+    }
+
+    // Wait 24 hours before issuing payout (zero threads held while waiting):
+    ctx.sleep("cooling-period", Duration.ofHours(24));
+
+    ctx.step("issue-payout", () -> payouts.send(expenseId));
+    return "paid";
+});
+
+// Start workflow -> suspends in WAITING (waitingForSignal = "manager-decision"):
+WorkflowInstance wf = Workflows.start("expense-approval", "exp_99");
+
+// Later, when the manager clicks Approve in an HTTP handler:
+WorkflowInstance afterApproval = Workflows.signal(
+    wf.id(), "manager-decision", new ApprovalDecision(true, "alice@example.com")
+); // now WAITING with wakeAt = now + 24h
+
+// Schedule periodic timer wakeup (e.g., every minute in Schedule):
+schedule.call("workflow-timers", Workflows::resumeDueTimers).everyMinute().onOneServer();
+```
+
+## Error Handling, Resumption & Cancellation
+
+When a step fails after exhausting attempts, the workflow transitions to `FAILED` (`"failed"` in TypeScript) while preserving all previously completed steps. Once the transient outage is resolved, resume the workflow without re-running completed steps:
+
+:::tabs
+```java Java 27
+// Java returns a WorkflowInstance with status == FAILED and error populated (does not throw):
+WorkflowInstance failed = Workflows.start("order-fulfillment", input);
+if (failed.status() == WorkflowStatus.FAILED) {
+    log.warn("Workflow {} failed: {}", failed.id(), failed.error());
+}
+
+// Later, resume from the failed step — earlier completed steps are replayed from the store:
+WorkflowInstance recovered = Workflows.resume(failed.id());
+
+// Inspect or cancel an in-flight workflow:
+WorkflowInstance current = Workflows.find(failed.id());
+WorkflowInstance cancelled = Workflows.cancel(failed.id()); // status == CANCELLED
+```
+```ts TypeScript
+// TypeScript persists status = "failed" and rethrows the error:
+try {
+  await engine.run("order-fulfillment", input, definition, workflowId);
+} catch (err) {
+  console.warn("Workflow failed, will retry:", err);
+}
+
+// Re-run with the same workflowId — previously completed steps replay without re-executing:
+const recovered = await engine.run("order-fulfillment", input, definition, workflowId);
+```
+:::
+
+### Workflow Lifecycle States
+
+| Status | Java `WorkflowStatus` | TypeScript `WorkflowStatus` | Meaning |
+| --- | --- | --- | --- |
+| Running | `RUNNING` | `"running"` | Actively executing steps |
+| Waiting | `WAITING` | — | Suspended on `sleep(...)` or `awaitSignal(...)` |
+| Completed | `COMPLETED` | `"completed"` | Returned output persisted; further resumes are no-ops |
+| Failed | `FAILED` | `"failed"` | Step threw an error; completed steps kept for retry |
+| Cancelled | `CANCELLED` | — | Manually terminated via `Workflows.cancel(id)` |
+
+## Testing Workflows
+
+Test crash recovery, retries, signals, and multi-day durable timers in milliseconds using `MemoryWorkflowStore` and fake clocks:
+
+:::tabs
+```java Java 27
+import dev.tarva.testing.MutableClock;
+import dev.tarva.workflow.WorkflowInstance;
+import dev.tarva.workflow.WorkflowStatus;
+import dev.tarva.workflow.Workflows;
+import java.time.Duration;
+import java.util.concurrent.atomic.AtomicInteger;
+
+MutableClock clock = MutableClock.startingAtEpochOf2026();
+Application app = Application.configure(env)
+    .withClock(clock)
+    .withServices(WorkflowEngine.KEY, WorkflowEngine::boot)
+    .build();
+
+AtomicInteger chargeCount = new AtomicInteger();
+
+app.run(() -> {
+    Workflows.register("retry-demo", String.class, (ctx, orderId) -> {
+        String chargeId = ctx.step("charge", String.class, () -> {
+            chargeCount.incrementAndGet();
+            return "ch_" + orderId;
+        });
+        ctx.sleep("cooling", Duration.ofHours(24));
+        return chargeId + ":shipped";
+    });
+
+    WorkflowInstance wf = Workflows.start("retry-demo", "42");
+    assertThat(wf.status()).isEqualTo(WorkflowStatus.WAITING);
+    assertThat(chargeCount.get()).isEqualTo(1);
+
+    // Advance past the 24-hour timer and resume due timers:
+    clock.travel(Duration.ofHours(25));
+    assertThat(Workflows.resumeDueTimers()).isEqualTo(1);
+
+    // Charge step was replayed from store, NOT executed a second time:
+    assertThat(chargeCount.get()).isEqualTo(1);
+    assertThat(Workflows.find(wf.id()).status()).isEqualTo(WorkflowStatus.COMPLETED);
+    assertThat(Workflows.output(wf.id(), String.class)).isEqualTo("ch_42:shipped");
+});
+```
+```ts TypeScript
+import { MemoryWorkflowStore, WorkflowEngine } from "@tarva/async";
+
+const engine = new WorkflowEngine(new MemoryWorkflowStore());
+let charges = 0;
+let failShipment = true;
+
+const definition = async (ctx: WorkflowContext, orderId: string) => {
+  const chargeId = await ctx.step("charge", () => {
+    charges++;
+    return `ch_${orderId}`;
+  });
+  return ctx.step("ship", () => {
+    if (failShipment) throw new Error("Carrier timeout");
+    return `${chargeId}:shipped`;
+  });
+};
+
+// First attempt fails at step 2:
+await expect(engine.run("fulfill", "42", definition, "wf-42")).rejects.toThrow("Carrier timeout");
+expect(charges).toBe(1);
+
+// Second attempt replays step 1 and completes step 2 without double-charging:
+failShipment = false;
+const result = await engine.run("fulfill", "42", definition, "wf-42");
+expect(charges).toBe(1);
+expect(result.output).toBe("ch_42:shipped");
 ```
 :::

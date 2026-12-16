@@ -1,31 +1,218 @@
 ---
 title: Task Scheduling
-lead: Define 5-field UTC cron schedules in code with distributed CacheLock overlap prevention.
+lead: Define version-controlled cron schedules in code with fluent cadences, timezone evaluation, distributed CacheLock overlap prevention, single-server execution, lifecycle hooks, and deterministic tests.
 ---
 
 ## Defining Scheduled Tasks
 
-Instead of maintaining fragile crontab entries per server, register schedules in code and invoke `tarva schedule:run` every minute (or `tarva schedule:work` as a daemon). `.withoutOverlapping()` acquires a `CacheLock` so a slow task never runs concurrently across replicas.
+Instead of maintaining fragile crontab entries across servers, declare recurring work directly in application code. Tarva Java binds a `Schedule` service via `Schedule.KEY` (supporting callbacks, queued jobs, and shell commands), while Tarva TypeScript provides `Scheduler` in `@tarva/async`.
 
 :::tabs
 ```java Java 27
-schedule.task("sync-ledger", Ledger::sync)
-    .everyFiveMinutes()
-    .withoutOverlapping(Duration.ofMinutes(5));
+import dev.tarva.foundation.Application;
+import dev.tarva.schedule.Schedule;
+import java.time.DayOfWeek;
+import java.time.Duration;
 
-schedule.task("nightly-cleanup", Cleanup::run)
-    .dailyAt(2, 30);
+Application app = Application.configure(env)
+    .withServices(Schedule.KEY, Schedule.define(schedule -> {
+        // 1. In-process callback
+        schedule.call("sync-ledger", Ledger::sync)
+            .everyFiveMinutes()
+            .withoutOverlapping(Duration.ofMinutes(5))
+            .onOneServer();
+
+        // 2. Dispatch a queued job on a schedule
+        schedule.job("nightly-digest", new SendDailyDigest())
+            .dailyAt("08:00")
+            .timezone("America/New_York");
+
+        // 3. Execute an external command (throws if non-zero exit)
+        schedule.exec("db-vacuum", List.of("pg_repack", "--all"))
+            .weeklyOn(DayOfWeek.SUNDAY, 3, 0)
+            .environments("production");
+    }))
+    .build();
 ```
 ```ts TypeScript
+import { Scheduler } from "@tarva/async";
+
 const scheduler = new Scheduler(cache);
 
-scheduler.task("sync-ledger", () => Ledger.sync())
+scheduler
+  .task("sync-ledger", async () => {
+    await Ledger.sync();
+  })
   .everyFiveMinutes()
   .withoutOverlapping(300);
 
-scheduler.task("nightly-cleanup", () => Cleanup.run())
+scheduler
+  .task("nightly-cleanup", async () => {
+    await Cleanup.run();
+  })
   .dailyAt(2, 30);
 
-await scheduler.runDue();
+scheduler
+  .task("weekly-report", async () => {
+    await queue.dispatch(BuildWeeklyReport, {});
+  })
+  .cron("0 9 * * 1");
+```
+:::
+
+## Fluent Frequencies & 5-Field `CronExpression`
+
+Both runtimes evaluate standard 5-field cron expressions (`minute hour day-of-month month day-of-week`, supporting `*`, lists `1,15`, ranges `1-5`, and steps `*/5`).
+
+| Helper | Cron Expression | Java 27 | TypeScript |
+| --- | --- | --- | --- |
+| `.cron(expr)` | Custom 5-field expression | Yes | Yes |
+| `.everyMinute()` | `* * * * *` | Yes | Yes |
+| `.everyTwoMinutes()` / `Three` / `Four` | `*/2`, `*/3`, `*/4 * * * *` | Yes | `.cron(...)` |
+| `.everyFiveMinutes()` | `*/5 * * * *` | Yes | Yes |
+| `.everyTenMinutes()` / `Fifteen` / `Thirty` | `*/10`, `*/15`, `0,30 * * * *` | Yes | `.cron(...)` |
+| `.hourly()` / `.hourlyAt(min)` | `0 * * * *` / `<min> * * * *` | Yes | `.hourly()` |
+| `.everyTwoHours()` / `Three` / `Four` / `Six` | `0 */2..6 * * *` | Yes | `.cron(...)` |
+| `.daily()` / `.dailyAt(h, m)` / `.dailyAt("HH:mm")` | `0 0 * * *` / `<m> <h> * * *` | Yes | `.dailyAt(h, m?)` |
+| `.twiceDaily(h1, h2)` | `0 <h1>,<h2> * * *` | Yes | `.cron(...)` |
+| `.weekly()` / `.weeklyOn(DayOfWeek, h, m)` | `0 0 * * 0` / `<m> <h> * * <dow>` | Yes | `.cron(...)` |
+| `.monthly()` / `.monthlyOn(dom, h, m)` | `0 0 1 * *` / `<m> <h> <dom> * *` | Yes | `.cron(...)` |
+| `.quarterly()` / `.yearly()` | `0 0 1 1-12/3 *` / `0 0 1 1 *` | Yes | `.cron(...)` |
+
+Java's `ScheduledTask` also provides composable day-of-week modifiers (`.weekdays()`, `.weekends()`, `.mondays()`..`.sundays()`, `.days(DayOfWeek...)`) and `.nextRunAfter(Instant)` to compute the next firing timestamp.
+
+## Timezones, Environments & Filters (Java)
+
+In Java, `Schedule` defaults to `APP_TIMEZONE` (`app.timezone`, default `"UTC"`). Individual tasks can override their timezone and gate execution with environment, time-window, and predicate filters:
+
+```java Java 27
+import java.time.LocalTime;
+
+schedule.call("market-open-sync", Markets::sync)
+    .everyFiveMinutes()
+    .weekdays()
+    .timezone("America/New_York")
+    .between(LocalTime.of(9, 30), LocalTime.of(16, 0))
+    .environments("production", "staging")
+    .when(() -> Feature.active("live-market-sync"))
+    .skip(MaintenanceMode::isActive);
+
+// Overnight windows work seamlessly with between / unlessBetween:
+schedule.call("batch-reindex", Search::reindex)
+    .hourly()
+    .unlessBetween(LocalTime.of(8, 0), LocalTime.of(20, 0));
+```
+
+TypeScript's `CronExpression` evaluates fields in UTC (`getUTCMinutes`, `getUTCHours`, `getUTCDate`, `getUTCMonth`, `getUTCDay`).
+
+## Overlap Prevention & Multi-Server Coordination
+
+Running a cron tick on multiple application servers requires preventing both slow-task pileups and duplicate execution across nodes:
+
+- **`.withoutOverlapping(...)`**: Acquires a distributed `CacheLock` (`schedule:overlap:<mutex>` in Java, `schedule:<name>` in TypeScript) before running the task and releases it in a `finally` block. If a previous run is still holding the lock, the current tick is skipped (`SKIPPED_OVERLAP`). Java defaults the lock TTL to `24h` (`ScheduledTask.DEFAULT_OVERLAP_EXPIRES_AFTER`) or accepts an explicit `Duration`; TypeScript defaults to `300` seconds.
+- **`.onOneServer()` (Java)**: Claims a per-minute `CacheLock` (`schedule:one-server:<mutex>:<epochMinute>`, 2-minute TTL) so only the first server in a cluster executes the task for that minute; all other replicas record `SKIPPED_OTHER_SERVER`.
+- **`.lockStore(name)` (Java)**: Pins overlap and one-server locks to a specific named cache store (for example `"redis"` or `"database"`).
+- **`.runInBackground()` (Java)**: Dispatches the task on a virtual thread so long-running tasks do not block later tasks due in the same minute (await completion in tests or shutdown with `schedule.awaitBackground(Duration)`).
+
+:::tabs
+```java Java 27
+schedule.call("reconcile-payouts", Payouts::reconcile)
+    .everyTenMinutes()
+    .withoutOverlapping(Duration.ofMinutes(30))
+    .onOneServer()
+    .lockStore("redis")
+    .runInBackground();
+```
+```ts TypeScript
+// Pass a shared DatabaseCacheStore or RedisCacheStore to coordinate locks across replicas:
+const scheduler = new Scheduler(redisCache);
+
+scheduler
+  .task("reconcile-payouts", () => Payouts.reconcile())
+  .cron("*/10 * * * *")
+  .withoutOverlapping(1800);
+```
+:::
+
+## Lifecycle Hooks (Java)
+
+Attach `before`, `onSuccess`, `onFailure`, and `after` hooks to instrument tasks, report heartbeats, or alert on failures. `after` hooks always run in a `finally` block before releasing the overlap lock:
+
+```java Java 27
+schedule.call("billing-sync", Billing::sync)
+    .hourly()
+    .before(() -> metrics.increment("cron.started", "billing-sync"))
+    .onSuccess(() -> Http.get(heartbeatUrl))
+    .onFailure(err -> pagerDuty.alert("billing-sync failed", err))
+    .after(() -> metrics.increment("cron.finished", "billing-sync"));
+```
+
+## Running the Scheduler & CLI Commands
+
+### Java CLI (`schedule:run`, `schedule:work`, `schedule:list`)
+
+In production, add a single system cron entry calling `schedule:run` every minute, or run the built-in daemon `schedule:work` inside a container:
+
+```bash
+# Single cron entry executed every minute:
+* * * * * cd /srv/app && tarva schedule:run >> /dev/null 2>&1
+
+# Or run continuously in the foreground (evaluates once per minute boundary):
+tarva schedule:work
+tarva schedule:work --max-ticks=60
+
+# Inspect all registered tasks, cron expressions, next due timestamp, and lock flags:
+tarva schedule:list
+```
+
+`schedule:run` exits with code `0` when all due tasks succeed (or none are due) and `1` if any task fails.
+
+### TypeScript Daemon & Multi-Worker Coordination
+
+Call `scheduler.runDue()` from an external cron trigger, or start the in-process loop with `scheduler.start(...)`. When `HTTP_WORKERS > 1`, `scheduler.start()` automatically skips inside HTTP worker processes (`TARVA_HTTP_WORKER_ID >= 1`) so scheduled tasks run once rather than `N` times:
+
+```ts TypeScript
+const handle = scheduler.start({
+  intervalMs: 60_000,
+  onError: (err) => console.error("Scheduler tick failed:", err),
+});
+
+// On shutdown (waits for any in-flight tick to finish):
+await handle.close();
+```
+
+## Testing Scheduled Tasks
+
+Evaluate schedules deterministically by passing an explicit `Instant` / `Date` or advancing the application's fake clock — no waiting for real minutes to pass.
+
+:::tabs
+```java Java 27
+import dev.tarva.schedule.Schedule;
+import dev.tarva.schedule.ScheduleRunResult;
+import dev.tarva.schedule.ScheduleTaskStatus;
+import java.time.Instant;
+
+app.run(() -> {
+    Schedule schedule = Schedule.KEY.get();
+
+    // Evaluate at an exact timestamp (Monday 2026-01-05 08:00 UTC):
+    ScheduleRunResult res = schedule.runDue(Instant.parse("2026-01-05T08:00:00Z"));
+
+    assertThat(res.hasFailures()).isFalse();
+    assertThat(res.ranCount()).isGreaterThanOrEqualTo(1);
+    assertThat(res.outcomes())
+        .anyMatch(o -> o.name().equals("sync-ledger") && o.status() == ScheduleTaskStatus.RAN);
+});
+```
+```ts TypeScript
+import { MemoryCacheStore, Scheduler } from "@tarva/async";
+
+const ran: string[] = [];
+const scheduler = new Scheduler(new MemoryCacheStore());
+scheduler.task("sync-ledger", () => { ran.push("sync-ledger"); }).everyFiveMinutes();
+scheduler.task("nightly", () => { ran.push("nightly"); }).dailyAt(2, 30);
+
+const executed = await scheduler.runDue(new Date("2026-01-05T02:30:00Z"));
+expect(executed).toEqual(["sync-ledger", "nightly"]);
 ```
 :::
