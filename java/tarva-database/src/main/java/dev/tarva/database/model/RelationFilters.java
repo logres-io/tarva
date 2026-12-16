@@ -3,6 +3,7 @@ package dev.tarva.database.model;
 import dev.tarva.database.Database;
 import dev.tarva.database.query.Query;
 import dev.tarva.database.query.Sql;
+import java.util.Objects;
 import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
 
@@ -35,22 +36,54 @@ final class RelationFilters {
     Query sub = selfTable
         ? Query.table(db, relatedMeta.table() + " as " + relTableRef)
         : Query.table(db, relatedMeta.table());
-    if (relation.kind() == RelationKind.BELONGS_TO_MANY) {
-      String pivot = relation.table();
+    if (relation.kind().isPivot()) {
+      String pivot = Objects.requireNonNull(relation.table());
       sub.join(
           pivot,
-          pivot + "." + relation.relatedColumn(),
+          pivot + "." + Objects.requireNonNull(relation.relatedColumn()),
           "=",
           relTableRef + "." + relation.relatedKey());
       sub.whereColumn(
-          pivot + "." + relation.parentColumn(),
+          pivot + "." + Objects.requireNonNull(relation.parentColumn()),
           "=",
           parentMeta.table() + "." + relation.localKey());
+      if (relation.kind() == RelationKind.MORPH_TO_MANY) {
+        sub.whereEq(
+            pivot + "." + Objects.requireNonNull(relation.morphTypeColumn()),
+            relation.morphTypeValue());
+      }
+    } else if (relation.kind().isThrough()) {
+      String throughTable = Objects.requireNonNull(relation.table());
+      boolean aliasThrough =
+          throughTable.equals(parentMeta.table()) || throughTable.equals(relTableRef);
+      String throughRef = aliasThrough ? throughTable + "_through" : throughTable;
+      String joinTarget = aliasThrough ? throughTable + " as " + throughRef : throughTable;
+      sub.join(
+          joinTarget,
+          throughRef + "." + Objects.requireNonNull(relation.relatedColumn()),
+          "=",
+          relTableRef + "." + relation.relatedKey());
+      sub.whereColumn(
+          throughRef + "." + Objects.requireNonNull(relation.parentColumn()),
+          "=",
+          parentMeta.table() + "." + relation.localKey());
+      Class<?> throughClass = relation.through();
+      if (throughClass != null) {
+        String throughSoftDelete = ModelMeta.of(throughClass).softDeleteColumn();
+        if (throughSoftDelete != null) {
+          sub.whereNull(throughRef + "." + throughSoftDelete);
+        }
+      }
     } else {
       sub.whereColumn(
           relTableRef + "." + relation.relatedKey(),
           "=",
           parentMeta.table() + "." + relation.localKey());
+      if (relation.kind().isMorph()) {
+        sub.whereEq(
+            relTableRef + "." + Objects.requireNonNull(relation.morphTypeColumn()),
+            relation.morphTypeValue());
+      }
     }
 
     ModelQuery<?> relatedQuery = new ModelQuery<>(relatedMeta, db, sub, relTableRef);

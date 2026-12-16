@@ -425,7 +425,7 @@ final class ModelReader {
     String relatedName = related.type.getSimpleName().toString();
     AnnotationMirror mirror = Mirrors.find(c, kind.annotation);
     String ownSnake = Inflector.snake(ownerName);
-    switch (kind) {
+    return switch (kind) {
       case BELONGS_TO -> {
         String foreignKey = option(c, mirror, "foreignKey", Inflector.snake(name) + "_id");
         String ownerKey = option(c, mirror, "ownerKey", related.keyColumn);
@@ -434,7 +434,7 @@ final class ModelReader {
               + ": add a component for it or set foreignKey");
         }
         requireColumn(c, related, "owner key", ownerKey, "ownerKey");
-        return new RelationSpec(name, kind, related.type, foreignKey, ownerKey, null, null, null);
+        yield new RelationSpec(name, kind, related.type, foreignKey, ownerKey, null, null, null);
       }
       case HAS_ONE, HAS_MANY -> {
         String foreignKey = option(c, mirror, "foreignKey", ownSnake + "_id");
@@ -444,9 +444,9 @@ final class ModelReader {
           error(c, annotation + " foreign key '" + foreignKey + "' is not a column of "
               + relatedName + ": add it to " + relatedName + " or set foreignKey");
         }
-        return new RelationSpec(name, kind, related.type, localKey, foreignKey, null, null, null);
+        yield new RelationSpec(name, kind, related.type, localKey, foreignKey, null, null, null);
       }
-      default -> {
+      case BELONGS_TO_MANY -> {
         String parentDefault = ownSnake + "_id";
         String relatedDefault = related.snakeName + "_id";
         String parentColumn = option(c, mirror, "parentColumn", parentDefault);
@@ -462,10 +462,87 @@ final class ModelReader {
         String relatedKey = option(c, mirror, "relatedKey", related.keyColumn);
         requireOwnColumn(c, ownerName, ownColumns, localKey);
         requireColumn(c, related, "related key", relatedKey, "relatedKey");
-        return new RelationSpec(
+        yield new RelationSpec(
             name, kind, related.type, localKey, relatedKey, table, parentColumn, relatedColumn);
       }
-    }
+      case MORPH_ONE, MORPH_MANY -> {
+        String morphName = Mirrors.string(elements, mirror, "name");
+        if (!isName(morphName)) {
+          error(c, annotation + " name '" + morphName
+              + "' is not a valid name: use letters, digits and _");
+          yield null;
+        }
+        String morphTypeColumn = morphName + "_type";
+        String foreignKey = morphName + "_id";
+        String morphTypeValue = Mirrors.string(elements, mirror, "type");
+        if (morphTypeValue.isEmpty()) {
+          morphTypeValue = ownSnake;
+        }
+        String localKey = option(c, mirror, "localKey", keyColumn);
+        requireOwnColumn(c, ownerName, ownColumns, localKey);
+        if (!related.columns.contains(morphTypeColumn)) {
+          error(c, annotation + " morph type column '" + morphTypeColumn + "' is not a column of "
+              + relatedName + ": add it to " + relatedName);
+        }
+        if (!related.columns.contains(foreignKey)) {
+          error(c, annotation + " morph id column '" + foreignKey + "' is not a column of "
+              + relatedName + ": add it to " + relatedName);
+        }
+        yield new RelationSpec(
+            name, kind, related.type, localKey, foreignKey, null, null, null,
+            morphTypeColumn, morphTypeValue, null);
+      }
+      case MORPH_TO_MANY -> {
+        String morphName = Mirrors.string(elements, mirror, "name");
+        if (!isName(morphName)) {
+          error(c, "@MorphToMany name '" + morphName
+              + "' is not a valid name: use letters, digits and _");
+          yield null;
+        }
+        String morphTypeColumn = morphName + "_type";
+        String parentColumn = morphName + "_id";
+        String table = option(c, mirror, "table", Inflector.plural(morphName));
+        String morphTypeValue = Mirrors.string(elements, mirror, "type");
+        if (morphTypeValue.isEmpty()) {
+          morphTypeValue = ownSnake;
+        }
+        String relatedColumn = option(c, mirror, "relatedColumn", related.snakeName + "_id");
+        String localKey = option(c, mirror, "localKey", keyColumn);
+        String relatedKey = option(c, mirror, "relatedKey", related.keyColumn);
+        requireOwnColumn(c, ownerName, ownColumns, localKey);
+        requireColumn(c, related, "related key", relatedKey, "relatedKey");
+        yield new RelationSpec(
+            name, kind, related.type, localKey, relatedKey, table, parentColumn, relatedColumn,
+            morphTypeColumn, morphTypeValue, null);
+      }
+      case HAS_ONE_THROUGH, HAS_MANY_THROUGH -> {
+        TypeMirror throughMirror = Mirrors.type(elements, mirror, "through");
+        if (throughMirror == null
+            || throughMirror.getKind() != TypeKind.DECLARED
+            || !Mirrors.has(((DeclaredType) throughMirror).asElement(), Names.MODEL)) {
+          error(c, annotation + " through must be a @Model record");
+          yield null;
+        }
+        TypeElement throughElem = (TypeElement) ((DeclaredType) throughMirror).asElement();
+        RelatedModel throughModel = related(throughElem);
+        String throughTable =
+            Mirrors.string(elements, Mirrors.find(throughElem, Names.MODEL), "table");
+        if (throughTable.isEmpty()) {
+          throughTable = Inflector.tableName(throughElem.getSimpleName().toString());
+        }
+        String firstKey = option(c, mirror, "firstKey", ownSnake + "_id");
+        String secondKey = option(c, mirror, "secondKey", throughModel.snakeName + "_id");
+        String localKey = option(c, mirror, "localKey", keyColumn);
+        String secondLocalKey = option(c, mirror, "secondLocalKey", throughModel.keyColumn);
+        requireOwnColumn(c, ownerName, ownColumns, localKey);
+        requireColumn(c, throughModel, "first key", firstKey, "firstKey");
+        requireColumn(c, throughModel, "second local key", secondLocalKey, "secondLocalKey");
+        requireColumn(c, related, "second key", secondKey, "secondKey");
+        yield new RelationSpec(
+            name, kind, related.type, localKey, secondKey, throughTable, firstKey, secondLocalKey,
+            null, null, throughElem);
+      }
+    };
   }
 
   private void requireOwnColumn(

@@ -33,6 +33,8 @@ public final class Console {
     commands.put("serve", new ServeCommand(app));
     commands.put("route:list", new RouteListCommand(app));
     commands.put("about", new AboutCommand(app));
+    commands.put("down", new DownCommand(generatorContext));
+    commands.put("up", new UpCommand(generatorContext));
     commands.put("key:generate", new KeyGenerateCommand(app));
     commands.put("schedule:run", new ScheduleRunCommand());
     commands.put("schedule:list", new ScheduleListCommand(app));

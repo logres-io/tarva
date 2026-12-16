@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
@@ -157,7 +158,7 @@ final class EagerLoader {
       Database db, ModelMeta<R> meta, EagerPath path, Set<Object> keys,
       List<Object> pivotKeys) {
     Relation relation = path.relation;
-    RowMapper<R> mapper = relation.kind() == RelationKind.BELONGS_TO_MANY
+    RowMapper<R> mapper = usesJoinKey(relation)
         ? new PivotMapper<>(meta, PIVOT_KEY, keys.iterator().next().getClass(), pivotKeys)
         : meta;
     @Nullable List<R> models = null;
@@ -177,17 +178,36 @@ final class EagerLoader {
       Database db, ModelMeta<R> meta, EagerPath path, List<Object> keys) {
     Relation relation = path.relation;
     ModelQuery<R> query;
-    if (relation.kind() == RelationKind.BELONGS_TO_MANY) {
-      String pivot = relation.table();
-      String parentColumn = pivot + "." + relation.parentColumn();
+    if (usesJoinKey(relation)) {
+      String joinTable = Objects.requireNonNull(relation.table());
+      String parentColumn = joinTable + "." + Objects.requireNonNull(relation.parentColumn());
       query = new ModelQuery<>(meta, db, parentColumn + " as " + PIVOT_KEY);
       query.query()
-          .join(pivot, pivot + "." + relation.relatedColumn(), "=",
+          .join(
+              joinTable,
+              joinTable + "." + Objects.requireNonNull(relation.relatedColumn()),
+              "=",
               meta.table() + "." + relation.relatedKey())
           .whereIn(parentColumn, keys);
+      if (relation.kind() == RelationKind.MORPH_TO_MANY) {
+        query.query()
+            .whereEq(
+                joinTable + "." + Objects.requireNonNull(relation.morphTypeColumn()),
+                relation.morphTypeValue());
+      }
+      String throughSoftDelete = throughSoftDelete(relation);
+      if (throughSoftDelete != null) {
+        query.query().whereNull(joinTable + "." + throughSoftDelete);
+      }
     } else {
       query = new ModelQuery<>(meta, db);
       query.query().whereIn(meta.table() + "." + relation.relatedKey(), keys);
+      if (relation.kind().isMorph()) {
+        query.query()
+            .whereEq(
+                meta.table() + "." + Objects.requireNonNull(relation.morphTypeColumn()),
+                relation.morphTypeValue());
+      }
     }
     UnaryOperator<ModelQuery<?>> constraint = path.constraint;
     if (constraint == null) {
@@ -203,12 +223,12 @@ final class EagerLoader {
 
   private static <R> Map<Object, Object> group(
       ModelMeta<R> meta, Relation relation, List<R> models, List<Object> pivotKeys) {
-    boolean pivot = relation.kind() == RelationKind.BELONGS_TO_MANY;
+    boolean joined = usesJoinKey(relation);
     boolean many = relation.kind().isMany();
     Map<Object, Object> grouped = new HashMap<>(Math.max(16, models.size() * 2));
     for (int i = 0; i < models.size(); i++) {
       R model = models.get(i);
-      Object key = pivot
+      Object key = joined
           ? pivotKeys.get(i)
           : Keys.normalize(meta.value(model, relation.relatedKey()));
       if (key == null) {
@@ -226,6 +246,15 @@ final class EagerLoader {
       grouped.replaceAll((key, list) -> Collections.unmodifiableList((List<?>) list));
     }
     return grouped;
+  }
+
+  private static boolean usesJoinKey(Relation relation) {
+    return relation.kind().isPivot() || relation.kind().isThrough();
+  }
+
+  private static @Nullable String throughSoftDelete(Relation relation) {
+    Class<?> through = relation.through();
+    return through == null ? null : ModelMeta.of(through).softDeleteColumn();
   }
 
   // ---- Counts ----------------------------------------------------------------------------
@@ -281,16 +310,10 @@ final class EagerLoader {
   private static Map<Object, Long> counts(Database db, Relation relation, Set<Object> keys) {
     ModelMeta<?> relatedMeta = ModelMeta.of(relation.related());
     String softDelete = relatedMeta.softDeleteColumn();
-    String table;
-    String column;
-    boolean pivot = relation.kind() == RelationKind.BELONGS_TO_MANY;
-    if (pivot) {
-      table = relation.table();
-      column = relation.parentColumn();
-    } else {
-      table = relatedMeta.table();
-      column = relation.relatedKey();
-    }
+    String throughSoftDelete = throughSoftDelete(relation);
+    boolean joined = usesJoinKey(relation);
+    String table = joined ? Objects.requireNonNull(relation.table()) : relatedMeta.table();
+    String column = joined ? Objects.requireNonNull(relation.parentColumn()) : relation.relatedKey();
     String qualified = table + "." + column;
     Class<?> keyType = keys.iterator().next().getClass();
     Map<Object, Long> counts = new HashMap<>(Math.max(16, keys.size() * 2));
@@ -303,14 +326,22 @@ final class EagerLoader {
           .select(qualified)
           .selectRaw("count(*) as aggregate")
           .whereIn(qualified, chunk);
+      if (relation.kind().isMorph()) {
+        query.whereEq(
+            table + "." + Objects.requireNonNull(relation.morphTypeColumn()),
+            relation.morphTypeValue());
+      }
+      if (relation.kind().isThrough() || (joined && softDelete != null)) {
+        query.join(
+            relatedMeta.table(),
+            table + "." + Objects.requireNonNull(relation.relatedColumn()),
+            "=",
+            relatedMeta.table() + "." + relation.relatedKey());
+      }
+      if (throughSoftDelete != null) {
+        query.whereNull(table + "." + throughSoftDelete);
+      }
       if (softDelete != null) {
-        if (pivot) {
-          query.join(
-              relatedMeta.table(),
-              table + "." + relation.relatedColumn(),
-              "=",
-              relatedMeta.table() + "." + relation.relatedKey());
-        }
         query.whereNull(relatedMeta.table() + "." + softDelete);
       }
       query.groupBy(qualified);
@@ -391,9 +422,10 @@ final class EagerLoader {
   private static Set<Object> existingKeys(Database db, Relation relation, Set<Object> keys) {
     ModelMeta<?> relatedMeta = ModelMeta.of(relation.related());
     String softDelete = relatedMeta.softDeleteColumn();
-    boolean pivot = relation.kind() == RelationKind.BELONGS_TO_MANY;
-    String table = pivot ? relation.table() : relatedMeta.table();
-    String keyCol = pivot ? relation.parentColumn() : relation.relatedKey();
+    String throughSoftDelete = throughSoftDelete(relation);
+    boolean joined = usesJoinKey(relation);
+    String table = joined ? Objects.requireNonNull(relation.table()) : relatedMeta.table();
+    String keyCol = joined ? Objects.requireNonNull(relation.parentColumn()) : relation.relatedKey();
     String qualified = table + "." + keyCol;
     Class<?> keyType = keys.iterator().next().getClass();
     Set<Object> present = new LinkedHashSet<>();
@@ -406,14 +438,22 @@ final class EagerLoader {
           .distinct()
           .select(qualified)
           .whereIn(qualified, chunk);
+      if (relation.kind().isMorph()) {
+        q.whereEq(
+            table + "." + Objects.requireNonNull(relation.morphTypeColumn()),
+            relation.morphTypeValue());
+      }
+      if (relation.kind().isThrough() || (joined && softDelete != null)) {
+        q.join(
+            relatedMeta.table(),
+            table + "." + Objects.requireNonNull(relation.relatedColumn()),
+            "=",
+            relatedMeta.table() + "." + relation.relatedKey());
+      }
+      if (throughSoftDelete != null) {
+        q.whereNull(table + "." + throughSoftDelete);
+      }
       if (softDelete != null) {
-        if (pivot) {
-          q.join(
-              relatedMeta.table(),
-              table + "." + relation.relatedColumn(),
-              "=",
-              relatedMeta.table() + "." + relation.relatedKey());
-        }
         q.whereNull(relatedMeta.table() + "." + softDelete);
       }
       q.get(mapper);
@@ -425,9 +465,10 @@ final class EagerLoader {
       Database db, Relation relation, RelationAggregate agg, Set<Object> keys) {
     ModelMeta<?> relatedMeta = ModelMeta.of(relation.related());
     String softDelete = relatedMeta.softDeleteColumn();
-    boolean pivot = relation.kind() == RelationKind.BELONGS_TO_MANY;
-    String table = pivot ? relation.table() : relatedMeta.table();
-    String keyCol = pivot ? relation.parentColumn() : relation.relatedKey();
+    String throughSoftDelete = throughSoftDelete(relation);
+    boolean joined = usesJoinKey(relation);
+    String table = joined ? Objects.requireNonNull(relation.table()) : relatedMeta.table();
+    String keyCol = joined ? Objects.requireNonNull(relation.parentColumn()) : relation.relatedKey();
     String qualifiedKey = table + "." + keyCol;
     String targetCol = Identifiers.quote(db.dialect(), relatedMeta.table() + "." + agg.column());
     String aggExpr = agg.kind().sqlFunction() + "(" + targetCol + ") as aggregate";
@@ -442,12 +483,20 @@ final class EagerLoader {
           .select(qualifiedKey)
           .selectRaw(aggExpr)
           .whereIn(qualifiedKey, chunk);
-      if (pivot) {
+      if (relation.kind().isMorph()) {
+        q.whereEq(
+            table + "." + Objects.requireNonNull(relation.morphTypeColumn()),
+            relation.morphTypeValue());
+      }
+      if (joined) {
         q.join(
             relatedMeta.table(),
-            table + "." + relation.relatedColumn(),
+            table + "." + Objects.requireNonNull(relation.relatedColumn()),
             "=",
             relatedMeta.table() + "." + relation.relatedKey());
+      }
+      if (throughSoftDelete != null) {
+        q.whereNull(table + "." + throughSoftDelete);
       }
       if (softDelete != null) {
         q.whereNull(relatedMeta.table() + "." + softDelete);

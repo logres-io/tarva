@@ -1189,7 +1189,8 @@ public final class Models {
   // ---- Related, Polymorphic, Has-Through, Of-Many & Pivot Queries ------------------------
 
   /// Returns a [ModelQuery] scoped to the models related to `parent` through `relationName`
-  /// (`@HasOne`, `@HasMany`, or `@BelongsToMany`).
+  /// (`@HasOne`, `@HasMany`, `@BelongsToMany`, `@MorphOne`, `@MorphMany`, `@MorphToMany`,
+  /// `@HasOneThrough`, or `@HasManyThrough`).
   public static <P, R> ModelQuery<R> related(P parent, String relationName, Class<R> relatedType) {
     ModelMeta<P> parentMeta = metaOf(parent);
     Relation rel = requireRelation(parentMeta, relationName);
@@ -1204,7 +1205,7 @@ public final class Models {
     }
     ModelMeta<R> relatedMeta = ModelMeta.of(relatedType);
     ModelQuery<R> q = query(relatedType);
-    if (rel.kind() == RelationKind.BELONGS_TO_MANY) {
+    if (rel.kind().isPivot()) {
       String pivot = Objects.requireNonNull(rel.table());
       String pCol = Objects.requireNonNull(rel.parentColumn());
       String rCol = Objects.requireNonNull(rel.relatedColumn());
@@ -1212,7 +1213,37 @@ public final class Models {
           .select(relatedMeta.table() + ".*")
           .join(pivot, pivot + "." + rCol, "=", relatedMeta.table() + "." + rel.relatedKey())
           .where(pivot + "." + pCol, "=", localVal);
+      if (rel.kind() == RelationKind.MORPH_TO_MANY) {
+        q.query()
+            .whereEq(
+                pivot + "." + Objects.requireNonNull(rel.morphTypeColumn()),
+                rel.morphTypeValue());
+      }
       return q;
+    }
+    if (rel.kind().isThrough()) {
+      String throughTable = Objects.requireNonNull(rel.table());
+      String firstKey = Objects.requireNonNull(rel.parentColumn());
+      String secondLocalKey = Objects.requireNonNull(rel.relatedColumn());
+      q.query()
+          .select(relatedMeta.table() + ".*")
+          .join(
+              throughTable,
+              throughTable + "." + secondLocalKey,
+              "=",
+              relatedMeta.table() + "." + rel.relatedKey())
+          .where(throughTable + "." + firstKey, "=", localVal);
+      Class<?> throughClass = rel.through();
+      if (throughClass != null) {
+        String throughSoftDelete = ModelMeta.of(throughClass).softDeleteColumn();
+        if (throughSoftDelete != null) {
+          q.query().whereNull(throughTable + "." + throughSoftDelete);
+        }
+      }
+      return q;
+    }
+    if (rel.kind().isMorph()) {
+      q.whereEq(Objects.requireNonNull(rel.morphTypeColumn()), rel.morphTypeValue());
     }
     return q.where(rel.relatedKey(), "=", localVal);
   }
@@ -1349,14 +1380,406 @@ public final class Models {
     return query(relatedType).where(foreignKey, "=", key).orderBy(orderColumn).firstOrNull();
   }
 
-  /// Loads a `@BelongsToMany` relationship together with extra `pivotColumns` from the pivot table
-  /// wrapped in [WithPivot].
+  /// Polymorphic many-to-many query (`morphToMany`) joining `pivotTable` on `<morphName>_type`,
+  /// `<morphName>_id`, and the default related pivot key (`<snake(relatedType)>_id`).
+  public static <P, R> ModelQuery<R> morphToMany(
+      P parent, Class<R> relatedType, String morphName, String pivotTable, MorphMap morphMap) {
+    return morphToMany(
+        parent,
+        relatedType,
+        morphName,
+        pivotTable,
+        AdvancedRelations.defaultPivotColumn(relatedType),
+        morphMap);
+  }
+
+  /// Polymorphic many-to-many query (`morphToMany`) with an explicit `relatedPivotKey`.
+  public static <P, R> ModelQuery<R> morphToMany(
+      P parent,
+      Class<R> relatedType,
+      String morphName,
+      String pivotTable,
+      String relatedPivotKey,
+      MorphMap morphMap) {
+    return AdvancedRelations.morphToMany(
+        DB.connection(), parent, relatedType, morphName, pivotTable, relatedPivotKey, morphMap);
+  }
+
+  /// Inverse polymorphic many-to-many query (`morphedByMany`), finding all `relatedType` models
+  /// tagged with `parent` through `pivotTable` using `<snake(parent)>_id`.
+  public static <P, R> ModelQuery<R> morphedByMany(
+      P parent, Class<R> relatedType, String morphName, String pivotTable, MorphMap morphMap) {
+    return morphedByMany(
+        parent,
+        relatedType,
+        morphName,
+        pivotTable,
+        AdvancedRelations.defaultPivotColumn(parent.getClass()),
+        morphMap);
+  }
+
+  /// Inverse polymorphic many-to-many query (`morphedByMany`) with an explicit `foreignPivotKey`.
+  public static <P, R> ModelQuery<R> morphedByMany(
+      P parent,
+      Class<R> relatedType,
+      String morphName,
+      String pivotTable,
+      String foreignPivotKey,
+      MorphMap morphMap) {
+    return AdvancedRelations.morphedByMany(
+        DB.connection(), parent, relatedType, morphName, pivotTable, foreignPivotKey, morphMap);
+  }
+
+  /// Attaches `ids` (keys or models of `relatedType`) to `parent` in a morph pivot table.
+  public static <P, R> void attachMorph(
+      P parent,
+      Class<R> relatedType,
+      String morphName,
+      String pivotTable,
+      MorphMap morphMap,
+      Object... ids) {
+    attachMorph(
+        parent,
+        relatedType,
+        morphName,
+        pivotTable,
+        AdvancedRelations.defaultPivotColumn(relatedType),
+        morphMap,
+        Arrays.asList(ids));
+  }
+
+  /// Attaches `ids` (keys or models) to `parent` in a morph pivot table with an explicit
+  /// `relatedPivotKey`.
+  public static <P, R> void attachMorph(
+      P parent,
+      Class<R> relatedType,
+      String morphName,
+      String pivotTable,
+      String relatedPivotKey,
+      MorphMap morphMap,
+      Collection<?> ids) {
+    AdvancedRelations.attachMorph(
+        DB.connection(), parent, relatedType, morphName, pivotTable, relatedPivotKey, morphMap,
+        ids);
+  }
+
+  /// Attaches one `childId` (key or model) to `parent` in a morph pivot table with extra pivot
+  /// column attributes.
+  public static <P, R> void attachMorph(
+      P parent,
+      Class<R> relatedType,
+      String morphName,
+      String pivotTable,
+      MorphMap morphMap,
+      Object childId,
+      Map<String, ? extends @Nullable Object> pivotAttributes) {
+    attachMorph(
+        parent,
+        relatedType,
+        morphName,
+        pivotTable,
+        AdvancedRelations.defaultPivotColumn(relatedType),
+        morphMap,
+        childId,
+        pivotAttributes);
+  }
+
+  /// Attaches one `childId` (key or model) to `parent` in a morph pivot table with an explicit
+  /// `relatedPivotKey` and extra pivot column attributes.
+  public static <P, R> void attachMorph(
+      P parent,
+      Class<R> relatedType,
+      String morphName,
+      String pivotTable,
+      String relatedPivotKey,
+      MorphMap morphMap,
+      Object childId,
+      Map<String, ? extends @Nullable Object> pivotAttributes) {
+    AdvancedRelations.attachMorph(
+        DB.connection(),
+        parent,
+        relatedType,
+        morphName,
+        pivotTable,
+        relatedPivotKey,
+        morphMap,
+        childId,
+        pivotAttributes);
+  }
+
+  /// Detaches `ids` (or all morph pivot rows for `parent` when empty) from `pivotTable`; returns
+  /// how many rows were removed.
+  public static <P, R> long detachMorph(
+      P parent,
+      Class<R> relatedType,
+      String morphName,
+      String pivotTable,
+      MorphMap morphMap,
+      Object... ids) {
+    return detachMorph(
+        parent,
+        relatedType,
+        morphName,
+        pivotTable,
+        AdvancedRelations.defaultPivotColumn(relatedType),
+        morphMap,
+        Arrays.asList(ids));
+  }
+
+  /// Detaches `ids` (or all rows when empty) from `pivotTable` using an explicit
+  /// `relatedPivotKey`.
+  public static <P, R> long detachMorph(
+      P parent,
+      Class<R> relatedType,
+      String morphName,
+      String pivotTable,
+      String relatedPivotKey,
+      MorphMap morphMap,
+      Collection<?> ids) {
+    return AdvancedRelations.detachMorph(
+        DB.connection(), parent, relatedType, morphName, pivotTable, relatedPivotKey, morphMap,
+        ids);
+  }
+
+  /// Synchronizes `parent`'s morph pivot rows in `pivotTable` to match exactly `ids`, in one
+  /// transaction.
+  public static <P, R> Changes syncMorph(
+      P parent,
+      Class<R> relatedType,
+      String morphName,
+      String pivotTable,
+      MorphMap morphMap,
+      Collection<?> ids) {
+    return syncMorph(
+        parent,
+        relatedType,
+        morphName,
+        pivotTable,
+        AdvancedRelations.defaultPivotColumn(relatedType),
+        morphMap,
+        ids);
+  }
+
+  /// Synchronizes `parent`'s morph pivot rows in `pivotTable` using an explicit `relatedPivotKey`.
+  public static <P, R> Changes syncMorph(
+      P parent,
+      Class<R> relatedType,
+      String morphName,
+      String pivotTable,
+      String relatedPivotKey,
+      MorphMap morphMap,
+      Collection<?> ids) {
+    return AdvancedRelations.syncMorph(
+        DB.connection(), parent, relatedType, morphName, pivotTable, relatedPivotKey, morphMap,
+        ids, true);
+  }
+
+  /// Attaches any missing `ids` in `pivotTable` for `parent` without detaching existing rows.
+  public static <P, R> Changes syncMorphWithoutDetaching(
+      P parent,
+      Class<R> relatedType,
+      String morphName,
+      String pivotTable,
+      MorphMap morphMap,
+      Collection<?> ids) {
+    return syncMorphWithoutDetaching(
+        parent,
+        relatedType,
+        morphName,
+        pivotTable,
+        AdvancedRelations.defaultPivotColumn(relatedType),
+        morphMap,
+        ids);
+  }
+
+  /// Attaches any missing `ids` in `pivotTable` without detaching existing rows, using an explicit
+  /// `relatedPivotKey`.
+  public static <P, R> Changes syncMorphWithoutDetaching(
+      P parent,
+      Class<R> relatedType,
+      String morphName,
+      String pivotTable,
+      String relatedPivotKey,
+      MorphMap morphMap,
+      Collection<?> ids) {
+    return AdvancedRelations.syncMorph(
+        DB.connection(), parent, relatedType, morphName, pivotTable, relatedPivotKey, morphMap,
+        ids, false);
+  }
+
+  /// Loads `morphToMany` rows together with extra `pivotColumns` from `pivotTable` wrapped in
+  /// [WithPivot].
+  public static <P, R> List<WithPivot<R>> morphPivots(
+      P parent,
+      Class<R> relatedType,
+      String morphName,
+      String pivotTable,
+      MorphMap morphMap,
+      String... pivotColumns) {
+    return morphPivots(
+        parent,
+        relatedType,
+        morphName,
+        pivotTable,
+        AdvancedRelations.defaultPivotColumn(relatedType),
+        morphMap,
+        pivotColumns);
+  }
+
+  /// Loads `morphToMany` rows together with extra `pivotColumns` from `pivotTable` using an
+  /// explicit `relatedPivotKey`, wrapped in [WithPivot].
+  public static <P, R> List<WithPivot<R>> morphPivots(
+      P parent,
+      Class<R> relatedType,
+      String morphName,
+      String pivotTable,
+      String relatedPivotKey,
+      MorphMap morphMap,
+      String... pivotColumns) {
+    return AdvancedRelations.morphPivots(
+        DB.connection(),
+        parent,
+        relatedType,
+        morphName,
+        pivotTable,
+        relatedPivotKey,
+        morphMap,
+        pivotColumns);
+  }
+
+  /// Batch eager-loads `morphMany` children for `parents` in one `WHERE ... IN (...)` query,
+  /// returning a map from parent primary key to its list of related models.
+  public static <P, R> Map<Object, List<R>> loadMorphMany(
+      List<P> parents, Class<R> relatedType, String morphName, MorphMap morphMap) {
+    return AdvancedRelations.loadMorphMany(
+        DB.connection(), parents, relatedType, morphName, morphMap, null);
+  }
+
+  /// Batch eager-loads `morphMany` children for `parents` with a query constraint.
+  public static <P, R> Map<Object, List<R>> loadMorphMany(
+      List<P> parents,
+      Class<R> relatedType,
+      String morphName,
+      MorphMap morphMap,
+      UnaryOperator<ModelQuery<R>> constraint) {
+    return AdvancedRelations.loadMorphMany(
+        DB.connection(), parents, relatedType, morphName, morphMap, constraint);
+  }
+
+  /// Batch eager-loads `morphOne` children for `parents` in one query, keyed by parent primary key.
+  public static <P, R> Map<Object, R> loadMorphOne(
+      List<P> parents, Class<R> relatedType, String morphName, MorphMap morphMap) {
+    return AdvancedRelations.loadMorphOne(
+        DB.connection(), parents, relatedType, morphName, morphMap);
+  }
+
+  /// Batch eager-loads `morphToMany` related models for `parents` in one query, keyed by parent
+  /// primary key.
+  public static <P, R> Map<Object, List<R>> loadMorphToMany(
+      List<P> parents,
+      Class<R> relatedType,
+      String morphName,
+      String pivotTable,
+      MorphMap morphMap) {
+    return loadMorphToMany(
+        parents,
+        relatedType,
+        morphName,
+        pivotTable,
+        AdvancedRelations.defaultPivotColumn(relatedType),
+        morphMap);
+  }
+
+  /// Batch eager-loads `morphToMany` related models for `parents` with an explicit
+  /// `relatedPivotKey`.
+  public static <P, R> Map<Object, List<R>> loadMorphToMany(
+      List<P> parents,
+      Class<R> relatedType,
+      String morphName,
+      String pivotTable,
+      String relatedPivotKey,
+      MorphMap morphMap) {
+    return AdvancedRelations.loadMorphToMany(
+        DB.connection(), parents, relatedType, morphName, pivotTable, relatedPivotKey, morphMap,
+        null);
+  }
+
+  /// Batch eager-loads `morphToMany` related models for `parents` with an explicit
+  /// `relatedPivotKey` and query constraint.
+  public static <P, R> Map<Object, List<R>> loadMorphToMany(
+      List<P> parents,
+      Class<R> relatedType,
+      String morphName,
+      String pivotTable,
+      String relatedPivotKey,
+      MorphMap morphMap,
+      UnaryOperator<ModelQuery<R>> constraint) {
+    return AdvancedRelations.loadMorphToMany(
+        DB.connection(), parents, relatedType, morphName, pivotTable, relatedPivotKey, morphMap,
+        constraint);
+  }
+
+  /// Batch eager-loads `hasManyThrough` target models for `parents` in one query, keyed by parent
+  /// primary key.
+  public static <P, R, I> Map<Object, List<R>> loadHasManyThrough(
+      List<P> parents,
+      Class<R> targetType,
+      Class<I> throughType,
+      String firstKey,
+      String secondKey) {
+    return AdvancedRelations.loadHasManyThrough(
+        DB.connection(), parents, targetType, throughType, firstKey, secondKey, null);
+  }
+
+  /// Batch eager-loads `hasManyThrough` target models for `parents` with a query constraint.
+  public static <P, R, I> Map<Object, List<R>> loadHasManyThrough(
+      List<P> parents,
+      Class<R> targetType,
+      Class<I> throughType,
+      String firstKey,
+      String secondKey,
+      UnaryOperator<ModelQuery<R>> constraint) {
+    return AdvancedRelations.loadHasManyThrough(
+        DB.connection(), parents, targetType, throughType, firstKey, secondKey, constraint);
+  }
+
+  /// Batch eager-loads `hasOneThrough` target models for `parents` in one query, keyed by parent
+  /// primary key.
+  public static <P, R, I> Map<Object, R> loadHasOneThrough(
+      List<P> parents,
+      Class<R> targetType,
+      Class<I> throughType,
+      String firstKey,
+      String secondKey) {
+    return AdvancedRelations.loadHasOneThrough(
+        DB.connection(), parents, targetType, throughType, firstKey, secondKey);
+  }
+
+  /// Batch eager-loads the single latest related model per parent (by highest `orderColumn`) in
+  /// one window-function query, keyed by parent primary key.
+  public static <P, R> Map<Object, R> loadLatestOfMany(
+      List<P> parents, Class<R> relatedType, String foreignKey, String orderColumn) {
+    return AdvancedRelations.loadOfMany(
+        DB.connection(), parents, relatedType, foreignKey, orderColumn, true);
+  }
+
+  /// Batch eager-loads the single oldest related model per parent (by lowest `orderColumn`) in
+  /// one window-function query, keyed by parent primary key.
+  public static <P, R> Map<Object, R> loadOldestOfMany(
+      List<P> parents, Class<R> relatedType, String foreignKey, String orderColumn) {
+    return AdvancedRelations.loadOfMany(
+        DB.connection(), parents, relatedType, foreignKey, orderColumn, false);
+  }
+
+  /// Loads a `@BelongsToMany` or `@MorphToMany` relationship together with extra `pivotColumns`
+  /// from the pivot table wrapped in [WithPivot].
   public static <P, R> List<WithPivot<R>> pivots(
       P parent, String relationName, Class<R> relatedType, String... pivotColumns) {
     ModelMeta<P> parentMeta = metaOf(parent);
     Relation rel = requireRelation(parentMeta, relationName);
-    if (rel.kind() != RelationKind.BELONGS_TO_MANY) {
-      throw new IllegalArgumentException("pivots requires @BelongsToMany, not " + rel.kind());
+    if (!rel.kind().isPivot()) {
+      throw new IllegalArgumentException(
+          "pivots requires @BelongsToMany or @MorphToMany, not " + rel.kind());
     }
     ModelMeta<R> relatedMeta = ModelMeta.of(relatedType);
     Object localVal = Keys.savedKey(parentMeta, parent, "load pivots");
@@ -1378,6 +1801,9 @@ public final class Models {
             .select(selectCols.toArray(new String[0]))
             .join(pivot, pivot + "." + rCol, "=", relatedMeta.table() + "." + rel.relatedKey())
             .where(pivot + "." + pCol, "=", localVal);
+    if (rel.kind() == RelationKind.MORPH_TO_MANY) {
+      q.whereEq(pivot + "." + Objects.requireNonNull(rel.morphTypeColumn()), rel.morphTypeValue());
+    }
     List<Row> rows = q.get(Row.class);
     List<WithPivot<R>> result = new ArrayList<>(rows.size());
     for (Row row : rows) {

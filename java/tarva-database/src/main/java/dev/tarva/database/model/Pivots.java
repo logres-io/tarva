@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
@@ -199,13 +200,25 @@ final class Pivots {
 
   private static void insert(
       Database db, Relation relation, Object parentKey, Collection<Object> keys) {
+    boolean morph = relation.kind() == RelationKind.MORPH_TO_MANY;
     for (List<Object> chunk : Keys.chunks(keys)) {
       Values[] rows = new Values[chunk.size()];
       for (int i = 0; i < rows.length; i++) {
-        rows[i] = Values.of(relation.parentColumn(), parentKey, relation.relatedColumn(),
-            chunk.get(i));
+        rows[i] = morph
+            ? Values.of(
+                Objects.requireNonNull(relation.morphTypeColumn()),
+                relation.morphTypeValue(),
+                Objects.requireNonNull(relation.parentColumn()),
+                parentKey,
+                Objects.requireNonNull(relation.relatedColumn()),
+                chunk.get(i))
+            : Values.of(
+                Objects.requireNonNull(relation.parentColumn()),
+                parentKey,
+                Objects.requireNonNull(relation.relatedColumn()),
+                chunk.get(i));
       }
-      ModelQueryLog.table(db, relation.table()).insert(rows);
+      ModelQueryLog.table(db, Objects.requireNonNull(relation.table())).insert(rows);
     }
   }
 
@@ -266,11 +279,16 @@ final class Pivots {
       Object parentKey,
       Object relatedKey,
       Map<String, @Nullable Object> attrs) {
-    @Nullable Object[] pairs = new Object[(2 + attrs.size()) * 2];
+    boolean morph = relation.kind() == RelationKind.MORPH_TO_MANY;
+    @Nullable Object[] pairs = new Object[((morph ? 3 : 2) + attrs.size()) * 2];
     int idx = 0;
-    pairs[idx++] = relation.parentColumn();
+    if (morph) {
+      pairs[idx++] = Objects.requireNonNull(relation.morphTypeColumn());
+      pairs[idx++] = relation.morphTypeValue();
+    }
+    pairs[idx++] = Objects.requireNonNull(relation.parentColumn());
     pairs[idx++] = parentKey;
-    pairs[idx++] = relation.relatedColumn();
+    pairs[idx++] = Objects.requireNonNull(relation.relatedColumn());
     pairs[idx++] = relatedKey;
     for (Map.Entry<String, @Nullable Object> entry : attrs.entrySet()) {
       pairs[idx++] = entry.getKey();
@@ -322,13 +340,20 @@ final class Pivots {
 
   /// The pivot rows of one parent.
   private static Query pivot(Database db, Relation relation, Object parentKey) {
-    return ModelQueryLog.table(db, relation.table())
-        .whereEq(relation.table() + "." + relation.parentColumn(), parentKey);
+    String table = Objects.requireNonNull(relation.table());
+    Query query = ModelQueryLog.table(db, table)
+        .whereEq(table + "." + Objects.requireNonNull(relation.parentColumn()), parentKey);
+    if (relation.kind() == RelationKind.MORPH_TO_MANY) {
+      query.whereEq(
+          table + "." + Objects.requireNonNull(relation.morphTypeColumn()),
+          relation.morphTypeValue());
+    }
+    return query;
   }
 
   private static Relation relation(ModelMeta<?> meta, String name) {
     Relation relation = meta.relation(name);
-    if (relation == null || relation.kind() != RelationKind.BELONGS_TO_MANY) {
+    if (relation == null || !relation.kind().isPivot()) {
       throw new IllegalArgumentException(
           meta.type().getSimpleName() + " has no belongs-to-many relationship '" + name + "'");
     }

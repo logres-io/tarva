@@ -14,6 +14,11 @@ final class Names {
   static final String HAS_ONE = MODEL_PACKAGE + ".HasOne";
   static final String HAS_MANY = MODEL_PACKAGE + ".HasMany";
   static final String BELONGS_TO_MANY = MODEL_PACKAGE + ".BelongsToMany";
+  static final String MORPH_ONE = MODEL_PACKAGE + ".MorphOne";
+  static final String MORPH_MANY = MODEL_PACKAGE + ".MorphMany";
+  static final String MORPH_TO_MANY = MODEL_PACKAGE + ".MorphToMany";
+  static final String HAS_ONE_THROUGH = MODEL_PACKAGE + ".HasOneThrough";
+  static final String HAS_MANY_THROUGH = MODEL_PACKAGE + ".HasManyThrough";
   static final String COUNT = MODEL_PACKAGE + ".Count";
   static final String SUM = MODEL_PACKAGE + ".Sum";
   static final String AVG = MODEL_PACKAGE + ".Avg";

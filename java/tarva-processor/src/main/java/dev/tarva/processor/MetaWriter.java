@@ -61,6 +61,9 @@ final class MetaWriter {
     for (ComponentSpec c : model.components) {
       if (c instanceof RelationSpec r) {
         imports.use(r.related);
+        if (r.through != null) {
+          imports.use(r.through);
+        }
       } else if (c instanceof ColumnSpec column) {
         if (column.enumType != null) {
           imports.use(column.enumType);
@@ -587,6 +590,29 @@ final class MetaWriter {
         args.add(quote(r.relatedColumn));
         args.add(quote(r.localKey));
         args.add(quote(r.relatedKey));
+      }
+      case MORPH_ONE, MORPH_MANY -> {
+        args.add(quote(r.morphTypeColumn));
+        args.add(quote(r.morphTypeValue));
+        args.add(quote(r.relatedKey));
+        args.add(quote(r.localKey));
+      }
+      case MORPH_TO_MANY -> {
+        args.add(quote(r.table));
+        args.add(quote(r.morphTypeColumn));
+        args.add(quote(r.morphTypeValue));
+        args.add(quote(r.parentColumn));
+        args.add(quote(r.relatedColumn));
+        args.add(quote(r.localKey));
+        args.add(quote(r.relatedKey));
+      }
+      case HAS_ONE_THROUGH, HAS_MANY_THROUGH -> {
+        args.add(imports.use(r.through) + ".class");
+        args.add(quote(r.table));
+        args.add(quote(r.parentColumn));
+        args.add(quote(r.relatedKey));
+        args.add(quote(r.localKey));
+        args.add(quote(r.relatedColumn));
       }
     }
     return args;
