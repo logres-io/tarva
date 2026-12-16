@@ -10,7 +10,7 @@ export interface WebDefaultsOptions {
   readonly groupName?: string;
 }
 
-interface ResolvedEntry {
+export interface ResolvedMiddlewareEntry {
   readonly middleware: Middleware;
   readonly names: readonly string[];
 }
@@ -220,21 +220,28 @@ export class MiddlewareRegistry {
   }
 
   resolve(refs: readonly MiddlewareRef[], excluded: ReadonlySet<string> = new Set()): Middleware[] {
-    const expanded: ResolvedEntry[] = [];
+    return this.resolveEntries(refs, excluded).map((entry) => entry.middleware);
+  }
+
+  resolveEntries(
+    refs: readonly MiddlewareRef[],
+    excluded: ReadonlySet<string> = new Set(),
+  ): ResolvedMiddlewareEntry[] {
+    const expanded: ResolvedMiddlewareEntry[] = [];
     this.expandRefs(refs, excluded, expanded, new Set());
-    const sorted = this.sortByPriority(expanded);
-    return sorted.map((entry) => entry.middleware);
+    return this.sortByPriority(expanded);
   }
 
   private expandRefs(
     refs: readonly MiddlewareRef[],
     excluded: ReadonlySet<string>,
-    out: ResolvedEntry[],
+    out: ResolvedMiddlewareEntry[],
     groupPath: Set<string>,
   ): void {
     for (const ref of refs) {
       if (typeof ref === "function") {
-        out.push({ middleware: ref, names: [...groupPath] });
+        const fnNames = ref.name ? [ref.name, ...groupPath] : [...groupPath];
+        out.push({ middleware: ref, names: fnNames });
         continue;
       }
       if (excluded.has(ref)) continue;
@@ -252,7 +259,8 @@ export class MiddlewareRegistry {
 
       const direct = this.aliases.get(ref);
       if (direct) {
-        out.push({ middleware: direct, names: [ref, ...groupPath] });
+        const directNames = direct.name ? [ref, direct.name, ...groupPath] : [ref, ...groupPath];
+        out.push({ middleware: direct, names: directNames });
         continue;
       }
 
@@ -272,7 +280,7 @@ export class MiddlewareRegistry {
     }
   }
 
-  private sortByPriority(entries: ResolvedEntry[]): ResolvedEntry[] {
+  private sortByPriority(entries: ResolvedMiddlewareEntry[]): ResolvedMiddlewareEntry[] {
     if (this.priorityItems.length === 0 || entries.length <= 1) {
       return entries;
     }
@@ -305,7 +313,7 @@ export class MiddlewareRegistry {
     return list;
   }
 
-  private priorityIndexOf(entry: ResolvedEntry): number | undefined {
+  private priorityIndexOf(entry: ResolvedMiddlewareEntry): number | undefined {
     for (let i = 0; i < this.priorityItems.length; i++) {
       const candidate = this.priorityItems[i]!;
       if (typeof candidate === "function") {

@@ -1,7 +1,24 @@
 import type { Clock } from "./clock.js";
 import { SystemClock } from "./clock.js";
 import type { Config } from "./env.js";
+import {
+  createLogSinkFromConfig,
+  STDERR_LOG_SINK,
+  type LogSink,
+} from "./log-sinks.js";
 import { Context } from "./scope.js";
+
+export type { LogSink } from "./log-sinks.js";
+export {
+  DailyFileLogSink,
+  FileLogSink,
+  NULL_LOG_SINK,
+  STDERR_LOG_SINK,
+  STDOUT_LOG_SINK,
+  StackLogSink,
+  createLogSinkFromConfig,
+  type DailyFileLogSinkOptions,
+} from "./log-sinks.js";
 
 export type LogLevel = "debug" | "info" | "warn" | "error" | "off";
 
@@ -13,10 +30,6 @@ const LEVEL_RANK: Record<LogLevel, number> = {
   off: 100,
 };
 
-export interface LogSink {
-  write(line: string): void;
-}
-
 export class Logger {
   private readonly minRank: number;
   private readonly format: "text" | "json";
@@ -27,7 +40,7 @@ export class Logger {
     level: LogLevel = "info",
     format: "text" | "json" = "text",
     clock: Clock = SystemClock,
-    sink: LogSink = { write: (line) => process.stderr.write(line + "\n") },
+    sink: LogSink = STDERR_LOG_SINK,
   ) {
     this.minRank = LEVEL_RANK[level];
     this.format = format;
@@ -42,13 +55,7 @@ export class Logger {
         ? rawLevel
         : "info";
     const format = config.string("LOG_FORMAT", "text").toLowerCase() === "json" ? "json" : "text";
-    const channel = config.string("LOG_CHANNEL", "stderr").toLowerCase();
-    const sink: LogSink =
-      channel === "null"
-        ? { write: () => {} }
-        : channel === "stdout"
-          ? { write: (line) => process.stdout.write(line + "\n") }
-          : { write: (line) => process.stderr.write(line + "\n") };
+    const sink = createLogSinkFromConfig(config, clock);
     return new Logger(level, format, clock, sink);
   }
 

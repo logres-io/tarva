@@ -2,7 +2,14 @@ import { randomUUID } from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
 import { Current } from "@tarva/core";
-import type { CacheLock, CacheStore } from "./cache.js";
+import {
+  TooManyAttemptsException,
+  type CacheLock,
+  type CacheStore,
+  type RateLimitQuota,
+  type RateLimitStore,
+  type SemaphorePermit,
+} from "./cache.js";
 import type { BroadcastEvent, BroadcastManager } from "./events.js";
 import type { FailedJobRecord, QueueDriver, QueuedJobEnvelope } from "./queue.js";
 
@@ -467,11 +474,7 @@ const SEMAPHORE_RELEASE_LUA = `
 return redis.call("ZREM", KEYS[1], ARGV[1])
 `;
 
-export interface SemaphorePermit {
-  readonly key: string;
-  readonly token: string;
-  release(): Promise<boolean>;
-}
+export type { SemaphorePermit };
 
 /**
  * Redis-backed CacheStore with atomic Lua owner-checked locks and ZSET counting semaphores.
@@ -501,6 +504,18 @@ export class RedisCacheStore implements CacheStore {
     }
   }
 
+  async add(key: string, value: unknown, ttlSeconds?: number): Promise<boolean> {
+    const serialized = JSON.stringify(value);
+    if (ttlSeconds !== undefined) {
+      return this.redis.set(this.k(key), serialized, { nx: true, px: ttlSeconds * 1000 });
+    }
+    return this.redis.set(this.k(key), serialized, { nx: true });
+  }
+
+  async touch(key: string, ttlSeconds: number): Promise<boolean> {
+    return this.redis.pexpire(this.k(key), ttlSeconds * 1000);
+  }
+
   async has(key: string): Promise<boolean> {
     return this.redis.exists(this.k(key));
   }
@@ -516,6 +531,15 @@ export class RedisCacheStore implements CacheStore {
       await this.redis.pexpire(full, ttlSeconds * 1000);
     }
     return next;
+  }
+
+  async decrement(key: string, by = 1, ttlSeconds?: number): Promise<number> {
+    return this.increment(key, -by, ttlSeconds);
+  }
+
+  async prune(): Promise<number> {
+    // Redis expires keys natively via TTL
+    return 0;
   }
 
   async remember<T>(key: string, ttlSeconds: number, compute: () => T | Promise<T>): Promise<T> {
@@ -886,5 +910,111 @@ export class RedisBroadcaster {
     return this.redis.subscribe(`${this.channelPrefix}${channel}`, (msg) => {
       handler(JSON.parse(msg) as BroadcastEvent);
     });
+  }
+}
+
+const REDIS_RATELIMIT_UPDATE_LUA = `
+local maxAttempts = tonumber(ARGV[1])
+local decayMs = tonumber(ARGV[2])
+local rejectWhenExceeded = tonumber(ARGV[3])
+local current = tonumber(redis.call("GET", KEYS[1]) or "0")
+local pttl = redis.call("PTTL", KEYS[1])
+if current > 0 and pttl <= 0 then
+  current = 0
+end
+if rejectWhenExceeded == 1 and current >= maxAttempts then
+  if pttl <= 0 then pttl = decayMs end
+  return { 0, current, pttl }
+end
+local nextHits = redis.call("INCR", KEYS[1])
+if nextHits == 1 or pttl <= 0 then
+  redis.call("PEXPIRE", KEYS[1], decayMs)
+  pttl = decayMs
+end
+return { 1, nextHits, pttl }
+`;
+
+/**
+ * Redis-backed distributed `RateLimitStore` using atomic Lua fixed-window counters.
+ */
+export class RedisRateLimitStore implements RateLimitStore {
+  constructor(
+    private readonly redis: RedisClient,
+    private readonly namespace = "ratelimit:",
+  ) {}
+
+  private k(key: string): string {
+    return `${this.namespace}${key}`;
+  }
+
+  private now(): number {
+    return Current.hasApp() ? Current.app().clock.now().getTime() : Date.now();
+  }
+
+  async check(key: string, maxAttempts: number, decaySeconds: number): Promise<RateLimitQuota> {
+    const full = this.k(key);
+    const raw = await this.redis.get(full);
+    const hits = raw === null ? 0 : Number.parseInt(raw, 10) || 0;
+    const pttl = hits > 0 ? await this.redis.pttl(full) : -1;
+    const active = hits > 0 && pttl > 0;
+    const effectiveHits = active ? hits : 0;
+    const remainingMs = active ? pttl : decaySeconds * 1000;
+    const resetAtMs = this.now() + remainingMs;
+    if (effectiveHits >= maxAttempts) {
+      throw new TooManyAttemptsException(maxAttempts, Math.max(1, Math.ceil(remainingMs / 1000)));
+    }
+    return {
+      limit: maxAttempts,
+      remaining: Math.max(0, maxAttempts - effectiveHits),
+      resetAtMs,
+    };
+  }
+
+  async attempt(key: string, maxAttempts: number, decaySeconds: number): Promise<RateLimitQuota> {
+    return this.update(key, maxAttempts, decaySeconds, true);
+  }
+
+  async hit(key: string, maxAttempts: number, decaySeconds: number): Promise<RateLimitQuota> {
+    return this.update(key, maxAttempts, decaySeconds, false);
+  }
+
+  async remaining(key: string, maxAttempts: number, _decaySeconds: number): Promise<number> {
+    const full = this.k(key);
+    const raw = await this.redis.get(full);
+    if (raw === null) return maxAttempts;
+    const pttl = await this.redis.pttl(full);
+    if (pttl <= 0) return maxAttempts;
+    const hits = Number.parseInt(raw, 10) || 0;
+    return Math.max(0, maxAttempts - hits);
+  }
+
+  async clear(key: string): Promise<void> {
+    await this.redis.del(this.k(key));
+  }
+
+  private async update(
+    key: string,
+    maxAttempts: number,
+    decaySeconds: number,
+    rejectWhenExceeded: boolean,
+  ): Promise<RateLimitQuota> {
+    const decayMs = Math.max(1, Math.floor(decaySeconds * 1000));
+    const reply = await this.redis.eval(
+      REDIS_RATELIMIT_UPDATE_LUA,
+      [this.k(key)],
+      [maxAttempts, decayMs, rejectWhenExceeded ? 1 : 0],
+    );
+    const arr = Array.isArray(reply) ? reply : [1, 1, decayMs];
+    const allowed = Number(arr[0]) === 1;
+    const hits = Number(arr[1]);
+    const pttl = Math.max(1, Number(arr[2]));
+    if (!allowed) {
+      throw new TooManyAttemptsException(maxAttempts, Math.max(1, Math.ceil(pttl / 1000)));
+    }
+    return {
+      limit: maxAttempts,
+      remaining: Math.max(0, maxAttempts - hits),
+      resetAtMs: this.now() + pttl,
+    };
   }
 }

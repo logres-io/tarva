@@ -1,5 +1,5 @@
-import type { Application, HttpMethod, TarvaResponse } from "@tarva/core";
-import { TarvaRequest } from "@tarva/core";
+import type { Application, HttpMethod, TarvaResponse, UploadedFile } from "@tarva/core";
+import { encodeMultipartFormData, TarvaRequest } from "@tarva/core";
 import { AssertableJson, deepEqual } from "./assertable-json.js";
 
 const UTF8_ENCODER = new TextEncoder();
@@ -192,20 +192,20 @@ export class TestResponse {
     value?: unknown | ((actual: unknown) => boolean),
   ): this {
     const snap = this.requireSessionSnapshot();
-    const hasInFlash = Object.prototype.hasOwnProperty.call(snap.flash, key);
-    const hasInValues = Object.prototype.hasOwnProperty.call(snap.values, key);
-    const hasInIncoming = Object.prototype.hasOwnProperty.call(snap.incomingFlash, key);
-    if (!hasInFlash && !hasInValues && !hasInIncoming) {
+    const fromFlash = lookupSessionKey(snap.flash, key);
+    const fromValues = lookupSessionKey(snap.values, key);
+    const fromIncoming = lookupSessionKey(snap.incomingFlash, key);
+    if (!fromFlash.found && !fromValues.found && !fromIncoming.found) {
       throw new Error(
         `expected session to have key '${key}', but it was missing (keys: ${JSON.stringify([...new Set([...Object.keys(snap.values), ...Object.keys(snap.flash), ...Object.keys(snap.incomingFlash)])])})`,
       );
     }
     if (value !== undefined) {
-      const actual = hasInFlash
-        ? snap.flash[key]
-        : hasInValues
-          ? snap.values[key]
-          : snap.incomingFlash[key];
+      const actual = fromFlash.found
+        ? fromFlash.value
+        : fromValues.found
+          ? fromValues.value
+          : fromIncoming.value;
       if (typeof value === "function") {
         const ok = (value as (v: unknown) => boolean)(actual);
         if (!ok) {
@@ -513,6 +513,8 @@ interface TestClientState {
   readonly principal?: unknown;
   readonly sessionSeed?: Record<string, unknown>;
   readonly followRedirectsMaxHops?: number;
+  readonly withoutMiddleware?: boolean | readonly string[];
+  readonly withoutExceptionHandling?: boolean;
 }
 
 export class TestClient {
@@ -592,6 +594,35 @@ export class TestClient {
     return this.withHeader("Authorization", `Basic ${encoded}`);
   }
 
+  /** Bypasses all middleware (when called with no arguments) or the specified named/grouped middleware. */
+  withoutMiddleware(...names: string[]): TestClient {
+    if (names.length === 0) {
+      return this.clone({ withoutMiddleware: true });
+    }
+    const existing = this.state.withoutMiddleware;
+    if (existing === true) {
+      return this;
+    }
+    const merged = new Set<string>(Array.isArray(existing) ? existing : []);
+    for (const name of names) merged.add(name);
+    return this.clone({ withoutMiddleware: [...merged] });
+  }
+
+  /** Re-enables all middleware previously bypassed via `withoutMiddleware()`. */
+  withMiddleware(): TestClient {
+    return this.clone({ withoutMiddleware: undefined });
+  }
+
+  /** Re-throws unhandled exceptions directly during test requests instead of rendering error responses. */
+  withoutExceptionHandling(): TestClient {
+    return this.clone({ withoutExceptionHandling: true });
+  }
+
+  /** Re-enables normal HTTP exception handling after `withoutExceptionHandling()`. */
+  withExceptionHandling(): TestClient {
+    return this.clone({ withoutExceptionHandling: false });
+  }
+
   get(target: string): Promise<TestResponse> {
     return this.send("GET", target);
   }
@@ -613,6 +644,17 @@ export class TestClient {
     fields: Record<string, string | number | boolean>,
   ): Promise<TestResponse> {
     return this.sendForm("POST", target, fields);
+  }
+
+  postMultipart(
+    path: string,
+    fields: Record<string, string | number | boolean | readonly string[]> = {},
+    files:
+      | Record<string, UploadedFile | readonly UploadedFile[]>
+      | readonly UploadedFile[] = {},
+  ): Promise<TestResponse> {
+    const { contentType, body } = encodeMultipartFormData(fields, files);
+    return this.withHeader("Content-Type", contentType).send("POST", path, body);
   }
 
   putForm(
@@ -767,6 +809,8 @@ export class TestClient {
     let capturedSession: SessionSnapshot | undefined;
     const res = await this.app.handle(req, {
       attributes,
+      withoutMiddleware: this.state.withoutMiddleware,
+      withoutExceptionHandling: this.state.withoutExceptionHandling,
       onComplete: (attrs) => {
         const sessionObj = attrs.get(SESSION_ATTR) as SessionLike | undefined;
         if (sessionObj && typeof sessionObj._serialize === "function") {
@@ -801,6 +845,31 @@ export class TestClient {
     }
     return new TestResponse(res, rawBytes, capturedSession);
   }
+}
+
+function lookupSessionKey(
+  source: Record<string, unknown>,
+  key: string,
+): { readonly found: boolean; readonly value: unknown } {
+  if (Object.prototype.hasOwnProperty.call(source, key)) {
+    return { found: true, value: source[key] };
+  }
+  if (!key.includes(".")) {
+    return { found: false, value: undefined };
+  }
+  let cur: unknown = source;
+  for (const part of key.split(".")) {
+    if (
+      cur === null ||
+      typeof cur !== "object" ||
+      Array.isArray(cur) ||
+      !Object.prototype.hasOwnProperty.call(cur, part)
+    ) {
+      return { found: false, value: undefined };
+    }
+    cur = (cur as Record<string, unknown>)[part];
+  }
+  return { found: true, value: cur };
 }
 
 function resolveRedirectTarget(currentTarget: string, location: string): string {

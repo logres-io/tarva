@@ -96,6 +96,22 @@ export class Encrypter {
   decryptSecret(token: string): Encrypted<string> {
     return new Encrypted(this.decrypt(token));
   }
+
+  /** Computes an HMAC-SHA256 hex digest using the primary key (for cookie-name binding, etc.). */
+  hmacHex(value: string): string {
+    return createHmac("sha256", this.keys[0]!).update(value, "utf8").digest("hex");
+  }
+
+  /** Verifies an HMAC-SHA256 hex digest against the primary and any rotated previous keys. */
+  verifyHmacHex(value: string, expectedHex: string): boolean {
+    for (const key of this.keys) {
+      const computed = createHmac("sha256", key).update(value, "utf8").digest("hex");
+      if (constantTimeEquals(computed, expectedHex)) {
+        return true;
+      }
+    }
+    return false;
+  }
 }
 
 function parseAppKey(input: string | Uint8Array): Buffer {

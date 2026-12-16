@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { Current, ServiceKey } from "@tarva/core";
+import { Current, ServiceKey, type Middleware } from "@tarva/core";
 import type {
   SqlDialect,
   SqlDriver,
@@ -13,6 +13,19 @@ import { QueryBuilder } from "./query-builder.js";
 
 export type AfterCommitCallback = () => void | Promise<void>;
 
+export interface TransactionRetryOptions {
+  /** Base delay in milliseconds before retrying (default `25`). */
+  readonly baseDelayMs?: number;
+  /** Maximum backoff delay in milliseconds (default `500`). */
+  readonly maxDelayMs?: number;
+  /** Jitter factor in `[0, 1]` applied to backoff delay (default `0.25`; set `0` for deterministic delay). */
+  readonly jitter?: number;
+  /** Optional custom retry predicate overriding the default transient error detector. */
+  readonly isRetryable?: (error: unknown) => boolean;
+  /** Optional hook invoked before sleeping and retrying. */
+  readonly onRetry?: (attempt: number, error: unknown, delayMs: number) => void;
+}
+
 interface TxScope {
   readonly db: Database;
   readonly tx: SqlTransaction;
@@ -20,8 +33,13 @@ interface TxScope {
   readonly afterCommitCallbacks: AfterCommitCallback[];
 }
 
+interface StickyScope {
+  written: boolean;
+}
+
 const GLOBAL_TX_KEY = Symbol.for("tarva.db.tx");
 const GLOBAL_CONN_KEY = Symbol.for("tarva.db.conn");
+const GLOBAL_STICKY_KEY = Symbol.for("tarva.db.sticky");
 const gDb = globalThis as Record<symbol, unknown>;
 const TX_STORAGE: AsyncLocalStorage<TxScope> =
   (gDb[GLOBAL_TX_KEY] as AsyncLocalStorage<TxScope> | undefined) ??
@@ -29,11 +47,97 @@ const TX_STORAGE: AsyncLocalStorage<TxScope> =
 const CONN_NAME_STORAGE: AsyncLocalStorage<string> =
   (gDb[GLOBAL_CONN_KEY] as AsyncLocalStorage<string> | undefined) ??
   ((gDb[GLOBAL_CONN_KEY] = new AsyncLocalStorage<string>()) as AsyncLocalStorage<string>);
+const STICKY_STORAGE: AsyncLocalStorage<StickyScope> =
+  (gDb[GLOBAL_STICKY_KEY] as AsyncLocalStorage<StickyScope> | undefined) ??
+  ((gDb[GLOBAL_STICKY_KEY] = new AsyncLocalStorage<StickyScope>()) as AsyncLocalStorage<StickyScope>);
+
+/**
+ * Runs `fn` inside a sticky read-after-write scope (`DB_STICKY`).
+ * After any write (or transaction start) on a read/write split `Database` inside this scope,
+ * subsequent reads within the same async scope automatically route to the primary connection.
+ */
+export async function withStickyScope<T>(fn: () => T | Promise<T>): Promise<T> {
+  return STICKY_STORAGE.run({ written: false }, fn);
+}
+
+/**
+ * HTTP middleware binding a per-request sticky read-after-write scope (`DB_STICKY`).
+ * When `enabled` is `false`, passes requests straight through without binding a sticky scope.
+ */
+export function stickyMiddleware(enabled = true): Middleware {
+  if (!enabled) {
+    return (request, next) => next(request);
+  }
+  return (request, next) => STICKY_STORAGE.run({ written: false }, () => next(request));
+}
+
+const TRANSIENT_CODES = new Set<string>([
+  "40001", // PostgreSQL serialization_failure
+  "40P01", // PostgreSQL deadlock_detected
+  "SQLITE_BUSY",
+  "SQLITE_BUSY_RECOVERY",
+  "SQLITE_BUSY_SNAPSHOT",
+  "SQLITE_LOCKED",
+  "1213", // MySQL ER_LOCK_DEADLOCK
+  "ER_LOCK_DEADLOCK",
+  "1205", // MySQL ER_LOCK_WAIT_TIMEOUT
+  "ER_LOCK_WAIT_TIMEOUT",
+]);
+
+const TRANSIENT_ERRNOS = new Set<number>([
+  1213, // MySQL deadlock
+  1205, // MySQL lock wait timeout
+]);
+
+const TRANSIENT_SQLITE_ERRCODES = new Set<number>([
+  5, // SQLITE_BUSY
+  6, // SQLITE_LOCKED
+]);
+
+const TRANSIENT_MESSAGE_RE =
+  /SQLITE_BUSY|SQLITE_LOCKED|database is locked|database table is locked|deadlock detected|deadlock found|could not serialize access|serialization failure|lock wait timeout|\b40001\b|\b40P01\b/i;
+
+/**
+ * Returns `true` when `error` (or its `.cause` chain) represents a transient serialization,
+ * deadlock, or SQLite busy error suitable for transaction retry.
+ */
+export function isTransientTransactionError(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 6 && current !== null && current !== undefined; depth++) {
+    if (typeof current === "object") {
+      const rec = current as Record<string, unknown>;
+      const code = rec["code"];
+      if (typeof code === "string" && TRANSIENT_CODES.has(code.toUpperCase())) return true;
+      if (typeof code === "number" && (TRANSIENT_ERRNOS.has(code) || TRANSIENT_SQLITE_ERRCODES.has(code))) {
+        return true;
+      }
+      const sqlState = rec["sqlState"] ?? rec["sqlstate"];
+      if (typeof sqlState === "string" && TRANSIENT_CODES.has(sqlState.toUpperCase())) return true;
+      const errno = rec["errno"];
+      if (typeof errno === "number" && TRANSIENT_ERRNOS.has(errno)) return true;
+      const errcode = rec["errcode"];
+      if (typeof errcode === "number" && TRANSIENT_SQLITE_ERRCODES.has(errcode)) return true;
+      const message = rec["message"];
+      if (typeof message === "string" && TRANSIENT_MESSAGE_RE.test(message)) return true;
+      current = rec["cause"];
+    } else if (typeof current === "string") {
+      return TRANSIENT_MESSAGE_RE.test(current);
+    } else {
+      break;
+    }
+  }
+  return false;
+}
 
 export interface DatabaseOptions {
   readonly primary: SqlDriver;
   readonly readReplica?: SqlDriver;
   readonly name?: string;
+  /**
+   * Enables read-after-write stickiness inside `withStickyScope(...)` / `stickyMiddleware()`
+   * scopes (default `true`). Set to `false` to disable sticky primary routing.
+   */
+  readonly sticky?: boolean;
 }
 
 export interface QueryLogEntry {
@@ -48,6 +152,7 @@ export class Database {
   readonly primary: SqlDriver;
   readonly readReplica: SqlDriver | undefined;
   readonly dialect: SqlDialect;
+  readonly sticky: boolean;
   private queryListener: ((entry: QueryLogEntry) => void) | undefined;
 
   constructor(driverOrOptions: SqlDriver | DatabaseOptions) {
@@ -55,9 +160,11 @@ export class Database {
       this.primary = driverOrOptions.primary;
       this.readReplica = driverOrOptions.readReplica;
       this.name = driverOrOptions.name ?? "default";
+      this.sticky = driverOrOptions.sticky ?? true;
     } else {
       this.primary = driverOrOptions;
       this.name = "default";
+      this.sticky = true;
     }
     this.dialect = this.primary.dialect;
   }
@@ -75,10 +182,23 @@ export class Database {
     return this.activeTx() !== undefined;
   }
 
+  private markStickyWritten(): void {
+    if (!this.sticky) return;
+    const scope = STICKY_STORAGE.getStore();
+    if (scope) {
+      scope.written = true;
+    }
+  }
+
   private pickExecutor(forWrite: boolean): SqlExecutor {
     const tx = this.activeTx();
     if (tx) return tx.tx;
-    if (!forWrite && this.readReplica) return this.readReplica;
+    if (!forWrite && this.readReplica) {
+      if (this.sticky && STICKY_STORAGE.getStore()?.written) {
+        return this.primary;
+      }
+      return this.readReplica;
+    }
     return this.primary;
   }
 
@@ -109,6 +229,7 @@ export class Database {
   }
 
   async execute(sql: string, params: readonly SqlValue[] = []): Promise<SqlExecResult> {
+    this.markStickyWritten();
     const executor = this.pickExecutor(true);
     const start = performance.now();
     const res = await executor.execute(sql, params);
@@ -127,6 +248,7 @@ export class Database {
    * transaction commits successfully.
    */
   async transaction<T>(fn: () => Promise<T>): Promise<T> {
+    this.markStickyWritten();
     const existing = this.activeTx();
     if (existing) {
       const spName = `tarva_sp_${++existing.depth}`;
@@ -166,6 +288,45 @@ export class Database {
       await cb();
     }
     return result;
+  }
+
+  /**
+   * Executes `fn` inside a transaction, retrying up to `maxAttempts` times when a
+   * transient serialization failure, deadlock, or SQLite busy error occurs
+   * (`40001`, `40P01`, `SQLITE_BUSY`, MySQL `1213`).
+   */
+  async transactionWithAttempts<T>(
+    maxAttempts: number,
+    fn: () => Promise<T>,
+    opts?: TransactionRetryOptions,
+  ): Promise<T> {
+    const attempts = Math.max(1, Math.floor(maxAttempts));
+    const baseDelayMs = Math.max(0, opts?.baseDelayMs ?? 25);
+    const maxDelayMs = Math.max(baseDelayMs, opts?.maxDelayMs ?? 500);
+    const jitter = Math.min(1, Math.max(0, opts?.jitter ?? 0.25));
+    const isRetryable = opts?.isRetryable ?? isTransientTransactionError;
+
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      try {
+        return await this.transaction(fn);
+      } catch (err) {
+        lastError = err;
+        if (attempt >= attempts || !isRetryable(err)) {
+          throw err;
+        }
+        const expDelay = Math.min(maxDelayMs, baseDelayMs * 2 ** (attempt - 1));
+        const delayMs =
+          expDelay > 0 && jitter > 0
+            ? Math.round(expDelay * (1 - jitter + Math.random() * jitter))
+            : expDelay;
+        opts?.onRetry?.(attempt, err, delayMs);
+        if (delayMs > 0) {
+          await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
+        }
+      }
+    }
+    throw lastError;
   }
 
   /**
@@ -258,6 +419,15 @@ export const DB = {
   transaction<T>(fn: () => Promise<T>): Promise<T> {
     return DB.current().transaction(fn);
   },
+  transactionWithAttempts<T>(
+    maxAttempts: number,
+    fn: () => Promise<T>,
+    opts?: TransactionRetryOptions,
+  ): Promise<T> {
+    return DB.current().transactionWithAttempts(maxAttempts, fn, opts);
+  },
+  withStickyScope,
+  stickyMiddleware,
   afterCommit(cb: AfterCommitCallback): Promise<void> {
     return DB.current().afterCommit(cb);
   },

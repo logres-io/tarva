@@ -4,7 +4,8 @@ import tls from "node:tls";
 import { Current, SystemClock, type Clock } from "@tarva/core";
 import { Schema, type Database } from "@tarva/database";
 import { signAwsRequest, type AwsCredentials } from "./aws-sigv4.js";
-import type { MailMessage, Mailer } from "./storage-mail.js";
+import { QUEUE_KEY, type JobHandler, type QueueManager } from "./queue.js";
+import type { MailAttachment, MailMessage, Mailer } from "./storage-mail.js";
 
 export interface SmtpMailerOptions {
   readonly host: string;
@@ -35,6 +36,9 @@ function formatRfc5322(msg: MailMessage, defaultFrom: string, now: Date): string
   ];
   if (msg.cc && msg.cc.length > 0) {
     headers.push(`Cc: ${msg.cc.map(sanitizeHeader).join(", ")}`);
+  }
+  if (msg.replyTo) {
+    headers.push(`Reply-To: ${sanitizeHeader(msg.replyTo)}`);
   }
 
   let body: string;
@@ -159,7 +163,7 @@ export class SmtpMailer implements Mailer {
       }
 
       await expect(`MAIL FROM:<${sanitizeHeader(from)}>`, [250]);
-      for (const rcpt of [...message.to, ...(message.cc ?? [])]) {
+      for (const rcpt of [...message.to, ...(message.cc ?? []), ...(message.bcc ?? [])]) {
         await expect(`RCPT TO:<${sanitizeHeader(rcpt)}>`, [250, 251]);
       }
       const activeClock =
@@ -200,6 +204,8 @@ export class ResendMailer implements Mailer {
         from: message.from ?? this.opts.defaultFrom,
         to: message.to,
         cc: message.cc,
+        bcc: message.bcc,
+        reply_to: message.replyTo,
         subject: message.subject,
         html: message.html,
         text: message.text,
@@ -233,9 +239,11 @@ export class SesMailer implements Mailer {
       `https://email.${this.opts.region}.amazonaws.com/v2/email/outbound-emails`;
     const body = JSON.stringify({
       FromEmailAddress: message.from ?? this.opts.defaultFrom,
+      ...(message.replyTo ? { ReplyToAddresses: [message.replyTo] } : {}),
       Destination: {
         ToAddresses: message.to,
         CcAddresses: message.cc,
+        BccAddresses: message.bcc,
       },
       Content: {
         Simple: {
@@ -296,6 +304,351 @@ export class FailoverMailer implements Mailer {
       }
     }
     throw lastError;
+  }
+}
+
+/**
+ * In-memory array mailer capturing every sent `MailMessage` for inspection/testing.
+ */
+export class ArrayMailer implements Mailer {
+  readonly messages: MailMessage[] = [];
+
+  async send(message: MailMessage): Promise<void> {
+    this.messages.push(structuredClone(message));
+  }
+
+  all(): readonly MailMessage[] {
+    return [...this.messages];
+  }
+
+  count(): number {
+    return this.messages.length;
+  }
+
+  clear(): void {
+    this.messages.length = 0;
+  }
+}
+
+/**
+ * Null / discard mailer that silently drops all outgoing emails.
+ */
+export class DiscardMailer implements Mailer {
+  async send(_message: MailMessage): Promise<void> {}
+}
+
+/**
+ * Fluent reusable email builder (Laravel `Mailable` parity). Can be used directly or subclassed
+ * by overriding `build()`.
+ */
+export class Mailable {
+  protected _from?: string;
+  protected readonly _to: string[] = [];
+  protected readonly _cc: string[] = [];
+  protected readonly _bcc: string[] = [];
+  protected _replyTo?: string;
+  protected _subject = "";
+  protected _text?: string;
+  protected _html?: string;
+  protected readonly _attachments: MailAttachment[] = [];
+
+  from(address: string): this {
+    this._from = address;
+    return this;
+  }
+
+  to(...addresses: string[]): this {
+    this._to.push(...addresses);
+    return this;
+  }
+
+  cc(...addresses: string[]): this {
+    this._cc.push(...addresses);
+    return this;
+  }
+
+  bcc(...addresses: string[]): this {
+    this._bcc.push(...addresses);
+    return this;
+  }
+
+  replyTo(address: string): this {
+    this._replyTo = address;
+    return this;
+  }
+
+  subject(subject: string): this {
+    this._subject = subject;
+    return this;
+  }
+
+  text(body: string): this {
+    this._text = body;
+    return this;
+  }
+
+  html(body: string): this {
+    this._html = body;
+    return this;
+  }
+
+  attach(attachment: MailAttachment): this;
+  attach(filename: string, content: Uint8Array | string, contentType?: string): this;
+  attach(
+    attachmentOrFilename: MailAttachment | string,
+    content?: Uint8Array | string,
+    contentType?: string,
+  ): this {
+    if (typeof attachmentOrFilename === "string") {
+      this._attachments.push({
+        filename: attachmentOrFilename,
+        content: content ?? "",
+        contentType,
+      });
+    } else {
+      this._attachments.push(attachmentOrFilename);
+    }
+    return this;
+  }
+
+  /** Optional hook overridden by subclasses to configure recipients, subject, and body. */
+  build(): void | Promise<void> {}
+
+  async toMessage(): Promise<MailMessage> {
+    await this.build();
+    return {
+      ...(this._from !== undefined ? { from: this._from } : {}),
+      to: [...this._to],
+      ...(this._cc.length > 0 ? { cc: [...this._cc] } : {}),
+      ...(this._bcc.length > 0 ? { bcc: [...this._bcc] } : {}),
+      ...(this._replyTo !== undefined ? { replyTo: this._replyTo } : {}),
+      subject: this._subject,
+      ...(this._text !== undefined ? { text: this._text } : {}),
+      ...(this._html !== undefined ? { html: this._html } : {}),
+      ...(this._attachments.length > 0 ? { attachments: [...this._attachments] } : {}),
+    };
+  }
+}
+
+interface SerializedMailAttachment {
+  readonly filename: string;
+  readonly encoding: "utf8" | "base64";
+  readonly content: string;
+  readonly contentType?: string;
+}
+
+interface QueuedMailPayload {
+  readonly from?: string;
+  readonly to: readonly string[];
+  readonly cc?: readonly string[];
+  readonly bcc?: readonly string[];
+  readonly replyTo?: string;
+  readonly subject: string;
+  readonly html?: string;
+  readonly text?: string;
+  readonly attachments?: readonly SerializedMailAttachment[];
+}
+
+function serializeMailForQueue(msg: MailMessage): QueuedMailPayload {
+  return {
+    from: msg.from,
+    to: [...msg.to],
+    cc: msg.cc ? [...msg.cc] : undefined,
+    bcc: msg.bcc ? [...msg.bcc] : undefined,
+    replyTo: msg.replyTo,
+    subject: msg.subject,
+    html: msg.html,
+    text: msg.text,
+    attachments: msg.attachments?.map((a) => ({
+      filename: a.filename,
+      encoding: typeof a.content === "string" ? "utf8" : "base64",
+      content:
+        typeof a.content === "string"
+          ? a.content
+          : Buffer.from(a.content).toString("base64"),
+      contentType: a.contentType,
+    })),
+  };
+}
+
+function deserializeMailFromQueue(payload: QueuedMailPayload): MailMessage {
+  return {
+    ...(payload.from !== undefined ? { from: payload.from } : {}),
+    to: [...payload.to],
+    ...(payload.cc !== undefined ? { cc: [...payload.cc] } : {}),
+    ...(payload.bcc !== undefined ? { bcc: [...payload.bcc] } : {}),
+    ...(payload.replyTo !== undefined ? { replyTo: payload.replyTo } : {}),
+    subject: payload.subject,
+    ...(payload.html !== undefined ? { html: payload.html } : {}),
+    ...(payload.text !== undefined ? { text: payload.text } : {}),
+    ...(payload.attachments !== undefined
+      ? {
+          attachments: payload.attachments.map((a) => ({
+            filename: a.filename,
+            content:
+              a.encoding === "base64"
+                ? new Uint8Array(Buffer.from(a.content, "base64"))
+                : a.content,
+            contentType: a.contentType,
+          })),
+        }
+      : {}),
+  };
+}
+
+export interface PendingMailOptions {
+  readonly queue?: QueueManager;
+  readonly defaultFrom?: string;
+}
+
+export interface QueueMailOptions {
+  readonly queue?: string;
+  readonly delaySeconds?: number;
+  readonly queueManager?: QueueManager;
+}
+
+/**
+ * Fluent outbound mail builder bound to a `Mailer` (and optional `QueueManager`), supporting
+ * direct `send()` and queued `queue()` delivery.
+ */
+export class PendingMail {
+  private _from?: string;
+  private readonly _to: string[] = [];
+  private readonly _cc: string[] = [];
+  private readonly _bcc: string[] = [];
+  private _replyTo?: string;
+  private _subject?: string;
+  private _text?: string;
+  private _html?: string;
+  private readonly _attachments: MailAttachment[] = [];
+
+  constructor(
+    private readonly mailer: Mailer,
+    private readonly options: PendingMailOptions = {},
+  ) {
+    this._from = options.defaultFrom;
+  }
+
+  from(address: string): this {
+    this._from = address;
+    return this;
+  }
+
+  to(...addresses: string[]): this {
+    this._to.push(...addresses);
+    return this;
+  }
+
+  cc(...addresses: string[]): this {
+    this._cc.push(...addresses);
+    return this;
+  }
+
+  bcc(...addresses: string[]): this {
+    this._bcc.push(...addresses);
+    return this;
+  }
+
+  replyTo(address: string): this {
+    this._replyTo = address;
+    return this;
+  }
+
+  subject(subject: string): this {
+    this._subject = subject;
+    return this;
+  }
+
+  text(body: string): this {
+    this._text = body;
+    return this;
+  }
+
+  html(body: string): this {
+    this._html = body;
+    return this;
+  }
+
+  attach(attachment: MailAttachment): this;
+  attach(filename: string, content: Uint8Array | string, contentType?: string): this;
+  attach(
+    attachmentOrFilename: MailAttachment | string,
+    content?: Uint8Array | string,
+    contentType?: string,
+  ): this {
+    if (typeof attachmentOrFilename === "string") {
+      this._attachments.push({
+        filename: attachmentOrFilename,
+        content: content ?? "",
+        contentType,
+      });
+    } else {
+      this._attachments.push(attachmentOrFilename);
+    }
+    return this;
+  }
+
+  async buildMessage(mailable?: Mailable): Promise<MailMessage> {
+    const base = mailable ? await mailable.toMessage() : undefined;
+    const from = base?.from ?? this._from;
+    const to = [...this._to, ...(base?.to ?? [])];
+    const cc = [...this._cc, ...(base?.cc ?? [])];
+    const bcc = [...this._bcc, ...(base?.bcc ?? [])];
+    const replyTo = base?.replyTo ?? this._replyTo;
+    const subject = this._subject ?? base?.subject ?? "";
+    const text = this._text ?? base?.text;
+    const html = this._html ?? base?.html;
+    const attachments = [...this._attachments, ...(base?.attachments ?? [])];
+
+    return {
+      ...(from !== undefined ? { from } : {}),
+      to,
+      ...(cc.length > 0 ? { cc } : {}),
+      ...(bcc.length > 0 ? { bcc } : {}),
+      ...(replyTo !== undefined ? { replyTo } : {}),
+      subject,
+      ...(text !== undefined ? { text } : {}),
+      ...(html !== undefined ? { html } : {}),
+      ...(attachments.length > 0 ? { attachments } : {}),
+    };
+  }
+
+  async send(mailable?: Mailable): Promise<void> {
+    const msg = await this.buildMessage(mailable);
+    await this.mailer.send(msg);
+  }
+
+  async queue(mailable?: Mailable, opts?: QueueMailOptions): Promise<string>;
+  async queue(opts?: QueueMailOptions): Promise<string>;
+  async queue(
+    mailableOrOpts?: Mailable | QueueMailOptions,
+    maybeOpts?: QueueMailOptions,
+  ): Promise<string> {
+    const mailable = mailableOrOpts instanceof Mailable ? mailableOrOpts : undefined;
+    const opts = mailableOrOpts instanceof Mailable ? maybeOpts : mailableOrOpts;
+
+    const qm =
+      opts?.queueManager ??
+      this.options.queue ??
+      (QUEUE_KEY.isBound() ? QUEUE_KEY.get() : undefined);
+    if (!qm) {
+      throw new Error(
+        "PendingMail.queue() requires a QueueManager (pass via options, queue(), or bind QUEUE_KEY).",
+      );
+    }
+
+    const msg = await this.buildMessage(mailable);
+    const mailer = this.mailer;
+    const jobHandler: JobHandler<QueuedMailPayload> = {
+      name: "tarva.mail.send",
+      async handle(payload) {
+        await mailer.send(deserializeMailFromQueue(payload));
+      },
+    };
+    return qm.dispatch(jobHandler, serializeMailForQueue(msg), {
+      queue: opts?.queue,
+      delaySeconds: opts?.delaySeconds,
+    });
   }
 }
 
@@ -417,6 +770,59 @@ export class DatabaseNotificationChannel implements NotificationChannel {
       read_at: null,
       created_at: now,
     });
+  }
+}
+
+export interface MemoryNotificationRecord {
+  readonly id: string;
+  readonly notifiableId: string;
+  readonly type: string;
+  readonly data: Record<string, unknown>;
+  readonly readAt: string | null;
+  readonly createdAt: string;
+}
+
+/**
+ * In-memory `NotificationChannel` recording delivered notifications for inspection/testing.
+ */
+export class MemoryNotificationChannel implements NotificationChannel {
+  readonly records: MemoryNotificationRecord[] = [];
+
+  constructor(readonly name = "memory") {}
+
+  async send(notifiable: Notifiable, notification: Notification): Promise<void> {
+    const now = Current.hasApp() ? Current.app().clock.now().toISOString() : new Date().toISOString();
+    const data = notification.toDatabase ? notification.toDatabase(notifiable) : {};
+    this.records.push({
+      id: randomUUID(),
+      notifiableId: String(notifiable.id),
+      type: notification.type,
+      data: structuredClone(data),
+      readAt: null,
+      createdAt: now,
+    });
+  }
+
+  forNotifiable(notifiableId: string | number): readonly MemoryNotificationRecord[] {
+    const id = String(notifiableId);
+    return this.records.filter((r) => r.notifiableId === id);
+  }
+
+  unreadFor(notifiableId: string | number): readonly MemoryNotificationRecord[] {
+    const id = String(notifiableId);
+    return this.records.filter((r) => r.notifiableId === id && r.readAt === null);
+  }
+
+  markAsRead(recordId: string): boolean {
+    const idx = this.records.findIndex((r) => r.id === recordId);
+    if (idx < 0) return false;
+    const now = Current.hasApp() ? Current.app().clock.now().toISOString() : new Date().toISOString();
+    this.records[idx] = { ...this.records[idx]!, readAt: now };
+    return true;
+  }
+
+  clear(): void {
+    this.records.length = 0;
   }
 }
 

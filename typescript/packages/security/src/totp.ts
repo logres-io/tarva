@@ -169,6 +169,21 @@ export class DatabasePasswordTokenStore {
     return rawToken;
   }
 
+  async exists(email: string, rawToken: string): Promise<boolean> {
+    const normalized = email.toLowerCase();
+    const row = await this.db.table(this.tableName).where("email", normalized).first();
+    if (!row) return false;
+    const nowSec = Math.floor(
+      (Current.hasApp() ? Current.app().clock.now().getTime() : Date.now()) / 1000,
+    );
+    if (Number(row["expires_at"]) < nowSec) {
+      await this.db.table(this.tableName).where("email", normalized).delete();
+      return false;
+    }
+    const hash = createHash("sha256").update(rawToken).digest("hex");
+    return constantTimeEquals(hash, String(row["token_hash"]));
+  }
+
   async consume(email: string, rawToken: string): Promise<boolean> {
     const normalized = email.toLowerCase();
     const row = await this.db.table(this.tableName).where("email", normalized).first();
@@ -184,5 +199,9 @@ export class DatabasePasswordTokenStore {
     if (!constantTimeEquals(hash, String(row["token_hash"]))) return false;
     await this.db.table(this.tableName).where("email", normalized).delete();
     return true;
+  }
+
+  async delete(email: string): Promise<void> {
+    await this.db.table(this.tableName).where("email", email.toLowerCase()).delete();
   }
 }

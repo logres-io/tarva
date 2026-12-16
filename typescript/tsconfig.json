@@ -9,6 +9,7 @@
     { "path": "./packages/runtime-node" },
     { "path": "./packages/runtime-bun" },
     { "path": "./packages/runtime" },
-    { "path": "./packages/testing" }
+    { "path": "./packages/testing" },
+    { "path": "./packages/console" }
   ]
 }

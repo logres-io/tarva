@@ -30,6 +30,7 @@ export interface RequestScope {
   request: TarvaRequest;
   readonly requestId: string;
   readonly attributes: Map<string, unknown>;
+  readonly bypassMiddleware?: "all" | ReadonlySet<string>;
 }
 
 export interface ContextBag {

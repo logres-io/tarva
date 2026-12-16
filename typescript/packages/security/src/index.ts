@@ -8,9 +8,19 @@ export {
 } from "./crypto.js";
 
 export {
+  CookieCipher,
+  encryptCookies,
+  type EncryptCookiesOptions,
+} from "./encrypt-cookies.js";
+
+export {
+  CookieSessionStore,
   DatabaseSessionStore,
+  EncryptedSessionStore,
+  FileSessionStore,
   MemorySessionStore,
   Session,
+  extractSessionUserId,
   preventRequestForgery,
   registerWebDefaults,
   startSession,
@@ -22,6 +32,7 @@ export {
 } from "./session.js";
 
 export {
+  FileRules,
   Rules,
   defineFormRequest,
   validate,
@@ -69,12 +80,49 @@ export {
 
 export {
   AuthSession,
+  MemoryRememberTokenStore,
   authenticate,
   redirectIfAuthenticated,
+  type AuthLoginOptions,
   type AuthSessionOptions,
   type AuthenticateOptions,
   type RedirectIfAuthenticatedOptions,
+  type RememberTokenRecord,
+  type RememberTokenStore,
 } from "./auth-session.js";
+
+export {
+  MemoryPasswordTokenStore,
+  PasswordBroker,
+  type PasswordBrokerOptions,
+  type PasswordResetInput,
+  type PasswordResetStatus,
+  type PasswordTokenStore,
+} from "./password-reset.js";
+
+export {
+  EmailVerification,
+  requireVerifiedEmail,
+  type EmailVerificationOptions,
+  type GenerateVerificationUrlOptions,
+  type RequireVerifiedEmailOptions,
+} from "./email-verification.js";
+
+export {
+  AbstractOAuthProvider,
+  GenericOAuthProvider,
+  GitHubProvider,
+  GoogleProvider,
+  OAuthDriver,
+  OAuthException,
+  OAuthFake,
+  OAuthManager,
+  type GenericOAuthProviderOptions,
+  type OAuthAuthorization,
+  type OAuthConfig,
+  type OAuthProvider,
+  type OAuthUser,
+} from "./oauth.js";
 
 export {
   DatabasePassportStore,

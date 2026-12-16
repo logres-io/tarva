@@ -16,18 +16,24 @@ export {
   DB_KEY,
   Database,
   DatabaseManager,
+  isTransientTransactionError,
+  stickyMiddleware,
+  withStickyScope,
   type AfterCommitCallback,
   type DatabaseOptions,
   type QueryLogEntry,
+  type TransactionRetryOptions,
 } from "./database.js";
 
 export {
   QueryBuilder,
   type ComparisonOp,
   type CursorPage,
+  type FullTextOptions,
   type OffsetPage,
   type SimplePage,
   type SortDirection,
+  type VectorMetric,
 } from "./query-builder.js";
 
 export {
@@ -51,12 +57,21 @@ export {
 
 export {
   ModelFactory,
+  ModelQuery,
   defineFactory,
   defineModel,
   type AggregateSpec,
+  type ColumnCastKind,
+  type ColumnCastSpec,
+  type ColumnCipher,
+  type ColumnHashFn,
+  type ColumnHasher,
+  type CustomColumnCast,
+  type ModelCastOptions,
   type ModelConfig,
   type ModelHooks,
   type ModelRepository,
+  type RelationConstraint,
   type RelationSpec,
 } from "./model.js";
 

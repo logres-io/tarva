@@ -1,7 +1,89 @@
 import { Current, shouldRunBackgroundWorkers } from "@tarva/core";
 import type { CacheStore } from "./cache.js";
+import { QUEUE_KEY, type JobHandler, type QueueManager } from "./queue.js";
+import { ProcessRunner } from "./storage-mail.js";
 
-/** Standard 5-field UTC cron expression matcher (`min hour dom month dow`). */
+interface ZonedDateParts {
+  readonly year: number;
+  readonly month: number; // 1-12
+  readonly day: number; // 1-31
+  readonly hour: number; // 0-23
+  readonly minute: number; // 0-59
+  readonly dayOfWeek: number; // 0 (Sun) - 6 (Sat)
+}
+
+const WEEKDAY_MAP: Record<string, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
+
+function getDateParts(date: Date, timezone?: string): ZonedDateParts {
+  if (!timezone || timezone.toUpperCase() === "UTC" || timezone.toUpperCase() === "ETC/UTC") {
+    return {
+      year: date.getUTCFullYear(),
+      month: date.getUTCMonth() + 1,
+      day: date.getUTCDate(),
+      hour: date.getUTCHours(),
+      minute: date.getUTCMinutes(),
+      dayOfWeek: date.getUTCDay(),
+    };
+  }
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    hour12: false,
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    weekday: "short",
+    hour: "numeric",
+    minute: "numeric",
+  });
+  let year = 0;
+  let month = 0;
+  let day = 0;
+  let hour = 0;
+  let minute = 0;
+  let dayOfWeek = 0;
+  for (const part of fmt.formatToParts(date)) {
+    if (part.type === "year") year = Number.parseInt(part.value, 10);
+    else if (part.type === "month") month = Number.parseInt(part.value, 10);
+    else if (part.type === "day") day = Number.parseInt(part.value, 10);
+    else if (part.type === "hour") {
+      const h = Number.parseInt(part.value, 10);
+      hour = h === 24 ? 0 : h;
+    } else if (part.type === "minute") minute = Number.parseInt(part.value, 10);
+    else if (part.type === "weekday") dayOfWeek = WEEKDAY_MAP[part.value] ?? 0;
+  }
+  return { year, month, day, hour, minute, dayOfWeek };
+}
+
+function parseHHMM(spec: string): number {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(spec.trim());
+  if (!m) {
+    throw new Error(`Invalid HH:MM time specification: "${spec}"`);
+  }
+  const h = Number.parseInt(m[1]!, 10);
+  const min = Number.parseInt(m[2]!, 10);
+  if (h < 0 || h > 23 || min < 0 || min > 59) {
+    throw new Error(`Out-of-range HH:MM time specification: "${spec}"`);
+  }
+  return h * 60 + min;
+}
+
+function isMinutesBetween(currentMinutes: number, startMinutes: number, endMinutes: number): boolean {
+  if (startMinutes <= endMinutes) {
+    return currentMinutes >= startMinutes && currentMinutes <= endMinutes;
+  }
+  // Wraps across midnight (e.g. 22:00 .. 04:00)
+  return currentMinutes >= startMinutes || currentMinutes <= endMinutes;
+}
+
+/** Standard 5-field cron expression matcher (`min hour dom month dow`) with optional IANA timezone. */
 export class CronExpression {
   private readonly fields: readonly [string, string, string, string, string];
 
@@ -13,14 +95,18 @@ export class CronExpression {
     this.fields = parts as unknown as [string, string, string, string, string];
   }
 
-  isDue(date: Date): boolean {
+  isDue(date: Date, timezone?: string): boolean {
     const [minF, hourF, domF, monthF, dowF] = this.fields;
+    const parts = getDateParts(date, timezone);
+    const dowMatches =
+      matchesField(dowF, parts.dayOfWeek, 0, 7) ||
+      (parts.dayOfWeek === 0 && matchesField(dowF, 7, 0, 7));
     return (
-      matchesField(minF, date.getUTCMinutes(), 0, 59) &&
-      matchesField(hourF, date.getUTCHours(), 0, 23) &&
-      matchesField(domF, date.getUTCDate(), 1, 31) &&
-      matchesField(monthF, date.getUTCMonth() + 1, 1, 12) &&
-      matchesField(dowF, date.getUTCDay(), 0, 6)
+      matchesField(minF, parts.minute, 0, 59) &&
+      matchesField(hourF, parts.hour, 0, 23) &&
+      matchesField(domF, parts.day, 1, 31) &&
+      matchesField(monthF, parts.month, 1, 12) &&
+      dowMatches
     );
   }
 }
@@ -58,51 +144,300 @@ function matchesField(field: string, value: number, min: number, max: number): b
 
 export class ScheduledTask {
   private cronExpr = "* * * * *";
+  private tz?: string;
   private preventOverlap = false;
   private overlapTtlSeconds = 300;
+  private oneServer = false;
+  private oneServerLockStore?: CacheStore;
+  private oneServerTtlSeconds = 60;
+  private allowedEnvs?: Set<string>;
+  private readonly whenPredicates: Array<() => boolean | Promise<boolean>> = [];
+  private readonly skipPredicates: Array<() => boolean | Promise<boolean>> = [];
+  private readonly betweenWindows: Array<{ start: number; end: number }> = [];
+  private readonly unlessBetweenWindows: Array<{ start: number; end: number }> = [];
+  private readonly beforeHooks: Array<() => void | Promise<void>> = [];
+  private readonly afterHooks: Array<() => void | Promise<void>> = [];
+  private readonly successHooks: Array<() => void | Promise<void>> = [];
+  private readonly failureHooks: Array<(error: unknown) => void | Promise<void>> = [];
 
   constructor(
     readonly name: string,
     readonly run: () => void | Promise<void>,
   ) {}
 
-  cron(expr: string): this {
-    this.cronExpr = expr;
+  private setField(index: number, value: string): this {
+    const parts = this.cronExpr.trim().split(/\s+/);
+    if (parts.length !== 5) {
+      throw new Error(`Invalid cron expression: "${this.cronExpr}"`);
+    }
+    parts[index] = value;
+    this.cronExpr = parts.join(" ");
     return this;
   }
+
+  get expression(): string {
+    return this.cronExpr;
+  }
+
+  cron(expr: string): this {
+    // Validate immediately
+    new CronExpression(expr);
+    this.cronExpr = expr.trim();
+    return this;
+  }
+
   everyMinute(): this {
     return this.cron("* * * * *");
   }
+
   everyFiveMinutes(): this {
     return this.cron("*/5 * * * *");
   }
+
+  everyTenMinutes(): this {
+    return this.cron("*/10 * * * *");
+  }
+
+  everyFifteenMinutes(): this {
+    return this.cron("*/15 * * * *");
+  }
+
+  everyThirtyMinutes(): this {
+    return this.cron("*/30 * * * *");
+  }
+
   hourly(): this {
     return this.cron("0 * * * *");
   }
+
+  daily(): this {
+    return this.cron("0 0 * * *");
+  }
+
   dailyAt(hour: number, minute = 0): this {
     return this.cron(`${minute} ${hour} * * *`);
   }
+
+  weekly(): this {
+    return this.cron("0 0 * * 0");
+  }
+
+  weeklyOn(dayOfWeek: number, hour = 0, minute = 0): this {
+    return this.cron(`${minute} ${hour} * * ${dayOfWeek}`);
+  }
+
+  monthly(dayOfMonth = 1, hour = 0, minute = 0): this {
+    return this.cron(`${minute} ${hour} ${dayOfMonth} * *`);
+  }
+
+  weekdays(): this {
+    return this.setField(4, "1-5");
+  }
+
+  weekends(): this {
+    return this.setField(4, "0,6");
+  }
+
+  sundays(): this {
+    return this.setField(4, "0");
+  }
+
+  mondays(): this {
+    return this.setField(4, "1");
+  }
+
+  tuesdays(): this {
+    return this.setField(4, "2");
+  }
+
+  wednesdays(): this {
+    return this.setField(4, "3");
+  }
+
+  thursdays(): this {
+    return this.setField(4, "4");
+  }
+
+  fridays(): this {
+    return this.setField(4, "5");
+  }
+
+  saturdays(): this {
+    return this.setField(4, "6");
+  }
+
+  days(...daysOfWeek: number[]): this {
+    return this.setField(4, daysOfWeek.join(","));
+  }
+
+  timezone(tz: string): this {
+    // Validate timezone immediately via Intl
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    this.tz = tz;
+    return this;
+  }
+
   withoutOverlapping(ttlSeconds = 300): this {
     this.preventOverlap = true;
     this.overlapTtlSeconds = ttlSeconds;
     return this;
   }
 
-  isDue(at: Date): boolean {
-    return new CronExpression(this.cronExpr).isDue(at);
+  /** Ensures the task executes on only one server per scheduled minute slot using a distributed lock. */
+  onOneServer(lockStore?: CacheStore, ttlSeconds = 60): this {
+    this.oneServer = true;
+    if (lockStore) this.oneServerLockStore = lockStore;
+    this.oneServerTtlSeconds = ttlSeconds;
+    return this;
   }
+
+  environments(...envs: string[]): this {
+    this.allowedEnvs = new Set(envs);
+    return this;
+  }
+
+  when(predicate: () => boolean | Promise<boolean>): this {
+    this.whenPredicates.push(predicate);
+    return this;
+  }
+
+  skip(predicate: () => boolean | Promise<boolean>): this {
+    this.skipPredicates.push(predicate);
+    return this;
+  }
+
+  between(startHHMM: string, endHHMM: string): this {
+    this.betweenWindows.push({ start: parseHHMM(startHHMM), end: parseHHMM(endHHMM) });
+    return this;
+  }
+
+  unlessBetween(startHHMM: string, endHHMM: string): this {
+    this.unlessBetweenWindows.push({ start: parseHHMM(startHHMM), end: parseHHMM(endHHMM) });
+    return this;
+  }
+
+  before(hook: () => void | Promise<void>): this {
+    this.beforeHooks.push(hook);
+    return this;
+  }
+
+  after(hook: () => void | Promise<void>): this {
+    this.afterHooks.push(hook);
+    return this;
+  }
+
+  onSuccess(hook: () => void | Promise<void>): this {
+    this.successHooks.push(hook);
+    return this;
+  }
+
+  onFailure(hook: (error: unknown) => void | Promise<void>): this {
+    this.failureHooks.push(hook);
+    return this;
+  }
+
+  isDue(at: Date): boolean {
+    return new CronExpression(this.cronExpr).isDue(at, this.tz);
+  }
+
+  /** Evaluates cron due-ness plus environment, time-window, `when`, and `skip` filters. */
+  async shouldRun(at: Date, currentEnv?: string): Promise<boolean> {
+    if (!this.isDue(at)) return false;
+
+    if (this.allowedEnvs && this.allowedEnvs.size > 0) {
+      const env =
+        currentEnv ??
+        (Current.hasApp() ? Current.app().env : undefined) ??
+        process.env["APP_ENV"] ??
+        "production";
+      if (!this.allowedEnvs.has(env)) return false;
+    }
+
+    if (this.betweenWindows.length > 0 || this.unlessBetweenWindows.length > 0) {
+      const parts = getDateParts(at, this.tz);
+      const mins = parts.hour * 60 + parts.minute;
+      for (const w of this.betweenWindows) {
+        if (!isMinutesBetween(mins, w.start, w.end)) return false;
+      }
+      for (const w of this.unlessBetweenWindows) {
+        if (isMinutesBetween(mins, w.start, w.end)) return false;
+      }
+    }
+
+    for (const pred of this.whenPredicates) {
+      if (!(await pred())) return false;
+    }
+    for (const pred of this.skipPredicates) {
+      if (await pred()) return false;
+    }
+
+    return true;
+  }
+
   get preventsOverlap(): boolean {
     return this.preventOverlap;
   }
+
   get lockTtlSeconds(): number {
     return this.overlapTtlSeconds;
   }
+
+  get isOneServer(): boolean {
+    return this.oneServer;
+  }
+
+  get oneServerStore(): CacheStore | undefined {
+    return this.oneServerLockStore;
+  }
+
+  get oneServerLockTtlSeconds(): number {
+    return this.oneServerTtlSeconds;
+  }
+
+  get taskTimezone(): string | undefined {
+    return this.tz;
+  }
+
+  /** @internal */
+  async _executeWithHooks(): Promise<boolean> {
+    for (const hook of this.beforeHooks) {
+      await hook();
+    }
+    try {
+      await this.run();
+      for (const hook of this.successHooks) {
+        await hook();
+      }
+      return true;
+    } catch (err) {
+      if (this.failureHooks.length > 0) {
+        for (const hook of this.failureHooks) {
+          await hook(err);
+        }
+        return false;
+      }
+      throw err;
+    } finally {
+      for (const hook of this.afterHooks) {
+        await hook();
+      }
+    }
+  }
+}
+
+export interface SchedulerOptions {
+  readonly queue?: QueueManager;
+  readonly processRunner?: ProcessRunner;
+  readonly environment?: string;
 }
 
 export class Scheduler {
   private readonly tasks: ScheduledTask[] = [];
 
-  constructor(private readonly cache?: CacheStore) {}
+  constructor(
+    private readonly cache?: CacheStore,
+    private readonly options: SchedulerOptions = {},
+  ) {}
 
   task(name: string, fn: () => void | Promise<void>): ScheduledTask {
     const t = new ScheduledTask(name, fn);
@@ -110,25 +445,79 @@ export class Scheduler {
     return t;
   }
 
-  /** Evaluates due tasks at `at` (defaults to injected Clock), preventing overlap via CacheLock. */
+  /** Schedules a queued job dispatch. */
+  job<P>(
+    handler: JobHandler<P>,
+    payload: P,
+    opts?: { readonly name?: string; readonly queue?: string; readonly queueManager?: QueueManager },
+  ): ScheduledTask {
+    const taskName = opts?.name ?? `job:${handler.name}`;
+    return this.task(taskName, async () => {
+      const qm = opts?.queueManager ?? this.options.queue ?? (QUEUE_KEY.isBound() ? QUEUE_KEY.get() : undefined);
+      if (!qm) {
+        throw new Error(
+          `Scheduled job "${taskName}" requires a QueueManager (pass via Scheduler options, job opts, or bind QUEUE_KEY).`,
+        );
+      }
+      await qm.dispatch(handler, payload, { queue: opts?.queue });
+    });
+  }
+
+  /** Schedules an external process command via `ProcessRunner`. */
+  exec(
+    command: string,
+    args: readonly string[] = [],
+    opts?: { readonly name?: string; readonly cwd?: string; readonly runner?: ProcessRunner },
+  ): ScheduledTask {
+    const taskName = opts?.name ?? `exec:${[command, ...args].join(" ")}`;
+    return this.task(taskName, async () => {
+      const baseRunner = opts?.runner ?? this.options.processRunner ?? new ProcessRunner();
+      const runner = opts?.cwd ? baseRunner.dir(opts.cwd) : baseRunner;
+      const res = await runner.run(command, args);
+      if (res.exitCode !== 0) {
+        throw new Error(
+          `Scheduled command "${taskName}" exited with code ${res.exitCode}: ${res.stderr.trim()}`,
+        );
+      }
+    });
+  }
+
+  /** Evaluates due tasks at `at` (defaults to injected Clock), preventing overlap & enforcing one-server locks. */
   async runDue(at?: Date): Promise<readonly string[]> {
     const now = at ?? (Current.hasApp() ? Current.app().clock.now() : new Date());
     const executed: string[] = [];
+    const minuteBucket = Math.floor(now.getTime() / 60_000);
 
     for (const t of this.tasks) {
-      if (!t.isDue(now)) continue;
+      if (!(await t.shouldRun(now, this.options.environment))) continue;
+
+      if (t.isOneServer) {
+        const lockStore = t.oneServerStore ?? this.cache;
+        if (!lockStore) {
+          throw new Error(
+            `Scheduled task "${t.name}" uses onOneServer() but no CacheStore lock store was provided.`,
+          );
+        }
+        const serverLock = await lockStore.acquireLock(
+          `schedule:one-server:${t.name}:${minuteBucket}`,
+          t.oneServerLockTtlSeconds,
+        );
+        if (!serverLock) continue;
+        // Intentionally kept locked for the minute slot TTL so other servers skip this tick
+      }
+
       if (t.preventsOverlap && this.cache) {
         const lock = await this.cache.acquireLock(`schedule:${t.name}`, t.lockTtlSeconds);
         if (!lock) continue;
         try {
-          await t.run();
-          executed.push(t.name);
+          const ok = await t._executeWithHooks();
+          if (ok) executed.push(t.name);
         } finally {
           await lock.release();
         }
       } else {
-        await t.run();
-        executed.push(t.name);
+        const ok = await t._executeWithHooks();
+        if (ok) executed.push(t.name);
       }
     }
     return executed;

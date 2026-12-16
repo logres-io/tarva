@@ -23,10 +23,39 @@ export class OptimisticLockException extends HttpException {
   }
 }
 
+function parseEtagVersion(token: string): number | undefined {
+  let s = token.trim();
+  if (s.startsWith("W/") || s.startsWith("w/")) {
+    s = s.slice(2).trim();
+  }
+  if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) {
+    s = s.slice(1, -1);
+  }
+  if (!s) return undefined;
+  const dashV = s.lastIndexOf("-v");
+  const numStr = dashV >= 0 ? s.slice(dashV + 2) : s.startsWith("v") ? s.slice(1) : s;
+  if (!/^\d+$/.test(numStr)) return undefined;
+  const parsed = Number(numStr);
+  return Number.isSafeInteger(parsed) ? parsed : undefined;
+}
+
 export const OptimisticLock = {
   /** Formats an optimistic version number as a strong HTTP ETag (`"v3"`). */
   etag(version: number): string {
     return `"v${version}"`;
+  },
+
+  /**
+   * Formats an optimistic version number as a weak HTTP ETag (`W/"v3"` or `W/"<id>-v3"`),
+   * matching Tarva Java's `Models.etag(model)` format when `id` is supplied.
+   */
+  weakEtag(version: number, id?: string | number): string {
+    return id !== undefined ? `W/"${id}-v${version}"` : `W/"v${version}"`;
+  },
+
+  /** Extracts the numeric version from a strong or weak ETag (`"v3"`, `W/"v3"`, `W/"42-v3"`, `"3"`). */
+  parseVersion(etag: string): number | undefined {
+    return parseEtagVersion(etag);
   },
 
   /** Attaches the strong `ETag` header for `version` to a response. */
@@ -36,6 +65,9 @@ export const OptimisticLock = {
 
   /**
    * Validates the HTTP `If-Match` header against `currentVersion`.
+   * Accepts both strong (`"v3"`, `"42-v3"`, `"3"`) and weak (`W/"v3"`, `w/"v3"`, `W/"42-v3"`)
+   * ETags seamlessly (matching Tarva Java's `Models.checkIfMatch`), as well as `*` and
+   * comma-separated ETag lists.
    * Throws HTTP 412 Precondition Failed if `If-Match` is present and does not match.
    * When `requireHeader` is true, also rejects requests missing `If-Match` with 428.
    */
@@ -50,8 +82,13 @@ export const OptimisticLock = {
     const trimmed = raw.trim();
     if (trimmed === "*") return;
     const expected = OptimisticLock.etag(currentVersion);
-    const candidates = trimmed.split(",").map((s) => s.trim().replace(/^W\//, ""));
-    if (!candidates.includes(expected)) {
+    const matched = trimmed.split(",").some((part) => {
+      const stripped = part.trim();
+      if (stripped === "*") return true;
+      const version = parseEtagVersion(stripped);
+      return version !== undefined && version === currentVersion;
+    });
+    if (!matched) {
       throw new HttpException(
         412,
         `Precondition failed: expected ETag ${expected} but received ${trimmed}.`,

@@ -1,7 +1,25 @@
 import type { ServerFactory } from "@tarva/core";
 import { BunServerAdapter } from "./bun-server.js";
 
-export { BunServerAdapter } from "./bun-server.js";
+export {
+  BunServerAdapter,
+  createBunServer,
+  createReverbServer,
+  type BunRunningServer,
+  type BunServerOptions,
+  type CreateReverbServerOptions,
+  type RunningReverbServer,
+} from "./bun-server.js";
+export {
+  ReverbHub,
+  extractReverbAppKey,
+  type ReverbChannelInfo,
+  type ReverbHubOptions,
+  type ReverbPresenceMember,
+  type ReverbServerOptions,
+  type ReverbSocketTransport,
+  type ReverbStats,
+} from "./reverb-hub.js";
 export {
   openDatabase,
   openMysqlDriver,

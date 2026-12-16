@@ -1,4 +1,10 @@
 import { Cookie, parseRequestCookies } from "./cookies.js";
+import {
+  isMultipartContentType,
+  parseMultipartFormData,
+  type ParsedMultipartData,
+  type UploadedFile,
+} from "./uploaded-file.js";
 
 export type HttpMethod = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
 
@@ -127,6 +133,7 @@ export class TarvaRequest {
   private readonly headerMap: Map<string, string[]>;
   private parsedQuery?: Map<string, string[]>;
   private parsedCookies?: Record<string, string>;
+  private parsedMultipart?: ParsedMultipartData;
 
   constructor(init: RequestInitData) {
     this.method = init.method;
@@ -166,6 +173,28 @@ export class TarvaRequest {
       params,
       routeName,
     });
+  }
+
+  withCookies(cookies: Readonly<Record<string, string>>): TarvaRequest {
+    const headers: Record<string, string[]> = {};
+    for (const [k, v] of this.headerMap) {
+      if (k !== "cookie") headers[k] = [...v];
+    }
+    const entries = Object.entries(cookies);
+    if (entries.length > 0) {
+      headers["cookie"] = [entries.map(([k, v]) => `${k}=${v}`).join("; ")];
+    }
+    const next = new TarvaRequest({
+      method: this.method,
+      target: this.rawQuery !== undefined ? `${this.path}?${this.rawQuery}` : this.path,
+      headers,
+      body: this.body,
+      remoteAddress: this.remoteAddress,
+      params: { ...this.params },
+      routeName: this.routeName,
+    });
+    next.parsedCookies = { ...cookies };
+    return next;
   }
 
   header(name: string): string | undefined {
@@ -253,12 +282,55 @@ export class TarvaRequest {
   }
 
   form(): Record<string, string> {
+    if (this.isMultipart()) {
+      const out: Record<string, string> = {};
+      for (const [k, vals] of Object.entries(this.multipart().fields)) {
+        if (vals.length > 0) out[k] = vals[0]!;
+      }
+      return out;
+    }
     const out: Record<string, string> = {};
     const sp = new URLSearchParams(this.text());
     for (const [k, v] of sp.entries()) {
       if (!(k in out)) out[k] = v;
     }
     return out;
+  }
+
+  isMultipart(): boolean {
+    return isMultipartContentType(this.header("content-type"));
+  }
+
+  multipartFields(): Readonly<Record<string, readonly string[]>> {
+    return this.multipart().fields;
+  }
+
+  files(): Readonly<Record<string, readonly UploadedFile[]>>;
+  files(name: string): readonly UploadedFile[];
+  files(name?: string): Readonly<Record<string, readonly UploadedFile[]>> | readonly UploadedFile[] {
+    const map = this.multipart().files;
+    if (name === undefined) return map;
+    return map[name] ?? [];
+  }
+
+  file(name: string): UploadedFile | undefined {
+    const list = this.multipart().files[name];
+    return list && list.length > 0 ? list[0] : undefined;
+  }
+
+  hasFile(name: string): boolean {
+    return this.file(name) !== undefined;
+  }
+
+  allFiles(): Readonly<Record<string, readonly UploadedFile[]>> {
+    return this.multipart().files;
+  }
+
+  private multipart(): ParsedMultipartData {
+    if (!this.parsedMultipart) {
+      this.parsedMultipart = parseMultipartFormData(this.header("content-type"), this.body);
+    }
+    return this.parsedMultipart;
   }
 
   isJson(): boolean {

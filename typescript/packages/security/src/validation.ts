@@ -1,8 +1,13 @@
-import { HttpException, ValidationException, type TarvaRequest } from "@tarva/core";
+import {
+  HttpException,
+  UploadedFile,
+  ValidationException,
+  type TarvaRequest,
+} from "@tarva/core";
 import type { Database, SqlValue } from "@tarva/database";
 
 export type FieldRuleResult<T = unknown> =
-  | { ok: true; value: T }
+  | { ok: true; value: T; exclude?: boolean }
   | { ok: false; message: string };
 
 export type FieldRule<T = unknown> = (
@@ -30,6 +35,17 @@ function isPresent(raw: unknown): boolean {
   if (typeof raw === "string" && raw.trim() === "") return false;
   if (Array.isArray(raw) && raw.length === 0) return false;
   return true;
+}
+
+function sometimesRule<T>(inner: SyncFieldRule<T>): SyncFieldRule<T | undefined>;
+function sometimesRule<T>(inner: FieldRule<T>): FieldRule<T | undefined>;
+function sometimesRule<T>(inner: FieldRule<T>): FieldRule<T | undefined> {
+  return (raw, field, all) => {
+    if (!Object.prototype.hasOwnProperty.call(all, field)) {
+      return { ok: true, value: undefined, exclude: true };
+    }
+    return inner(raw, field, all);
+  };
 }
 
 export const Rules = {
@@ -231,6 +247,10 @@ export const Rules = {
     };
   },
 
+  urlSchemes(schemes: readonly string[]): SyncFieldRule<string> {
+    return Rules.url(schemes);
+  },
+
   uuid(): SyncFieldRule<string> {
     return (raw, field) =>
       typeof raw === "string" && UUID_RE.test(raw)
@@ -339,6 +359,19 @@ export const Rules = {
     };
   },
 
+  dateFormat(format: string): SyncFieldRule<string> {
+    const compiled = compileDateFormat(format);
+    return (raw, field) => {
+      if (typeof raw !== "string" || !compiled.test(raw)) {
+        return {
+          ok: false,
+          message: `The ${field} field must match the format ${format}.`,
+        };
+      }
+      return { ok: true, value: raw };
+    };
+  },
+
   digits(length: number): SyncFieldRule<string> {
     return (raw, field) => {
       const s = String(raw ?? "");
@@ -411,6 +444,112 @@ export const Rules = {
         ? { ok: false, message: `The ${field} field is prohibited.` }
         : { ok: true, value: undefined };
   },
+
+  prohibitedIf<T = unknown>(
+    otherField: string,
+    expectedValue: unknown,
+    inner?: SyncFieldRule<T>,
+  ): SyncFieldRule<T | undefined> {
+    return (raw, field, all) => {
+      const triggered = matchesExpected(all[otherField], expectedValue);
+      if (triggered) {
+        if (isPresent(raw)) {
+          return {
+            ok: false,
+            message: `The ${field} field is prohibited when ${otherField} is ${String(expectedValue)}.`,
+          };
+        }
+        return { ok: true, value: undefined };
+      }
+      if (!isPresent(raw)) return { ok: true, value: undefined };
+      return inner ? inner(raw, field, all) : { ok: true, value: raw as T };
+    };
+  },
+
+  prohibitedUnless<T = unknown>(
+    otherField: string,
+    expectedValue: unknown,
+    inner?: SyncFieldRule<T>,
+  ): SyncFieldRule<T | undefined> {
+    return (raw, field, all) => {
+      const allowed = matchesExpected(all[otherField], expectedValue);
+      if (!allowed) {
+        if (isPresent(raw)) {
+          return {
+            ok: false,
+            message: `The ${field} field is prohibited unless ${otherField} is ${String(expectedValue)}.`,
+          };
+        }
+        return { ok: true, value: undefined };
+      }
+      if (!isPresent(raw)) return { ok: true, value: undefined };
+      return inner ? inner(raw, field, all) : { ok: true, value: raw as T };
+    };
+  },
+
+  excludeIf<T = unknown>(
+    otherField: string,
+    expectedValue: unknown,
+    inner?: SyncFieldRule<T>,
+  ): SyncFieldRule<T | undefined> {
+    return (raw, field, all) => {
+      if (matchesExpected(all[otherField], expectedValue)) {
+        return { ok: true, value: undefined, exclude: true };
+      }
+      return inner ? inner(raw, field, all) : { ok: true, value: raw as T };
+    };
+  },
+
+  excludeUnless<T = unknown>(
+    otherField: string,
+    expectedValue: unknown,
+    inner?: SyncFieldRule<T>,
+  ): SyncFieldRule<T | undefined> {
+    return (raw, field, all) => {
+      if (!matchesExpected(all[otherField], expectedValue)) {
+        return { ok: true, value: undefined, exclude: true };
+      }
+      return inner ? inner(raw, field, all) : { ok: true, value: raw as T };
+    };
+  },
+
+  requiredKeys(keys: readonly string[]): SyncFieldRule<Record<string, unknown>> {
+    return (raw, field) => {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        return { ok: false, message: `The ${field} field must be an object.` };
+      }
+      const obj = raw as Record<string, unknown>;
+      const missing = keys.filter((k) => !Object.prototype.hasOwnProperty.call(obj, k));
+      if (missing.length > 0) {
+        return {
+          ok: false,
+          message: `The ${field} field must contain entries for: ${missing.join(", ")}.`,
+        };
+      }
+      return { ok: true, value: obj };
+    };
+  },
+
+  allowedKeys(keys: readonly string[]): SyncFieldRule<Record<string, unknown>> {
+    const allowedSet = new Set(keys);
+    return (raw, field) => {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        return { ok: false, message: `The ${field} field must be an object.` };
+      }
+      const obj = raw as Record<string, unknown>;
+      const disallowed = Object.keys(obj).filter((k) => !allowedSet.has(k));
+      if (disallowed.length > 0) {
+        return {
+          ok: false,
+          message: `The ${field} field contains disallowed keys: ${disallowed.join(", ")}.`,
+        };
+      }
+      return { ok: true, value: obj };
+    };
+  },
+
+  /** Only validates the field when the key is present in the input payload (Laravel `sometimes`). */
+  sometimes: sometimesRule,
 
   requiredIf<T>(
     otherField: string,
@@ -523,6 +662,225 @@ export const Rules = {
   },
 } as const;
 
+const MIME_ALIAS_MAP: Readonly<Record<string, readonly string[]>> = {
+  png: ["image/png"],
+  jpg: ["image/jpeg"],
+  jpeg: ["image/jpeg"],
+  gif: ["image/gif"],
+  webp: ["image/webp"],
+  bmp: ["image/bmp"],
+  svg: ["image/svg+xml"],
+  pdf: ["application/pdf"],
+  zip: ["application/zip"],
+  gz: ["application/gzip"],
+  txt: ["text/plain"],
+  csv: ["text/csv", "text/plain"],
+  json: ["application/json", "text/plain"],
+  xml: ["application/xml", "text/xml", "text/plain"],
+};
+
+function matchesAllowedMime(file: UploadedFile, allowed: readonly string[]): boolean {
+  const actual = file.mimeType.toLowerCase();
+  for (const rawPattern of allowed) {
+    const pattern = rawPattern.trim().toLowerCase();
+    if (!pattern) continue;
+    if (pattern.includes("/")) {
+      if (pattern.endsWith("/*")) {
+        const prefix = pattern.slice(0, -1);
+        if (actual.startsWith(prefix)) return true;
+      } else if (actual === pattern) {
+        return true;
+      }
+    } else {
+      const mapped = MIME_ALIAS_MAP[pattern];
+      if (mapped && mapped.includes(actual)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Validation rules for `UploadedFile` values (backed by magic-byte MIME sniffing). */
+export const FileRules = {
+  file(): SyncFieldRule<UploadedFile> {
+    return (raw, field) =>
+      raw instanceof UploadedFile
+        ? { ok: true, value: raw }
+        : { ok: false, message: `The ${field} field must be a file.` };
+  },
+
+  image(): SyncFieldRule<UploadedFile> {
+    return (raw, field) =>
+      raw instanceof UploadedFile && raw.isImage()
+        ? { ok: true, value: raw }
+        : { ok: false, message: `The ${field} field must be an image.` };
+  },
+
+  mimes(allowed: readonly string[]): SyncFieldRule<UploadedFile> {
+    return (raw, field) => {
+      if (!(raw instanceof UploadedFile)) {
+        return { ok: false, message: `The ${field} field must be a file.` };
+      }
+      if (!matchesAllowedMime(raw, allowed)) {
+        return {
+          ok: false,
+          message: `The ${field} field must be a file of type: ${allowed.join(", ")}.`,
+        };
+      }
+      return { ok: true, value: raw };
+    };
+  },
+
+  maxBytes(max: number): SyncFieldRule<UploadedFile> {
+    return (raw, field) => {
+      if (!(raw instanceof UploadedFile)) {
+        return { ok: false, message: `The ${field} field must be a file.` };
+      }
+      if (raw.size > max) {
+        return {
+          ok: false,
+          message: `The ${field} field must not be greater than ${max} bytes.`,
+        };
+      }
+      return { ok: true, value: raw };
+    };
+  },
+
+  maxKb(maxKb: number): SyncFieldRule<UploadedFile> {
+    return (raw, field) => {
+      if (!(raw instanceof UploadedFile)) {
+        return { ok: false, message: `The ${field} field must be a file.` };
+      }
+      if (raw.size > maxKb * 1024) {
+        return {
+          ok: false,
+          message: `The ${field} field must not be greater than ${maxKb} kilobytes.`,
+        };
+      }
+      return { ok: true, value: raw };
+    };
+  },
+
+  minBytes(min: number): SyncFieldRule<UploadedFile> {
+    return (raw, field) => {
+      if (!(raw instanceof UploadedFile)) {
+        return { ok: false, message: `The ${field} field must be a file.` };
+      }
+      if (raw.size < min) {
+        return {
+          ok: false,
+          message: `The ${field} field must be at least ${min} bytes.`,
+        };
+      }
+      return { ok: true, value: raw };
+    };
+  },
+
+  minKb(minKb: number): SyncFieldRule<UploadedFile> {
+    return (raw, field) => {
+      if (!(raw instanceof UploadedFile)) {
+        return { ok: false, message: `The ${field} field must be a file.` };
+      }
+      if (raw.size < minKb * 1024) {
+        return {
+          ok: false,
+          message: `The ${field} field must be at least ${minKb} kilobytes.`,
+        };
+      }
+      return { ok: true, value: raw };
+    };
+  },
+} as const;
+
+function matchesExpected(actual: unknown, expected: unknown): boolean {
+  if (typeof expected === "function") {
+    return Boolean((expected as (value: unknown) => unknown)(actual));
+  }
+  return actual === expected;
+}
+
+type DateToken = "year" | "month" | "day" | "hour" | "minute" | "second" | "ms";
+
+function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+function compileDateFormat(format: string): { test(value: string): boolean } {
+  const tokenDefs: ReadonlyArray<{ readonly literal: string; readonly kind: DateToken; readonly regex: string }> = [
+    { literal: "YYYY", kind: "year", regex: "(\\d{4})" },
+    { literal: "SSS", kind: "ms", regex: "(\\d{3})" },
+    { literal: "MM", kind: "month", regex: "(\\d{2})" },
+    { literal: "DD", kind: "day", regex: "(\\d{2})" },
+    { literal: "HH", kind: "hour", regex: "(\\d{2})" },
+    { literal: "mm", kind: "minute", regex: "(\\d{2})" },
+    { literal: "ss", kind: "second", regex: "(\\d{2})" },
+    { literal: "Y", kind: "year", regex: "(\\d{4})" },
+    { literal: "m", kind: "month", regex: "(\\d{2})" },
+    { literal: "d", kind: "day", regex: "(\\d{2})" },
+    { literal: "H", kind: "hour", regex: "(\\d{2})" },
+    { literal: "i", kind: "minute", regex: "(\\d{2})" },
+    { literal: "s", kind: "second", regex: "(\\d{2})" },
+  ];
+
+  const groups: DateToken[] = [];
+  let pattern = "^";
+  let i = 0;
+  while (i < format.length) {
+    let matched = false;
+    for (const def of tokenDefs) {
+      if (format.startsWith(def.literal, i)) {
+        groups.push(def.kind);
+        pattern += def.regex;
+        i += def.literal.length;
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) {
+      pattern += format[i]!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      i++;
+    }
+  }
+  pattern += "$";
+  const regex = new RegExp(pattern);
+
+  return {
+    test(value: string): boolean {
+      const m = regex.exec(value);
+      if (!m) return false;
+      let year: number | undefined;
+      let month: number | undefined;
+      let day: number | undefined;
+      let hour: number | undefined;
+      let minute: number | undefined;
+      let second: number | undefined;
+
+      for (let g = 0; g < groups.length; g++) {
+        const num = Number.parseInt(m[g + 1]!, 10);
+        const kind = groups[g]!;
+        if (kind === "year") year = num;
+        else if (kind === "month") month = num;
+        else if (kind === "day") day = num;
+        else if (kind === "hour") hour = num;
+        else if (kind === "minute") minute = num;
+        else if (kind === "second") second = num;
+      }
+
+      if (month !== undefined && (month < 1 || month > 12)) return false;
+      if (day !== undefined) {
+        const maxDay =
+          month !== undefined ? daysInMonth(year ?? 2000, month) : 31;
+        if (day < 1 || day > maxDay) return false;
+      }
+      if (hour !== undefined && (hour < 0 || hour > 23)) return false;
+      if (minute !== undefined && (minute < 0 || minute > 59)) return false;
+      if (second !== undefined && (second < 0 || second > 59)) return false;
+      return true;
+    },
+  };
+}
+
 export type ValidationSchema = Record<string, FieldRule<unknown>>;
 export type SyncValidationSchema = Record<string, SyncFieldRule<unknown>>;
 
@@ -560,7 +918,7 @@ export function validate<S extends SyncValidationSchema>(
     const res = rule(input[field], field, input);
     if (!res.ok) {
       errors[field] = [formatErrorMessage(field, res.message, opts)];
-    } else {
+    } else if (!res.exclude) {
       out[field] = res.value;
     }
   }
@@ -583,7 +941,7 @@ export async function validateAsync<S extends ValidationSchema>(
     const res = await rule(input[field], field, input);
     if (!res.ok) {
       errors[field] = [formatErrorMessage(field, res.message, opts)];
-    } else {
+    } else if (!res.exclude) {
       out[field] = res.value;
     }
   }
@@ -622,6 +980,15 @@ export function defineFormRequest<S extends ValidationSchema>(spec: FormRequestS
       const raw: Record<string, unknown> = req.isJson()
         ? { ...queryInput, ...req.json<Record<string, unknown>>() }
         : { ...queryInput, ...req.form() };
+      if (req.isMultipart()) {
+        for (const [fieldName, fileList] of Object.entries(req.allFiles())) {
+          if (fileList.length === 1) {
+            raw[fieldName] = fileList[0];
+          } else if (fileList.length > 1) {
+            raw[fieldName] = [...fileList];
+          }
+        }
+      }
       return validateAsync(raw, spec.rules, {
         messages: spec.messages,
         attributes: spec.attributes,

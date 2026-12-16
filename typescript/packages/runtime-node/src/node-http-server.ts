@@ -3,6 +3,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import {
   TarvaRequest,
+  TarvaResponse,
   getHttpWorkerInfo,
   resolveWorkerCount,
   type HttpMethod,
@@ -13,11 +14,44 @@ import {
   type StreamWriter,
 } from "@tarva/core";
 import { notifyNodeWorkerReady, startNodeClusterPrimary } from "./cluster-coordinator.js";
+import {
+  ReverbHub,
+  extractReverbAppKey,
+  type ReverbServerOptions,
+} from "./reverb-hub.js";
+import { upgradeNodeWebSocket, type Rfc6455Connection } from "./ws-rfc6455.js";
+
+export interface NodeHttpServerOptions extends ServeOptions {
+  /** Enables the Pusher Protocol v7 / Laravel Reverb WebSocket handler at `/app/{appKey}`. */
+  readonly reverb?: ReverbServerOptions;
+}
+
+export interface NodeRunningServer extends RunningServer {
+  /** Active `ReverbHub` attached to this server when `reverb` options were enabled. */
+  readonly reverb?: ReverbHub;
+}
+
+export interface CreateReverbServerOptions extends ReverbServerOptions {
+  readonly host?: string;
+  readonly port?: number;
+  /** Optional HTTP request dispatcher for non-WebSocket routes (defaults to `/up` health + 404). */
+  readonly dispatcher?: RequestDispatcher;
+}
+
+export interface RunningReverbServer extends RunningServer {
+  readonly reverb: ReverbHub;
+  readonly wsUrl: string;
+}
 
 export class NodeHttpServerAdapter implements ServerAdapter {
   readonly engine = "node:http";
 
-  async listen(dispatcher: RequestDispatcher, options: ServeOptions = {}): Promise<RunningServer> {
+  constructor(private readonly defaultOptions?: { readonly reverb?: ReverbServerOptions }) {}
+
+  async listen(
+    dispatcher: RequestDispatcher,
+    options: NodeHttpServerOptions = {},
+  ): Promise<NodeRunningServer> {
     const host = options.host ?? "127.0.0.1";
     const port = options.port ?? 8000;
     const workerInfo = getHttpWorkerInfo();
@@ -29,6 +63,10 @@ export class NodeHttpServerAdapter implements ServerAdapter {
     if (!isWorker && workers > 1) {
       return startNodeClusterPrimary(this.engine, host, port, workers, options);
     }
+
+    const reverbOpts = options.reverb ?? this.defaultOptions?.reverb;
+    const reverbHub = reverbOpts ? (reverbOpts.hub ?? new ReverbHub(reverbOpts)) : undefined;
+    const reverbPrefix = reverbOpts?.pathPrefix ?? "/app";
 
     return new Promise((resolve, reject) => {
       const server = http.createServer(async (nodeReq, nodeRes) => {
@@ -101,6 +139,46 @@ export class NodeHttpServerAdapter implements ServerAdapter {
         }
       });
 
+      const activeConnections = new Map<Rfc6455Connection, string | undefined>();
+
+      if (reverbHub) {
+        server.on("upgrade", (req, socket, head) => {
+          const requestedAppKey = extractReverbAppKey(req.url ?? "", reverbPrefix);
+          if (requestedAppKey === undefined) {
+            socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+            socket.destroy();
+            return;
+          }
+
+          let socketId: string | undefined;
+          const conn = upgradeNodeWebSocket(req, socket, head, {
+            onText(text) {
+              if (socketId !== undefined) {
+                reverbHub.handleMessage(socketId, text);
+              }
+            },
+            onClose() {
+              activeConnections.delete(conn!);
+              if (socketId !== undefined) {
+                reverbHub.disconnect(socketId);
+                socketId = undefined;
+              }
+            },
+          });
+
+          if (!conn) return;
+
+          if (requestedAppKey !== reverbHub.appKey) {
+            reverbHub.rejectUnknownApp(conn);
+            return;
+          }
+
+          activeConnections.set(conn, undefined);
+          socketId = reverbHub.connect(conn);
+          activeConnections.set(conn, socketId);
+        });
+      }
+
       server.on("error", reject);
       const onListening = () => {
         const addr = server.address() as AddressInfo;
@@ -114,7 +192,15 @@ export class NodeHttpServerAdapter implements ServerAdapter {
               process.off("SIGTERM", onWorkerSignal);
               process.off("SIGINT", onWorkerSignal);
             }
+            for (const [conn, sid] of [...activeConnections.entries()]) {
+              activeConnections.delete(conn);
+              if (sid !== undefined && reverbHub) {
+                reverbHub.disconnect(sid);
+              }
+              conn.close(1001, "Server shutting down");
+            }
             server.close((err) => (err ? rejClose(err) : resClose()));
+            server.closeIdleConnections?.();
           });
           return closingPromise;
         };
@@ -138,6 +224,7 @@ export class NodeHttpServerAdapter implements ServerAdapter {
           url: `http://${host}:${addr.port}`,
           workers: isWorker ? workerInfo.workerCount : 1,
           ...(workerId !== undefined ? { workerId } : {}),
+          ...(reverbHub ? { reverb: reverbHub } : {}),
           close: closeServer,
         });
       };
@@ -149,4 +236,54 @@ export class NodeHttpServerAdapter implements ServerAdapter {
       }
     });
   }
+}
+
+/** Convenience factory starting a `node:http` server (with optional Reverb WebSocket support). */
+export function createNodeHttpServer(
+  dispatcher: RequestDispatcher,
+  options: NodeHttpServerOptions = {},
+): Promise<NodeRunningServer> {
+  return new NodeHttpServerAdapter().listen(dispatcher, options);
+}
+
+/**
+ * Starts a standalone Pusher Protocol v7 / Laravel Reverb WebSocket server on Node `http.Server`
+ * mounted at `<pathPrefix>/{appKey}` (default: `/app/{appKey}`).
+ */
+export async function createReverbServer(
+  options: CreateReverbServerOptions = {},
+): Promise<RunningReverbServer> {
+  const hub = options.hub ?? new ReverbHub(options);
+  const pathPrefix = options.pathPrefix ?? "/app";
+  const normalizedPrefix = pathPrefix.endsWith("/") ? pathPrefix.slice(0, -1) : pathPrefix;
+
+  const dispatcher: RequestDispatcher =
+    options.dispatcher ??
+    (async (req) => {
+      if (req.path === "/up" || req.path === "/health") {
+        return TarvaResponse.json({
+          status: "ok",
+          protocol: 7,
+          app_key: hub.appKey,
+          ...hub.stats(),
+        });
+      }
+      return TarvaResponse.json({ message: "Not Found" }, 404);
+    });
+
+  const running = await createNodeHttpServer(dispatcher, {
+    host: options.host ?? "127.0.0.1",
+    port: options.port ?? 0,
+    reverb: {
+      ...options,
+      hub,
+      pathPrefix: normalizedPrefix,
+    },
+  });
+
+  return {
+    ...running,
+    reverb: hub,
+    wsUrl: `ws://${running.host}:${running.port}${normalizedPrefix}/${hub.appKey}`,
+  };
 }

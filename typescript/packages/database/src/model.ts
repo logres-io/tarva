@@ -1,11 +1,111 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Current, HttpException } from "@tarva/core";
-import { DB, type Database } from "./database.js";
+import { DB, Database } from "./database.js";
 import { quoteIdent, type SqlDialect, type SqlRow, type SqlValue } from "./driver.js";
 import { OptimisticLockException } from "./optimistic-lock.js";
-import type { QueryBuilder } from "./query-builder.js";
+import { QueryBuilder, type ComparisonOp } from "./query-builder.js";
 
 const SUPPRESS_EVENTS = new AsyncLocalStorage<boolean>();
+const EXISTENCE_COMPARE_OPS = new Set<string>(["=", "!=", "<>", "<", "<=", ">", ">="]);
+let relAliasSeq = 0;
+
+export interface ColumnCipher {
+  encrypt(plaintext: string): string | Promise<string>;
+  decrypt(ciphertext: string): string | Promise<string>;
+}
+
+export interface ColumnHasher {
+  hash(plaintext: string): string | Promise<string>;
+  /** Optional predicate to skip re-hashing values that are already hashed. */
+  isHashed?(value: string): boolean;
+}
+
+export type ColumnHashFn = (plaintext: string) => string | Promise<string>;
+
+export type ColumnCastKind =
+  | "encrypted"
+  | "encrypted:json"
+  | "hashed"
+  | "json"
+  | "boolean"
+  | "number"
+  | "date";
+
+export interface CustomColumnCast<TValue = unknown> {
+  get(value: SqlValue): TValue | Promise<TValue>;
+  set(value: TValue): SqlValue | Promise<SqlValue>;
+}
+
+export type ColumnCastSpec = ColumnCastKind | CustomColumnCast;
+
+export interface ModelCastOptions {
+  /** Cipher for `"encrypted"` and `"encrypted:json"` columns (compatible with `@tarva/security` `Encrypter`). */
+  readonly cipher?: ColumnCipher;
+  /** Direct encrypt function (alternative to `cipher`). */
+  readonly encrypt?: (plaintext: string) => string | Promise<string>;
+  /** Direct decrypt function (alternative to `cipher`). */
+  readonly decrypt?: (ciphertext: string) => string | Promise<string>;
+  /** Hasher object or hash function for `"hashed"` columns (compatible with `@tarva/security` `Hasher`). */
+  readonly hasher?: ColumnHasher | ColumnHashFn;
+  /** Direct hash function (alternative to `hasher`). */
+  readonly hash?: ColumnHashFn;
+  /** Optional predicate to skip re-hashing values that are already hashed. */
+  readonly isHashed?: (value: string) => boolean;
+}
+
+export type RelationConstraint = (query: ModelQuery<SqlRow>) => void;
+
+interface LoadNode {
+  constraint?: RelationConstraint;
+  readonly children: Map<string, LoadNode>;
+}
+
+const KNOWN_HASH_PREFIXES = [
+  "$argon2id$",
+  "$argon2i$",
+  "$argon2d$",
+  "$2a$",
+  "$2b$",
+  "$2y$",
+  "$tarva-scrypt$",
+  "$scrypt$",
+  "$pbkdf2",
+];
+
+function defaultIsHashed(value: string): boolean {
+  return KNOWN_HASH_PREFIXES.some((prefix) => value.startsWith(prefix));
+}
+
+function addPathToTree(
+  tree: Map<string, LoadNode>,
+  path: string,
+  constraint?: RelationConstraint,
+): void {
+  const segments = path
+    .split(".")
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  if (segments.length === 0) return;
+  let current = tree;
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i]!;
+    let node = current.get(seg);
+    if (!node) {
+      node = { children: new Map() };
+      current.set(seg, node);
+    }
+    if (i === segments.length - 1 && constraint) {
+      const prev = node.constraint;
+      node.constraint = prev
+        ? (q) => {
+            prev(q);
+            constraint(q);
+          }
+        : constraint;
+    }
+    current = node.children;
+  }
+}
 
 export type RelationSpec =
   | {
@@ -87,8 +187,272 @@ export interface ModelConfig<T extends SqlRow> {
   readonly timestamps?: boolean;
   /** Optional row hydrator to coerce dialect types (e.g. SQLite 0/1 -> boolean). */
   readonly hydrate?: (row: SqlRow) => T;
+  /** Automatic column casts (`"encrypted"`, `"encrypted:json"`, `"hashed"`, `"json"`, `"boolean"`, `"number"`, `"date"`, or custom `{ get, set }`). */
+  readonly casts?: Partial<Record<keyof T & string, ColumnCastSpec>> & Record<string, ColumnCastSpec>;
+  /** Pluggable crypto/hash providers for `"encrypted"`, `"encrypted:json"`, and `"hashed"` column casts. */
+  readonly castOptions?: ModelCastOptions;
+  /** Shorthand: `Encrypter`-compatible cipher for `"encrypted"` casts. */
+  readonly cipher?: ColumnCipher;
+  /** Shorthand: `Hasher`-compatible object or hash function for `"hashed"` casts. */
+  readonly hasher?: ColumnHasher | ColumnHashFn;
   readonly relations?: Record<string, RelationSpec>;
   readonly hooks?: ModelHooks<T>;
+}
+
+interface ModelRepositoryInternal<T extends SqlRow> extends ModelRepository<T> {
+  readonly _relations: Record<string, RelationSpec>;
+  _hydrateRow(row: SqlRow, applyCustomHydrate?: boolean): Promise<T>;
+  _loadTree<R extends T = T>(
+    records: readonly R[],
+    tree: Map<string, LoadNode>,
+    db?: Database,
+  ): Promise<readonly (R & Record<string, unknown>)[]>;
+}
+
+/**
+ * Model-aware fluent query builder extending `QueryBuilder<T>` with SQL-level relationship
+ * existence filters (`has`, `doesntHave`, `whereHas`, `whereDoesntHave`, `whereRelation`),
+ * automatic model hydration/casts, and chained eager loading (`with`, `withConstraint`).
+ */
+export class ModelQuery<T extends SqlRow = SqlRow> extends QueryBuilder<T> {
+  private readonly repo: ModelRepositoryInternal<T>;
+  private readonly eagerTree = new Map<string, LoadNode>();
+
+  constructor(db: Database, repo: ModelRepositoryInternal<T>) {
+    super(db, repo.table);
+    this.repo = repo;
+  }
+
+  override clone(): ModelQuery<T> {
+    const copy = new ModelQuery<T>(this.db, this.repo);
+    this.copyStateTo(copy);
+    for (const [k, v] of this.eagerTree.entries()) {
+      copy.eagerTree.set(k, cloneLoadNode(v));
+    }
+    return copy;
+  }
+
+  /** Eager-loads one or more relation paths (including nested dotted paths like `"author.profile"`). */
+  with(...relations: (string | readonly string[])[]): this {
+    for (const item of relations) {
+      if (Array.isArray(item)) {
+        for (const p of item) addPathToTree(this.eagerTree, p);
+      } else {
+        addPathToTree(this.eagerTree, item as string);
+      }
+    }
+    return this;
+  }
+
+  /** Eager-loads a relation path with a constraint callback applied to the target relation query. */
+  withConstraint(relation: string, constraint: RelationConstraint): this {
+    addPathToTree(this.eagerTree, relation, constraint);
+    return this;
+  }
+
+  /** Filters models that have at least `count` (default `1`) related records for `relation`. */
+  has(relation: string, op: ComparisonOp = ">=", count = 1): this {
+    return this.addRelationExistence(relation, undefined, op, count, false);
+  }
+
+  /** Filters models that have zero related records for `relation` (`NOT EXISTS`). */
+  doesntHave(relation: string): this {
+    return this.addRelationExistence(relation, undefined, "=", 0, true);
+  }
+
+  /** Filters models that have related records for `relation` matching `callback`. */
+  whereHas(
+    relation: string,
+    callback: RelationConstraint,
+    op: ComparisonOp = ">=",
+    count = 1,
+  ): this {
+    return this.addRelationExistence(relation, callback, op, count, false);
+  }
+
+  /** Filters models that do NOT have related records for `relation` matching `callback`. */
+  whereDoesntHave(relation: string, callback: RelationConstraint): this {
+    return this.addRelationExistence(relation, callback, "=", 0, true);
+  }
+
+  /** Shorthand for `whereHas(relation, (q) => q.where(column, opOrValue, value))`. */
+  whereRelation(
+    relation: string,
+    column: string,
+    opOrValue: SqlValue | ComparisonOp,
+    value?: SqlValue,
+  ): this {
+    return this.whereHas(relation, (q) => {
+      const col = column.includes(".") ? column : `${q.tableAlias ?? q.tableName}.${column}`;
+      if (value !== undefined) {
+        q.where(col, opOrValue as ComparisonOp, value);
+      } else {
+        q.where(col, opOrValue as SqlValue);
+      }
+    });
+  }
+
+  private addRelationExistence(
+    relationPath: string,
+    callback: RelationConstraint | undefined,
+    op: ComparisonOp,
+    count: number,
+    negate: boolean,
+  ): this {
+    const normalizedOp = String(op).toUpperCase();
+    if (!EXISTENCE_COMPARE_OPS.has(normalizedOp)) {
+      throw new Error(`Unsupported relation count comparison operator: "${op}"`);
+    }
+
+    const dotIdx = relationPath.indexOf(".");
+    if (dotIdx !== -1) {
+      const head = relationPath.slice(0, dotIdx);
+      const rest = relationPath.slice(dotIdx + 1);
+      const nestedOp: ComparisonOp = negate ? ">=" : op;
+      const nestedCount = negate ? 1 : count;
+      const nestedCb: RelationConstraint = (sub) => {
+        if (callback) {
+          sub.whereHas(rest, callback, nestedOp, nestedCount);
+        } else {
+          sub.has(rest, nestedOp, nestedCount);
+        }
+      };
+      return negate
+        ? this.addRelationExistence(head, nestedCb, "=", 0, true)
+        : this.addRelationExistence(head, nestedCb, ">=", 1, false);
+    }
+
+    const spec = this.repo._relations[relationPath];
+    if (!spec) {
+      throw new Error(`Relation "${relationPath}" is not defined on model "${this.repo.table}".`);
+    }
+
+    const parentRef = this.tableAlias ?? this.tableName;
+    const useNotExists =
+      negate ||
+      (normalizedOp === "=" && count === 0) ||
+      (normalizedOp === "<" && count === 1) ||
+      (normalizedOp === "<=" && count === 0);
+    const useExists =
+      !negate && ((normalizedOp === ">=" && count === 1) || (normalizedOp === ">" && count === 0));
+
+    if (spec.kind === "morphTo") {
+      const entries = Object.entries(spec.morphMap);
+      if (entries.length === 0) {
+        return this.whereRaw(useNotExists ? "1 = 1" : "1 = 0");
+      }
+      const branches: string[] = [];
+      const params: SqlValue[] = [];
+      for (const [morphType, factory] of entries) {
+        const targetRepo = factory() as ModelRepositoryInternal<SqlRow>;
+        const sub = this.createCorrelatedSubquery(targetRepo, parentRef);
+        const targetRef = sub.tableAlias ?? targetRepo.table;
+        sub.whereColumn(`${targetRef}.${targetRepo.primaryKey}`, "=", `${parentRef}.${spec.morphIdColumn}`);
+        if (callback) callback(sub);
+        const compiled = useExists || useNotExists ? sub.toExistsSubquerySql() : sub.toCountSubquerySql();
+        if (useExists || useNotExists) {
+          branches.push(
+            `(${this.q(`${parentRef}.${spec.morphTypeColumn}`)} = ? AND EXISTS (${compiled.sql}))`,
+          );
+          params.push(morphType, ...compiled.params);
+        } else {
+          branches.push(
+            `(${this.q(`${parentRef}.${spec.morphTypeColumn}`)} = ? AND (${compiled.sql}) ${normalizedOp} ?)`,
+          );
+          params.push(morphType, ...compiled.params, count);
+        }
+      }
+      const combined = branches.join(" OR ");
+      return this.whereRaw(useNotExists ? `NOT (${combined})` : combined, params);
+    }
+
+    const targetRepo = spec.target() as ModelRepositoryInternal<SqlRow>;
+    const sub = this.createCorrelatedSubquery(targetRepo, parentRef);
+    const targetRef = sub.tableAlias ?? targetRepo.table;
+
+    if (spec.kind === "hasMany" || spec.kind === "hasOne") {
+      const localKey = spec.localKey ?? this.repo.primaryKey;
+      sub.whereColumn(`${targetRef}.${spec.foreignKey}`, "=", `${parentRef}.${localKey}`);
+    } else if (spec.kind === "belongsTo") {
+      const ownerKey = spec.ownerKey ?? targetRepo.primaryKey;
+      sub.whereColumn(`${targetRef}.${ownerKey}`, "=", `${parentRef}.${spec.foreignKey}`);
+    } else if (spec.kind === "belongsToMany") {
+      const localKey = spec.localKey ?? this.repo.primaryKey;
+      const relatedKey = spec.relatedKey ?? targetRepo.primaryKey;
+      sub.join(
+        spec.pivotTable,
+        `${spec.pivotTable}.${spec.relatedPivotKey}`,
+        "=",
+        `${targetRef}.${relatedKey}`,
+      );
+      sub.whereColumn(`${spec.pivotTable}.${spec.foreignPivotKey}`, "=", `${parentRef}.${localKey}`);
+    } else if (spec.kind === "hasManyThrough" || spec.kind === "hasOneThrough") {
+      const localKey = spec.localKey ?? this.repo.primaryKey;
+      const secondLocalKey = spec.secondLocalKey ?? "id";
+      sub.join(
+        spec.throughTable,
+        `${spec.throughTable}.${secondLocalKey}`,
+        "=",
+        `${targetRef}.${spec.secondKey}`,
+      );
+      sub.whereColumn(`${spec.throughTable}.${spec.firstKey}`, "=", `${parentRef}.${localKey}`);
+    } else if (spec.kind === "morphMany" || spec.kind === "morphOne") {
+      const localKey = spec.localKey ?? this.repo.primaryKey;
+      sub.where(`${targetRef}.${spec.morphTypeColumn}`, spec.morphTypeValue);
+      sub.whereColumn(`${targetRef}.${spec.morphIdColumn}`, "=", `${parentRef}.${localKey}`);
+    }
+
+    if (callback) {
+      callback(sub);
+    }
+
+    if (useNotExists) {
+      const compiled = sub.toExistsSubquerySql();
+      return this.whereRaw(`NOT EXISTS (${compiled.sql})`, compiled.params);
+    }
+    if (useExists) {
+      const compiled = sub.toExistsSubquerySql();
+      return this.whereRaw(`EXISTS (${compiled.sql})`, compiled.params);
+    }
+    const compiled = sub.toCountSubquerySql();
+    return this.whereRaw(`(${compiled.sql}) ${normalizedOp} ?`, [...compiled.params, count]);
+  }
+
+  private createCorrelatedSubquery(
+    targetRepo: ModelRepositoryInternal<SqlRow>,
+    parentRef: string,
+  ): ModelQuery<SqlRow> {
+    const sub = new ModelQuery<SqlRow>(this.db, targetRepo);
+    if (targetRepo.table === parentRef) {
+      sub.tableAlias = `__tarva_rel_${++relAliasSeq}`;
+    }
+    const targetRef = sub.tableAlias ?? targetRepo.table;
+    if (targetRepo.softDeleteColumn) {
+      sub.whereNull(`${targetRef}.${targetRepo.softDeleteColumn}`);
+    }
+    return sub;
+  }
+
+  override async get(): Promise<readonly T[]> {
+    const rows = await super.get();
+    const applyCustomHydrate = !this.hasExplicitSelect();
+    const hydrated: T[] = [];
+    for (const row of rows) {
+      hydrated.push(await this.repo._hydrateRow(row, applyCustomHydrate));
+    }
+    if (this.eagerTree.size > 0 && hydrated.length > 0) {
+      return (await this.repo._loadTree(hydrated, this.eagerTree, this.db)) as readonly T[];
+    }
+    return hydrated;
+  }
+}
+
+function cloneLoadNode(node: LoadNode): LoadNode {
+  const children = new Map<string, LoadNode>();
+  for (const [k, v] of node.children.entries()) {
+    children.set(k, cloneLoadNode(v));
+  }
+  return { constraint: node.constraint, children };
 }
 
 export interface ModelRepository<T extends SqlRow> {
@@ -96,9 +460,32 @@ export interface ModelRepository<T extends SqlRow> {
   readonly primaryKey: string;
   readonly versionColumn: string | undefined;
   readonly softDeleteColumn: string | undefined;
-  query(db?: Database): QueryBuilder<T>;
-  withTrashed(db?: Database): QueryBuilder<T>;
-  onlyTrashed(db?: Database): QueryBuilder<T>;
+  query(db?: Database): ModelQuery<T>;
+  withTrashed(db?: Database): ModelQuery<T>;
+  onlyTrashed(db?: Database): ModelQuery<T>;
+  /** Filters models having related records for `relation` (supports dotted paths and count comparisons). */
+  has(relation: string, op?: ComparisonOp, count?: number, db?: Database): ModelQuery<T>;
+  /** Filters models having no related records for `relation` (`NOT EXISTS`). */
+  doesntHave(relation: string, db?: Database): ModelQuery<T>;
+  /** Filters models having related records matching `callback`. */
+  whereHas(
+    relation: string,
+    callback: RelationConstraint,
+    op?: ComparisonOp,
+    count?: number,
+    db?: Database,
+  ): ModelQuery<T>;
+  /** Filters models having no related records matching `callback`. */
+  whereDoesntHave(relation: string, callback: RelationConstraint, db?: Database): ModelQuery<T>;
+  /** Shorthand for `whereHas(relation, (q) => q.where(column, opOrValue, value))`. */
+  whereRelation(relation: string, column: string, value: SqlValue, db?: Database): ModelQuery<T>;
+  whereRelation(
+    relation: string,
+    column: string,
+    op: ComparisonOp,
+    value: SqlValue,
+    db?: Database,
+  ): ModelQuery<T>;
   all(db?: Database): Promise<readonly T[]>;
   find(id: SqlValue, db?: Database): Promise<T | undefined>;
   findOrFail(id: SqlValue, db?: Database): Promise<T>;
@@ -123,10 +510,28 @@ export interface ModelRepository<T extends SqlRow> {
   restore(id: SqlValue, db?: Database): Promise<boolean>;
   /** Executes `fn` with model lifecycle hooks suppressed for the current async scope. */
   withoutEvents<R>(fn: () => R | Promise<R>): Promise<R>;
-  /** Batch-loads named relations onto a list of records in 1 query per relation (zero N+1). */
+  /**
+   * Batch-loads named relations (including nested dotted paths like `"author.profile"` or
+   * `["posts.comments", "tags"]`) onto a list of records with zero N+1 queries.
+   */
   load<R extends T = T>(
     records: readonly R[],
-    relationNames: readonly string[],
+    relationNames: string | readonly string[],
+    db?: Database,
+  ): Promise<readonly (R & Record<string, unknown>)[]>;
+  /**
+   * Batch-loads a relation (including nested dotted paths) with a constraint callback applied
+   * to the target relation query, or a map of relation paths to constraint callbacks.
+   */
+  loadWith<R extends T = T>(
+    records: readonly R[],
+    relation: string,
+    constraint: RelationConstraint,
+    db?: Database,
+  ): Promise<readonly (R & Record<string, unknown>)[]>;
+  loadWith<R extends T = T>(
+    records: readonly R[],
+    constraints: Record<string, RelationConstraint>,
     db?: Database,
   ): Promise<readonly (R & Record<string, unknown>)[]>;
   /** Computes related counts/sums/avgs/mins/maxes/exists onto a list of records. */
@@ -170,9 +575,110 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
         ? config.softDeletes
         : undefined;
   const timestamps = config.timestamps ?? false;
-  const hydrate = config.hydrate ?? ((r: SqlRow) => ({ ...r }) as T);
+  const customHydrate = config.hydrate;
   const relations = config.relations ?? {};
   const hooks = config.hooks;
+
+  const castEntries = Object.entries(config.casts ?? {}).filter(
+    (entry): entry is [string, ColumnCastSpec] => entry[1] !== undefined,
+  );
+  const castOpts = config.castOptions;
+  const cipherObj = castOpts?.cipher ?? config.cipher;
+  const encryptFn =
+    castOpts?.encrypt ?? (cipherObj ? (v: string) => cipherObj.encrypt(v) : undefined);
+  const decryptFn =
+    castOpts?.decrypt ?? (cipherObj ? (v: string) => cipherObj.decrypt(v) : undefined);
+  const hasherObj = castOpts?.hasher ?? config.hasher;
+  const hashFn =
+    castOpts?.hash ??
+    (typeof hasherObj === "function"
+      ? hasherObj
+      : hasherObj
+        ? (v: string) => hasherObj.hash(v)
+        : undefined);
+  const isHashedFn =
+    castOpts?.isHashed ??
+    (typeof hasherObj === "object" && hasherObj?.isHashed
+      ? (v: string) => hasherObj.isHashed!(v)
+      : defaultIsHashed);
+
+  for (const [col, spec] of castEntries) {
+    if ((spec === "encrypted" || spec === "encrypted:json") && (!encryptFn || !decryptFn)) {
+      throw new Error(
+        `Model "${config.table}" declares "${spec}" cast on column "${col}" without a cipher or encrypt/decrypt provider.`,
+      );
+    }
+    if (spec === "hashed" && !hashFn) {
+      throw new Error(
+        `Model "${config.table}" declares "hashed" cast on column "${col}" without a hasher or hash function.`,
+      );
+    }
+  }
+
+  const applyWriteCasts = async (payload: Record<string, SqlValue>): Promise<void> => {
+    if (castEntries.length === 0) return;
+    for (const [col, spec] of castEntries) {
+      if (!(col in payload)) continue;
+      const raw = payload[col] as unknown;
+      if (raw === undefined) continue;
+      if (typeof spec === "object") {
+        payload[col] = await spec.set(raw);
+        continue;
+      }
+      if (raw === null) {
+        payload[col] = null;
+        continue;
+      }
+      if (spec === "encrypted") {
+        const plain = typeof raw === "string" ? raw : String(raw);
+        payload[col] = await encryptFn!(plain);
+      } else if (spec === "encrypted:json") {
+        payload[col] = await encryptFn!(JSON.stringify(raw));
+      } else if (spec === "hashed") {
+        const plain = String(raw);
+        payload[col] = isHashedFn(plain) ? plain : await hashFn!(plain);
+      } else if (spec === "json") {
+        payload[col] = JSON.stringify(raw);
+      } else if (spec === "boolean") {
+        payload[col] = Boolean(raw);
+      } else if (spec === "number") {
+        payload[col] = Number(raw);
+      } else if (spec === "date") {
+        payload[col] = raw instanceof Date ? raw.toISOString() : String(raw);
+      }
+    }
+  };
+
+  const hydrateRow = async (row: SqlRow, applyCustomHydrate = true): Promise<T> => {
+    const copy: Record<string, unknown> = { ...row };
+    for (const [col, spec] of castEntries) {
+      if (!(col in copy)) continue;
+      const raw = copy[col] as SqlValue | undefined;
+      if (raw === undefined || raw === null) {
+        copy[col] = raw ?? null;
+        continue;
+      }
+      if (typeof spec === "object") {
+        copy[col] = await spec.get(raw);
+      } else if (spec === "encrypted") {
+        copy[col] = await decryptFn!(String(raw));
+      } else if (spec === "encrypted:json") {
+        const plain = await decryptFn!(String(raw));
+        copy[col] = JSON.parse(plain);
+      } else if (spec === "hashed") {
+        copy[col] = raw;
+      } else if (spec === "json") {
+        copy[col] = typeof raw === "string" ? JSON.parse(raw) : raw;
+      } else if (spec === "boolean") {
+        copy[col] = Boolean(raw);
+      } else if (spec === "number") {
+        copy[col] = Number(raw);
+      } else if (spec === "date") {
+        copy[col] = raw instanceof Date ? raw : new Date(String(raw));
+      }
+    }
+    return applyCustomHydrate && customHydrate ? customHydrate(copy) : (copy as T);
+  };
 
   const resolveDb = (db?: Database): Database => db ?? DB.current();
   const nowIso = (): string =>
@@ -187,36 +693,85 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
     return spec;
   };
 
-  const repo: ModelRepository<T> = {
+  const repo: ModelRepositoryInternal<T> = {
     table: config.table,
     primaryKey: pk,
     versionColumn: versionCol,
     softDeleteColumn: softDelCol,
+    _relations: relations,
+    _hydrateRow: hydrateRow,
 
-    query(db?: Database): QueryBuilder<T> {
-      const q = resolveDb(db).table<T>(config.table);
+    query(db?: Database): ModelQuery<T> {
+      const q = new ModelQuery<T>(resolveDb(db), repo);
       if (softDelCol) q.whereNull(softDelCol);
       return q;
     },
 
-    withTrashed(db?: Database): QueryBuilder<T> {
-      return resolveDb(db).table<T>(config.table);
+    withTrashed(db?: Database): ModelQuery<T> {
+      return new ModelQuery<T>(resolveDb(db), repo);
     },
 
-    onlyTrashed(db?: Database): QueryBuilder<T> {
-      const q = resolveDb(db).table<T>(config.table);
+    onlyTrashed(db?: Database): ModelQuery<T> {
+      const q = new ModelQuery<T>(resolveDb(db), repo);
       if (softDelCol) q.whereNotNull(softDelCol);
       return q;
     },
 
+    has(
+      relation: string,
+      op: ComparisonOp = ">=",
+      count = 1,
+      db?: Database,
+    ): ModelQuery<T> {
+      return repo.query(db).has(relation, op, count);
+    },
+
+    doesntHave(relation: string, db?: Database): ModelQuery<T> {
+      return repo.query(db).doesntHave(relation);
+    },
+
+    whereHas(
+      relation: string,
+      callback: RelationConstraint,
+      op: ComparisonOp = ">=",
+      count = 1,
+      db?: Database,
+    ): ModelQuery<T> {
+      return repo.query(db).whereHas(relation, callback, op, count);
+    },
+
+    whereDoesntHave(
+      relation: string,
+      callback: RelationConstraint,
+      db?: Database,
+    ): ModelQuery<T> {
+      return repo.query(db).whereDoesntHave(relation, callback);
+    },
+
+    whereRelation(
+      relation: string,
+      column: string,
+      opOrValue: SqlValue | ComparisonOp,
+      valueOrDb?: SqlValue | Database,
+      maybeDb?: Database,
+    ): ModelQuery<T> {
+      if (valueOrDb instanceof Database) {
+        return repo.query(valueOrDb).whereRelation(relation, column, opOrValue as SqlValue);
+      }
+      if (valueOrDb !== undefined) {
+        return repo
+          .query(maybeDb)
+          .whereRelation(relation, column, opOrValue as ComparisonOp, valueOrDb);
+      }
+      return repo.query(maybeDb).whereRelation(relation, column, opOrValue as SqlValue);
+    },
+
     async all(db?: Database): Promise<readonly T[]> {
-      const rows = await repo.query(db).get();
-      return rows.map(hydrate);
+      return repo.query(db).get();
     },
 
     async find(id: SqlValue, db?: Database): Promise<T | undefined> {
-      const row = await repo.query(db).where(pk, id).first();
-      return row ? hydrate(row) : undefined;
+      return repo.query(db).where(pk, id).first();
     },
 
     async findOrFail(id: SqlValue, db?: Database): Promise<T> {
@@ -245,6 +800,7 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
       if (eventsEnabled() && hooks?.creating) {
         await hooks.creating(payload);
       }
+      await applyWriteCasts(payload);
 
       const id =
         payload[pk] !== undefined
@@ -255,7 +811,7 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
       if (!created) {
         throw new Error(`Failed to reload newly created row from "${config.table}".`);
       }
-      const hydrated = hydrate(created);
+      const hydrated = await hydrateRow(created);
       if (eventsEnabled() && hooks?.created) {
         await hooks.created(hydrated);
       }
@@ -289,6 +845,7 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
         if (payload["created_at"] === undefined) payload["created_at"] = now;
         payload["updated_at"] = now;
       }
+      await applyWriteCasts(payload);
       await database.table(config.table).upsert(payload, conflictColumns, updateColumns);
     },
 
@@ -322,6 +879,7 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
       if (eventsEnabled() && hooks?.updating) {
         await hooks.updating(record, values);
       }
+      await applyWriteCasts(values);
 
       const q = database.table(config.table).where(pk, id);
       if (softDelCol) q.whereNull(softDelCol);
@@ -350,7 +908,7 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
       if (!updated) {
         throw new Error(`Failed to reload updated row from "${config.table}".`);
       }
-      const hydrated = hydrate(updated);
+      const hydrated = await hydrateRow(updated);
       if (eventsEnabled() && hooks?.updated) {
         await hooks.updated(hydrated);
       }
@@ -444,25 +1002,82 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
       return SUPPRESS_EVENTS.run(true, fn);
     },
 
-    async load<R extends T = T>(
+    async _loadTree<R extends T = T>(
       records: readonly R[],
-      relationNames: readonly string[],
+      tree: Map<string, LoadNode>,
       db?: Database,
     ): Promise<readonly (R & Record<string, unknown>)[]> {
-      if (records.length === 0 || relationNames.length === 0) {
+      if (records.length === 0 || tree.size === 0) {
         return records.map((r) => ({ ...r })) as readonly (R & Record<string, unknown>)[];
       }
       const database = resolveDb(db);
       const out = records.map((r) => ({ ...r })) as Array<R & Record<string, unknown>>;
 
-      for (const name of relationNames) {
+      const loadChildrenForArrayRelation = async (
+        relName: string,
+        targetRepo: ModelRepositoryInternal<SqlRow>,
+        childrenTree: Map<string, LoadNode>,
+      ): Promise<void> => {
+        if (childrenTree.size === 0) return;
+        const flat: SqlRow[] = [];
+        const refs: Array<{ parentIdx: number; itemIdx: number; pivot?: unknown }> = [];
+        for (let pIdx = 0; pIdx < out.length; pIdx++) {
+          const list = (out[pIdx] as Record<string, unknown>)[relName] as SqlRow[] | undefined;
+          if (!Array.isArray(list)) continue;
+          for (let iIdx = 0; iIdx < list.length; iIdx++) {
+            const item = list[iIdx]!;
+            const pivot = "pivot" in item ? item["pivot"] : undefined;
+            flat.push(item);
+            refs.push({ parentIdx: pIdx, itemIdx: iIdx, pivot });
+          }
+        }
+        if (flat.length === 0) return;
+        const loaded = await targetRepo._loadTree(flat, childrenTree, database);
+        for (let i = 0; i < refs.length; i++) {
+          const ref = refs[i]!;
+          const enriched =
+            ref.pivot !== undefined ? { ...loaded[i]!, pivot: ref.pivot } : loaded[i]!;
+          const list = (out[ref.parentIdx] as Record<string, unknown>)[relName] as SqlRow[];
+          list[ref.itemIdx] = enriched;
+        }
+      };
+
+      const loadChildrenForSingleRelation = async (
+        relName: string,
+        targetRepo: ModelRepositoryInternal<SqlRow>,
+        childrenTree: Map<string, LoadNode>,
+      ): Promise<void> => {
+        if (childrenTree.size === 0) return;
+        const uniqueItems: SqlRow[] = [];
+        const refToUniqueIdx = new Map<SqlRow, number>();
+        const parentMap: Array<{ parentIdx: number; uniqueIdx: number }> = [];
+        for (let pIdx = 0; pIdx < out.length; pIdx++) {
+          const item = (out[pIdx] as Record<string, unknown>)[relName] as SqlRow | null | undefined;
+          if (!item || typeof item !== "object") continue;
+          let uIdx = refToUniqueIdx.get(item);
+          if (uIdx === undefined) {
+            uIdx = uniqueItems.length;
+            uniqueItems.push(item);
+            refToUniqueIdx.set(item, uIdx);
+          }
+          parentMap.push({ parentIdx: pIdx, uniqueIdx: uIdx });
+        }
+        if (uniqueItems.length === 0) return;
+        const loaded = await targetRepo._loadTree(uniqueItems, childrenTree, database);
+        for (const entry of parentMap) {
+          (out[entry.parentIdx] as Record<string, unknown>)[relName] = loaded[entry.uniqueIdx]!;
+        }
+      };
+
+      for (const [name, node] of tree.entries()) {
         const spec = relations[name];
         if (!spec) {
           throw new Error(`Relation "${name}" is not defined on model "${config.table}".`);
         }
+        const constraint = node.constraint;
 
         if (spec.kind === "belongsTo") {
-          const targetRepo = spec.target();
+          const targetRepo = spec.target() as ModelRepositoryInternal<SqlRow>;
           const ownerKey = spec.ownerKey ?? targetRepo.primaryKey;
           const fkValues = Array.from(
             new Set(
@@ -471,10 +1086,12 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
                 .filter((v): v is Exclude<SqlValue, null> => v !== null && v !== undefined),
             ),
           );
-          const related =
-            fkValues.length === 0
-              ? []
-              : await targetRepo.query(database).whereIn(ownerKey, fkValues).get();
+          let related: readonly SqlRow[] = [];
+          if (fkValues.length > 0) {
+            const q = targetRepo.query(database).whereIn(ownerKey, fkValues);
+            if (constraint) constraint(q);
+            related = await q.get();
+          }
           const byKey = new Map<string, SqlRow>();
           for (const row of related) {
             byKey.set(String(row[ownerKey]), row);
@@ -484,8 +1101,9 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
             (rec as Record<string, unknown>)[name] =
               fk === null || fk === undefined ? null : (byKey.get(String(fk)) ?? null);
           }
+          await loadChildrenForSingleRelation(name, targetRepo, node.children);
         } else if (spec.kind === "hasMany" || spec.kind === "hasOne") {
-          const targetRepo = spec.target();
+          const targetRepo = spec.target() as ModelRepositoryInternal<SqlRow>;
           const localKey = spec.localKey ?? pk;
           const localValues = Array.from(
             new Set(
@@ -494,10 +1112,12 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
                 .filter((v): v is Exclude<SqlValue, null> => v !== null && v !== undefined),
             ),
           );
-          const related =
-            localValues.length === 0
-              ? []
-              : await targetRepo.query(database).whereIn(spec.foreignKey, localValues).get();
+          let related: readonly SqlRow[] = [];
+          if (localValues.length > 0) {
+            const q = targetRepo.query(database).whereIn(spec.foreignKey, localValues);
+            if (constraint) constraint(q);
+            related = await q.get();
+          }
           const grouped = new Map<string, SqlRow[]>();
           for (const row of related) {
             const key = String(row[spec.foreignKey]);
@@ -511,10 +1131,16 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
           for (const rec of out) {
             const lk = rec[localKey];
             const list = lk === null || lk === undefined ? [] : (grouped.get(String(lk)) ?? []);
-            (rec as Record<string, unknown>)[name] = spec.kind === "hasOne" ? (list[0] ?? null) : list;
+            (rec as Record<string, unknown>)[name] =
+              spec.kind === "hasOne" ? (list[0] ?? null) : [...list];
+          }
+          if (spec.kind === "hasOne") {
+            await loadChildrenForSingleRelation(name, targetRepo, node.children);
+          } else {
+            await loadChildrenForArrayRelation(name, targetRepo, node.children);
           }
         } else if (spec.kind === "belongsToMany") {
-          const targetRepo = spec.target();
+          const targetRepo = spec.target() as ModelRepositoryInternal<SqlRow>;
           const localKey = spec.localKey ?? pk;
           const relatedKey = spec.relatedKey ?? targetRepo.primaryKey;
           const localValues = Array.from(
@@ -538,18 +1164,24 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
                 .filter((v): v is Exclude<SqlValue, null> => v !== null && v !== undefined),
             ),
           );
-          const relatedRows =
-            relatedIds.length === 0
-              ? []
-              : await targetRepo.query(database).whereIn(relatedKey, relatedIds).get();
-          const relatedById = new Map<string, SqlRow>();
-          for (const row of relatedRows) {
-            relatedById.set(String(row[relatedKey]), row);
+          let relatedRows: readonly SqlRow[] = [];
+          if (relatedIds.length > 0) {
+            const q = targetRepo.query(database).whereIn(relatedKey, relatedIds);
+            if (constraint) constraint(q);
+            relatedRows = await q.get();
           }
-          const grouped = new Map<string, SqlRow[]>();
+          const relatedById = new Map<string, SqlRow>();
+          const orderIndex = new Map<string, number>();
+          relatedRows.forEach((row, idx) => {
+            const k = String(row[relatedKey]);
+            relatedById.set(k, row);
+            orderIndex.set(k, idx);
+          });
+          const grouped = new Map<string, Array<{ order: number; entry: SqlRow }>>();
           for (const pivot of pivots) {
             const parentK = String(pivot[spec.foreignPivotKey]);
-            const rel = relatedById.get(String(pivot[spec.relatedPivotKey]));
+            const relK = String(pivot[spec.relatedPivotKey]);
+            const rel = relatedById.get(relK);
             if (!rel) continue;
             let entry: SqlRow = rel;
             if (spec.pivotColumns && spec.pivotColumns.length > 0) {
@@ -564,15 +1196,19 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
               list = [];
               grouped.set(parentK, list);
             }
-            list.push(entry);
+            list.push({ order: orderIndex.get(relK) ?? 0, entry });
           }
           for (const rec of out) {
             const lk = rec[localKey];
-            (rec as Record<string, unknown>)[name] =
-              lk === null || lk === undefined ? [] : (grouped.get(String(lk)) ?? []);
+            const items = lk === null || lk === undefined ? [] : (grouped.get(String(lk)) ?? []);
+            if (constraint) {
+              items.sort((a, b) => a.order - b.order);
+            }
+            (rec as Record<string, unknown>)[name] = items.map((i) => i.entry);
           }
+          await loadChildrenForArrayRelation(name, targetRepo, node.children);
         } else if (spec.kind === "hasManyThrough" || spec.kind === "hasOneThrough") {
-          const targetRepo = spec.target();
+          const targetRepo = spec.target() as ModelRepositoryInternal<SqlRow>;
           const localKey = spec.localKey ?? pk;
           const secondLocalKey = spec.secondLocalKey ?? "id";
           const localValues = Array.from(
@@ -593,10 +1229,12 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
                 .filter((v): v is Exclude<SqlValue, null> => v !== null && v !== undefined),
             ),
           );
-          const targetRows =
-            throughIds.length === 0
-              ? []
-              : await targetRepo.query(database).whereIn(spec.secondKey, throughIds).get();
+          let targetRows: readonly SqlRow[] = [];
+          if (throughIds.length > 0) {
+            const q = targetRepo.query(database).whereIn(spec.secondKey, throughIds);
+            if (constraint) constraint(q);
+            targetRows = await q.get();
+          }
           const parentByThrough = new Map<string, string>();
           for (const t of throughRows) {
             parentByThrough.set(String(t[secondLocalKey]), String(t[spec.firstKey]));
@@ -616,10 +1254,15 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
             const lk = rec[localKey];
             const list = lk === null || lk === undefined ? [] : (grouped.get(String(lk)) ?? []);
             (rec as Record<string, unknown>)[name] =
-              spec.kind === "hasOneThrough" ? (list[0] ?? null) : list;
+              spec.kind === "hasOneThrough" ? (list[0] ?? null) : [...list];
+          }
+          if (spec.kind === "hasOneThrough") {
+            await loadChildrenForSingleRelation(name, targetRepo, node.children);
+          } else {
+            await loadChildrenForArrayRelation(name, targetRepo, node.children);
           }
         } else if (spec.kind === "morphMany" || spec.kind === "morphOne") {
-          const targetRepo = spec.target();
+          const targetRepo = spec.target() as ModelRepositoryInternal<SqlRow>;
           const localKey = spec.localKey ?? pk;
           const localValues = Array.from(
             new Set(
@@ -628,14 +1271,15 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
                 .filter((v): v is Exclude<SqlValue, null> => v !== null && v !== undefined),
             ),
           );
-          const related =
-            localValues.length === 0
-              ? []
-              : await targetRepo
-                  .query(database)
-                  .where(spec.morphTypeColumn, spec.morphTypeValue)
-                  .whereIn(spec.morphIdColumn, localValues)
-                  .get();
+          let related: readonly SqlRow[] = [];
+          if (localValues.length > 0) {
+            const q = targetRepo
+              .query(database)
+              .where(spec.morphTypeColumn, spec.morphTypeValue)
+              .whereIn(spec.morphIdColumn, localValues);
+            if (constraint) constraint(q);
+            related = await q.get();
+          }
           const grouped = new Map<string, SqlRow[]>();
           for (const row of related) {
             const key = String(row[spec.morphIdColumn]);
@@ -649,7 +1293,13 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
           for (const rec of out) {
             const lk = rec[localKey];
             const list = lk === null || lk === undefined ? [] : (grouped.get(String(lk)) ?? []);
-            (rec as Record<string, unknown>)[name] = spec.kind === "morphOne" ? (list[0] ?? null) : list;
+            (rec as Record<string, unknown>)[name] =
+              spec.kind === "morphOne" ? (list[0] ?? null) : [...list];
+          }
+          if (spec.kind === "morphOne") {
+            await loadChildrenForSingleRelation(name, targetRepo, node.children);
+          } else {
+            await loadChildrenForArrayRelation(name, targetRepo, node.children);
           }
         } else if (spec.kind === "morphTo") {
           const idsByType = new Map<string, Set<SqlValue>>();
@@ -668,11 +1318,13 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
           for (const [morphType, ids] of idsByType.entries()) {
             const factory = spec.morphMap[morphType];
             if (!factory || ids.size === 0) continue;
-            const targetRepo = factory();
-            const rows = await targetRepo
-              .query(database)
-              .whereIn(targetRepo.primaryKey, Array.from(ids))
-              .get();
+            const targetRepo = factory() as ModelRepositoryInternal<SqlRow>;
+            const q = targetRepo.query(database).whereIn(targetRepo.primaryKey, Array.from(ids));
+            if (constraint) constraint(q);
+            let rows = await q.get();
+            if (node.children.size > 0 && rows.length > 0) {
+              rows = await targetRepo._loadTree(rows, node.children, database);
+            }
             for (const row of rows) {
               loaded.set(`${morphType}:${String(row[targetRepo.primaryKey])}`, row);
             }
@@ -688,6 +1340,45 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
         }
       }
       return out;
+    },
+
+    async load<R extends T = T>(
+      records: readonly R[],
+      relationNames: string | readonly string[],
+      db?: Database,
+    ): Promise<readonly (R & Record<string, unknown>)[]> {
+      const paths = typeof relationNames === "string" ? [relationNames] : relationNames;
+      if (records.length === 0 || paths.length === 0) {
+        return records.map((r) => ({ ...r })) as readonly (R & Record<string, unknown>)[];
+      }
+      const tree = new Map<string, LoadNode>();
+      for (const path of paths) {
+        addPathToTree(tree, path);
+      }
+      return repo._loadTree(records, tree, db);
+    },
+
+    async loadWith<R extends T = T>(
+      records: readonly R[],
+      relationOrMap: string | Record<string, RelationConstraint>,
+      constraintOrDb?: RelationConstraint | Database,
+      maybeDb?: Database,
+    ): Promise<readonly (R & Record<string, unknown>)[]> {
+      const tree = new Map<string, LoadNode>();
+      let database: Database | undefined;
+      if (typeof relationOrMap === "string") {
+        addPathToTree(tree, relationOrMap, constraintOrDb as RelationConstraint);
+        database = maybeDb;
+      } else {
+        for (const [path, cb] of Object.entries(relationOrMap)) {
+          addPathToTree(tree, path, cb);
+        }
+        database = constraintOrDb as Database | undefined;
+      }
+      if (records.length === 0 || tree.size === 0) {
+        return records.map((r) => ({ ...r })) as readonly (R & Record<string, unknown>)[];
+      }
+      return repo._loadTree(records, tree, database);
     },
 
     async loadAggregates<R extends T = T>(

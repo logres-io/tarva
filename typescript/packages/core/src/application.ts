@@ -10,7 +10,7 @@ import {
   type CpuTaskFn,
 } from "./cpu-pool.js";
 import { Config, Env } from "./env.js";
-import { MiddlewareRegistry } from "./http/middleware.js";
+import { MiddlewareRegistry, type ResolvedMiddlewareEntry } from "./http/middleware.js";
 import { composeMiddleware, Router, RouteTable } from "./http/router.js";
 import type { Handler, Middleware, TarvaRequest, TerminableMiddleware } from "./http/types.js";
 import { HttpException, TarvaResponse, ValidationException } from "./http/types.js";
@@ -132,6 +132,10 @@ export class ExceptionHandler {
 export interface HandleOptions {
   readonly attributes?: ReadonlyMap<string, unknown>;
   readonly onComplete?: (attributes: ReadonlyMap<string, unknown>) => void;
+  /** Bypasses all middleware (`true` or `[]`) or specific named/grouped middleware during this request. */
+  readonly withoutMiddleware?: boolean | readonly string[];
+  /** When `true`, re-throws unhandled exceptions instead of converting them into HTTP error responses. */
+  readonly withoutExceptionHandling?: boolean;
 }
 
 interface RegisteredService {
@@ -226,7 +230,7 @@ export class ApplicationBuilder {
     }
 
     const routeTable = this.router.compile(this.middlewareRegistry);
-    const globalMw = this.middlewareRegistry.resolve(this.middlewareRegistry.global());
+    const globalMw = this.middlewareRegistry.resolveEntries(this.middlewareRegistry.global());
 
     let configuredCpuPool: CpuPool | undefined;
     let lazyCpuPoolOptions: CpuPoolOptions | undefined;
@@ -282,7 +286,7 @@ export class Application {
     readonly logger: Logger,
     private readonly services: Map<symbol, unknown>,
     readonly routeTable: RouteTable,
-    globalMiddleware: readonly Middleware[],
+    globalMiddleware: readonly (Middleware | ResolvedMiddlewareEntry)[],
     private readonly closeHooks: Array<() => void | Promise<void>>,
     private readonly exceptionHandler: ExceptionHandler = new ExceptionHandler(),
     private readonly serverFactory?: ServerFactory,
@@ -332,6 +336,14 @@ export class Application {
     const requestId = request.header("x-request-id") ?? randomUUID();
     const attributes = new Map<string, unknown>(options?.attributes);
     const terminables: TerminableMiddleware[] = [];
+    const bypassMiddleware: "all" | ReadonlySet<string> | undefined =
+      options?.withoutMiddleware === true
+        ? "all"
+        : Array.isArray(options?.withoutMiddleware)
+          ? options.withoutMiddleware.length === 0
+            ? "all"
+            : new Set(options.withoutMiddleware)
+          : undefined;
     const frame: ScopeFrame = {
       app: this,
       services: this.services,
@@ -339,6 +351,7 @@ export class Application {
         request,
         requestId,
         attributes,
+        bypassMiddleware,
       },
       contextBag: createContextBag(),
       terminables,
@@ -349,6 +362,9 @@ export class Application {
       try {
         res = await this.pipeline(request);
       } catch (err) {
+        if (options?.withoutExceptionHandling) {
+          throw err;
+        }
         await this.exceptionHandler.report(err, request);
         const custom = await this.exceptionHandler.render(err, request);
         res = custom ?? this.renderError(request, err);

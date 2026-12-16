@@ -1,5 +1,5 @@
-import { SCOPE } from "../scope.js";
-import type { MiddlewareRegistry } from "./middleware.js";
+import { Current, SCOPE } from "../scope.js";
+import type { MiddlewareRegistry, ResolvedMiddlewareEntry } from "./middleware.js";
 import type {
   Handler,
   HttpMethod,
@@ -36,6 +36,106 @@ export interface ResourceOptions {
   readonly param?: string;
   readonly names?: Partial<Record<ResourceAction, string>>;
   readonly middleware?: readonly MiddlewareRef[];
+}
+
+export type SingletonAction = "show" | "create" | "store" | "edit" | "update" | "destroy";
+
+export interface SingletonController {
+  show?: Handler;
+  create?: Handler;
+  store?: Handler;
+  edit?: Handler;
+  update?: Handler;
+  destroy?: Handler;
+}
+
+export interface SingletonOptions {
+  readonly creatable?: boolean;
+  readonly destroyable?: boolean;
+  readonly only?: readonly SingletonAction[];
+  readonly except?: readonly SingletonAction[];
+  readonly middleware?: readonly MiddlewareRef[];
+  readonly name?: string;
+  readonly names?: Partial<Record<SingletonAction, string>>;
+}
+
+export type ViewRenderer =
+  | string
+  | ((
+      data: Record<string, unknown>,
+      req: TarvaRequest,
+    ) => string | TarvaResponse | Promise<string | TarvaResponse>);
+
+export interface InertiaPagePayload {
+  readonly component: string;
+  readonly props: Record<string, unknown>;
+  readonly url: string;
+  readonly version: string;
+}
+
+export type InertiaPropsInput =
+  | Record<string, unknown>
+  | ((req: TarvaRequest) => Record<string, unknown> | Promise<Record<string, unknown>>);
+
+const INERTIA_SHARED_PROPS_ATTR = "tarva.inertia.shared";
+const INERTIA_VERSION_ATTR = "tarva.inertia.version";
+const INERTIA_ROOT_TEMPLATE_ATTR = "tarva.inertia.root";
+
+function escapeHtmlBasic(s: string): string {
+  return s
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function defaultInertiaRootHtml(page: InertiaPagePayload): string {
+  const encoded = escapeHtmlBasic(JSON.stringify(page));
+  return `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
+<body><div id="app" data-page="${encoded}"></div></body>
+</html>`;
+}
+
+/**
+ * Lightweight Inertia response helper with zero dependency on `@tarva/ui`.
+ * Automatically cooperates with `inertiaMiddleware` shared props, version, and root template
+ * when mounted, and returns either an `X-Inertia: true` JSON page or an HTML `data-page` shell.
+ */
+export async function inertiaResponse(
+  req: TarvaRequest,
+  component: string,
+  props: InertiaPropsInput = {},
+): Promise<TarvaResponse> {
+  const shared =
+    Current.requestAttribute<Record<string, unknown>>(INERTIA_SHARED_PROPS_ATTR) ?? {};
+  const version = Current.requestAttribute<string>(INERTIA_VERSION_ATTR) ?? "1";
+  const rootTemplate =
+    Current.requestAttribute<(page: InertiaPagePayload) => string>(INERTIA_ROOT_TEMPLATE_ATTR) ??
+    defaultInertiaRootHtml;
+
+  const ownProps = typeof props === "function" ? await props(req) : props;
+  const mergedRaw: Record<string, unknown> = { ...shared, ...ownProps };
+  const resolvedProps: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(mergedRaw)) {
+    resolvedProps[k] = typeof v === "function" ? await (v as () => unknown)() : v;
+  }
+
+  const page: InertiaPagePayload = {
+    component,
+    props: resolvedProps,
+    url: req.rawQuery !== undefined ? `${req.path}?${req.rawQuery}` : req.path,
+    version,
+  };
+
+  if (req.header("x-inertia")?.toLowerCase() === "true") {
+    return TarvaResponse.json(page)
+      .withHeader("X-Inertia", "true")
+      .withHeader("Vary", "X-Inertia");
+  }
+  return TarvaResponse.html(rootTemplate(page)).withHeader("Vary", "X-Inertia");
 }
 
 export interface CompiledRoute {
@@ -129,7 +229,7 @@ export class RouteBuilder {
       });
     const regex = new RegExp(`^${regexStr}$`);
     const allRefs = [...this.groupMiddleware, ...this.extraMiddleware];
-    const resolved = registry.resolve(allRefs, this.excludedMiddleware);
+    const resolved = registry.resolveEntries(allRefs, this.excludedMiddleware);
     let finalHandler = this.handler;
     if (this.maxBody !== undefined) {
       const limit = this.maxBody;
@@ -370,6 +470,108 @@ export class Router {
     return this.resource(name, controller, { ...opts, except });
   }
 
+  singleton(
+    path: string,
+    controller: SingletonController,
+    opts: SingletonOptions = {},
+  ): RouteBuilder[] {
+    const clean = path.replace(/^\/+|\/+$/g, "");
+    let basePath: string;
+    if (!clean.includes("/") && !clean.includes("{") && clean.includes(".")) {
+      const segments = clean.split(".").filter(Boolean);
+      const leaf = segments[segments.length - 1] ?? clean;
+      const parts: string[] = [];
+      for (let i = 0; i < segments.length - 1; i++) {
+        const seg = segments[i]!;
+        parts.push(seg, `{${singularizeParam(seg)}}`);
+      }
+      parts.push(leaf);
+      basePath = `/${parts.join("/")}`;
+    } else {
+      basePath = `/${clean}`;
+    }
+
+    const defaultNamePrefix = clean
+      .replace(/\{[^}]+\}/g, "")
+      .replace(/\//g, ".")
+      .replace(/\.+/g, ".")
+      .replace(/^\.|\.$/g, "");
+    const namePrefix = opts.name ?? defaultNamePrefix;
+    const onlySet = opts.only ? new Set<SingletonAction>(opts.only) : undefined;
+    const exceptSet = opts.except ? new Set<SingletonAction>(opts.except) : undefined;
+
+    const allowed = (action: SingletonAction): boolean => {
+      if (exceptSet?.has(action)) return false;
+      if (onlySet && !onlySet.has(action)) return false;
+      if ((action === "create" || action === "store") && !opts.creatable && !onlySet?.has(action)) {
+        return false;
+      }
+      if (action === "destroy" && !opts.destroyable && !onlySet?.has(action)) {
+        return false;
+      }
+      return typeof controller[action] === "function";
+    };
+
+    const specs: ReadonlyArray<{
+      readonly action: SingletonAction;
+      readonly methods: readonly HttpMethod[];
+      readonly uri: string;
+    }> = [
+      { action: "create", methods: ["GET", "HEAD"], uri: `${basePath}/create` },
+      { action: "store", methods: ["POST"], uri: basePath },
+      { action: "show", methods: ["GET", "HEAD"], uri: basePath },
+      { action: "edit", methods: ["GET", "HEAD"], uri: `${basePath}/edit` },
+      { action: "update", methods: ["PUT", "PATCH"], uri: basePath },
+      { action: "destroy", methods: ["DELETE"], uri: basePath },
+    ];
+
+    const registered: RouteBuilder[] = [];
+    for (const spec of specs) {
+      if (!allowed(spec.action)) continue;
+      const handler = controller[spec.action]!;
+      const routeName =
+        opts.names?.[spec.action] ?? (namePrefix ? `${namePrefix}.${spec.action}` : spec.action);
+      const rb = this.add(spec.methods, spec.uri, handler).name(routeName);
+      if (opts.middleware && opts.middleware.length > 0) {
+        rb.middleware(...opts.middleware);
+      }
+      registered.push(rb);
+    }
+    return registered;
+  }
+
+  apiSingleton(
+    path: string,
+    controller: SingletonController,
+    opts: SingletonOptions = {},
+  ): RouteBuilder[] {
+    const except: SingletonAction[] = [...(opts.except ?? []), "create", "edit"];
+    return this.singleton(path, controller, { ...opts, except });
+  }
+
+  view(
+    path: string,
+    templateOrRenderer: ViewRenderer,
+    data: Record<string, unknown> = {},
+  ): RouteBuilder {
+    return this.get(path, async (req) => {
+      if (typeof templateOrRenderer === "function") {
+        const rendered = await templateOrRenderer({ ...data }, req);
+        return typeof rendered === "string" ? TarvaResponse.html(rendered) : rendered;
+      }
+      const html = interpolateViewTemplate(templateOrRenderer, data);
+      return TarvaResponse.html(html);
+    });
+  }
+
+  inertia(
+    path: string,
+    component: string,
+    props: InertiaPropsInput = {},
+  ): RouteBuilder {
+    return this.get(path, (req) => inertiaResponse(req, component, props));
+  }
+
   prefix(path: string): GroupBuilder {
     return new GroupBuilder(this).prefix(path);
   }
@@ -403,7 +605,7 @@ export class Router {
       .sort((a, b) => b.prefix.length - a.prefix.length)
       .map((fb) => ({
         prefix: fb.prefix,
-        handler: composeMiddleware(registry.resolve(fb.middleware), fb.handler),
+        handler: composeMiddleware(registry.resolveEntries(fb.middleware), fb.handler),
       }));
     return new RouteTable(compiled, sortedFallbacks);
   }
@@ -416,14 +618,37 @@ export class Router {
   }
 }
 
-export function composeMiddleware(middleware: readonly Middleware[], handler: Handler): Handler {
+function isMiddlewareBypassed(
+  entryNames: readonly string[],
+  mw: Middleware,
+  bypass: "all" | ReadonlySet<string> | undefined,
+): boolean {
+  if (!bypass) return false;
+  if (bypass === "all") return true;
+  if (mw.name && bypass.has(mw.name)) return true;
+  for (const name of entryNames) {
+    if (bypass.has(name)) return true;
+  }
+  return false;
+}
+
+export function composeMiddleware(
+  middleware: readonly (Middleware | ResolvedMiddlewareEntry)[],
+  handler: Handler,
+): Handler {
   let next = handler;
   for (let i = middleware.length - 1; i >= 0; i--) {
-    const mw = middleware[i]!;
+    const raw = middleware[i]!;
+    const mw = typeof raw === "function" ? raw : raw.middleware;
+    const names = typeof raw === "function" ? (raw.name ? [raw.name] : []) : raw.names;
     const downstream = next;
     next = (req: TarvaRequest): TarvaResponse | Promise<TarvaResponse> => {
+      const store = SCOPE.getStore();
+      if (isMiddlewareBypassed(names, mw, store?.requestScope?.bypassMiddleware)) {
+        return downstream(req);
+      }
       if (isTerminableMiddleware(mw)) {
-        const terminables = SCOPE.getStore()?.terminables;
+        const terminables = store?.terminables;
         if (terminables && !terminables.includes(mw)) {
           terminables.push(mw);
         }
@@ -432,6 +657,28 @@ export function composeMiddleware(middleware: readonly Middleware[], handler: Ha
     };
   }
   return next;
+}
+
+function interpolateViewTemplate(template: string, data: Record<string, unknown>): string {
+  if (!template.includes("{{")) return template;
+  return template.replace(/\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g, (match, key: string) => {
+    const value = resolveViewKey(data, key);
+    if (value === undefined) return match;
+    return escapeHtmlBasic(String(value));
+  });
+}
+
+function resolveViewKey(data: Record<string, unknown>, key: string): unknown {
+  if (Object.prototype.hasOwnProperty.call(data, key)) return data[key];
+  if (!key.includes(".")) return undefined;
+  let cur: unknown = data;
+  for (const part of key.split(".")) {
+    if (cur === null || typeof cur !== "object" || !Object.prototype.hasOwnProperty.call(cur, part)) {
+      return undefined;
+    }
+    cur = (cur as Record<string, unknown>)[part];
+  }
+  return cur;
 }
 
 function joinPaths(base: string, child: string): string {

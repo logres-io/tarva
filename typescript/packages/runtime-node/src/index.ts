@@ -3,16 +3,47 @@ import {
   getHttpWorkerInfo,
   resolveWorkerCount,
   type RequestDispatcher,
-  type RunningServer,
-  type ServeOptions,
   type ServerAdapter,
   type ServerFactory,
 } from "@tarva/core";
 import { startNodeClusterPrimary } from "./cluster-coordinator.js";
-import { NodeHttpServerAdapter } from "./node-http-server.js";
+import {
+  NodeHttpServerAdapter,
+  createNodeHttpServer,
+  createReverbServer,
+  type CreateReverbServerOptions,
+  type NodeHttpServerOptions,
+  type NodeRunningServer,
+  type RunningReverbServer,
+} from "./node-http-server.js";
 import { tryLoadUws, UwsServerAdapter } from "./uws-server.js";
 
-export { NodeHttpServerAdapter } from "./node-http-server.js";
+export {
+  NodeHttpServerAdapter,
+  createNodeHttpServer,
+  createReverbServer,
+  type CreateReverbServerOptions,
+  type NodeHttpServerOptions,
+  type NodeRunningServer,
+  type RunningReverbServer,
+} from "./node-http-server.js";
+export {
+  ReverbHub,
+  extractReverbAppKey,
+  type ReverbChannelInfo,
+  type ReverbHubOptions,
+  type ReverbPresenceMember,
+  type ReverbServerOptions,
+  type ReverbSocketTransport,
+  type ReverbStats,
+} from "./reverb-hub.js";
+export {
+  Rfc6455Connection,
+  computeWebSocketAccept,
+  encodeWebSocketFrame,
+  upgradeNodeWebSocket,
+  type Rfc6455Handlers,
+} from "./ws-rfc6455.js";
 export { UwsServerAdapter, tryLoadUws } from "./uws-server.js";
 export {
   openDatabase,
@@ -81,8 +112,8 @@ export function runtimeInfo(): RuntimeInfo {
 /**
  * Standard Node.js HTTP server adapter: uses `uWebSockets.js` by default, automatically falling
  * back to `node:http` with a warning if the platform lacks a prebuilt uWS binary (or when
- * `HTTP_ENGINE=node` is explicitly set). Supports multi-core workers (`workers > 1`) via
- * `node:cluster` + `SO_REUSEPORT`.
+ * `HTTP_ENGINE=node` is explicitly set, or when `reverb` WebSocket support is requested).
+ * Supports multi-core workers (`workers > 1`) via `node:cluster` + `SO_REUSEPORT`.
  */
 export class AutoNodeServerAdapter implements ServerAdapter {
   private resolvedEngine = "uWebSockets.js";
@@ -91,7 +122,10 @@ export class AutoNodeServerAdapter implements ServerAdapter {
     return this.resolvedEngine;
   }
 
-  async listen(dispatcher: RequestDispatcher, options: ServeOptions = {}): Promise<RunningServer> {
+  async listen(
+    dispatcher: RequestDispatcher,
+    options: NodeHttpServerOptions = {},
+  ): Promise<NodeRunningServer> {
     const workerInfo = getHttpWorkerInfo();
     const isWorker = workerInfo.isWorker || cluster.isWorker;
     const workers = resolveWorkerCount(
@@ -102,10 +136,17 @@ export class AutoNodeServerAdapter implements ServerAdapter {
       const host = options.host ?? "127.0.0.1";
       const port = options.port ?? 8000;
       const defaultEngine =
-        process.env["HTTP_ENGINE"]?.toLowerCase() === "node" ? "node:http" : "uWebSockets.js";
+        process.env["HTTP_ENGINE"]?.toLowerCase() === "node" || options.reverb
+          ? "node:http"
+          : "uWebSockets.js";
       const running = await startNodeClusterPrimary(defaultEngine, host, port, workers, options);
       this.resolvedEngine = running.engine;
       return running;
+    }
+
+    if (options.reverb) {
+      this.resolvedEngine = "node:http";
+      return new NodeHttpServerAdapter().listen(dispatcher, options);
     }
 
     if (process.env["HTTP_ENGINE"]?.toLowerCase() !== "node") {
