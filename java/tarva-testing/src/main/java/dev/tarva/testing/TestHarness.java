@@ -10,6 +10,7 @@ import dev.tarva.httpclient.HttpFake;
 import dev.tarva.mail.MailFake;
 import dev.tarva.notification.NotificationFake;
 import dev.tarva.oauth.OAuthFake;
+import dev.tarva.oidc.OidcFake;
 import dev.tarva.process.ProcessFake;
 import dev.tarva.queue.QueueFake;
 import dev.tarva.storage.StorageFake;
@@ -71,7 +72,9 @@ public final class TestHarness implements AutoCloseable {
   }
 
   public HttpFake fakeHttp() {
-    return HttpFake.on(app);
+    HttpFake fake = HttpFake.on(app);
+    closables.add(() -> HttpFake.reset(app));
+    return fake;
   }
 
   public QueueFake fakeQueue() {
@@ -122,8 +125,16 @@ public final class TestHarness implements AutoCloseable {
     return fake;
   }
 
+  public OidcFake fakeOidc() {
+    OidcFake fake = OidcFake.on(app);
+    closables.add(fake);
+    return fake;
+  }
+
   public ProcessFake fakeProcesses() {
-    return ProcessFake.on(app);
+    ProcessFake fake = ProcessFake.on(app);
+    closables.add(() -> ProcessFake.reset(app));
+    return fake;
   }
 
   @Override

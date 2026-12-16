@@ -153,6 +153,10 @@ final class ModelTestDb implements AutoCloseable {
       t.uuid("replaced_by").nullable();
       t.binary("fingerprint").nullable();
     });
+    schema.create("ulid_items", t -> {
+      t.ulid("id").primary();
+      t.string("label");
+    });
   }
 
   @Override

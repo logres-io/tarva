@@ -9,6 +9,7 @@ import dev.tarva.foundation.Redirect;
 import dev.tarva.hash.Hash;
 import dev.tarva.hash.Hasher;
 import dev.tarva.http.Response;
+import dev.tarva.session.Session;
 import dev.tarva.session.SessionManager;
 import dev.tarva.testing.MutableClock;
 import dev.tarva.testing.TestClient;
@@ -245,6 +246,43 @@ class AuthAndPoliciesTest {
       });
     } finally {
       app.close();
+    }
+  }
+
+  @Test
+  void redirectIntendedRejectsBackslashProtocolRelativeExternalAndControlCharUrls() {
+    try (Application app = Application.configure(Env.of(Map.of(
+            "APP_KEY", Encrypter.generateKey(),
+            "APP_ENV", "testing",
+            "APP_URL", "http://localhost",
+            "SESSION_DRIVER", "memory")))
+        .withServices(Encrypter.KEY, Encrypter::boot)
+        .withServices(SessionManager.KEY, SessionManager::boot)
+        .withMiddleware(m -> m.webDefaults())
+        .withRouting(r -> r.middleware("web").group(web -> {
+          web.post("/set-intended", req -> {
+            Session.current().put(Auth.SESSION_INTENDED_URL, req.text());
+            return Response.text("saved");
+          });
+          web.get("/finish-login", req -> Auth.redirectIntended("/dashboard"));
+        }))
+        .build()) {
+      TestClient browser = TestClient.of(app);
+
+      browser.post("/set-intended", "/\\evil.com").assertOk();
+      browser.get("/finish-login").assertRedirect("/dashboard");
+
+      browser.post("/set-intended", "//evil.com").assertOk();
+      browser.get("/finish-login").assertRedirect("/dashboard");
+
+      browser.post("/set-intended", "https://evil.com").assertOk();
+      browser.get("/finish-login").assertRedirect("/dashboard");
+
+      browser.post("/set-intended", "/dashboard\r\nSet-Cookie: evil=1").assertOk();
+      browser.get("/finish-login").assertRedirect("/dashboard");
+
+      browser.post("/set-intended", "/dashboard?tab=1").assertOk();
+      browser.get("/finish-login").assertRedirect("/dashboard?tab=1");
     }
   }
 }

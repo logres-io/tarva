@@ -1,6 +1,7 @@
 import {
   createCipheriv,
   createDecipheriv,
+  createHash,
   createHmac,
   randomBytes,
   scrypt as scryptCb,
@@ -191,13 +192,6 @@ export const SignedUrl = {
 
 export function sha256Hex(data: Uint8Array | string): string {
   const bytes = typeof data === "string" ? UTF8_ENC.encode(data) : data;
-  return createHmac("sha256", "").constructor
-    ? createHashHex(bytes)
-    : "";
-}
-
-import { createHash } from "node:crypto";
-function createHashHex(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 

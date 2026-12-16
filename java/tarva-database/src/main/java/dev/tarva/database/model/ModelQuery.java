@@ -623,6 +623,13 @@ public final class ModelQuery<T> {
     return loaded(query.first(meta));
   }
 
+  /// The first matching model, or `null` when there is none.
+  public @Nullable T firstOrNull() {
+    applyTrashedScope();
+    T found = query.firstOrNull(meta);
+    return found == null ? null : loaded(found);
+  }
+
   /// The model with this key (in the model's key column, whatever its name or type);
   /// [NotFoundException] when there is none.
   public T find(Object id) {

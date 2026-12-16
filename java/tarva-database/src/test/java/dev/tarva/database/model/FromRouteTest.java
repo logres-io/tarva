@@ -6,6 +6,7 @@ import dev.tarva.database.DB;
 import dev.tarva.database.Values;
 import dev.tarva.http.Response;
 import dev.tarva.routing.Router;
+import dev.tarva.support.Str;
 import dev.tarva.testing.TestClient;
 import java.util.Map;
 import java.util.UUID;
@@ -36,6 +37,8 @@ class FromRouteTest {
         request -> Response.json(Models.fromRouteBy(Tag.class, "name", Tag_.NAME)));
     router.get("/tokens/{token}", request -> Response.json(
         Map.of("name", Models.fromRoute(ApiToken.class, "token").name())));
+    router.get("/ulid-items/{item}", request -> Response.json(
+        Models.fromRoute(UlidItem.class, "item")));
   }
 
   @Test
@@ -52,6 +55,18 @@ class FromRouteTest {
   void aKeyThatDoesNotParseIsNotFound() {
     http.get("/posts/abc").assertNotFound();
     http.get("/tokens/not-a-uuid").assertNotFound();
+    http.get("/ulid-items/not-a-ulid").assertNotFound();
+    http.get("/ulid-items/8ZZZZZZZZZZZZZZZZZZZZZZZZZ").assertNotFound();
+  }
+
+  @Test
+  void aUlidKeyIsParsed() throws Exception {
+    UlidItem created = t.call(() -> Models.create(UlidItem.class, Values.of(UlidItem_.LABEL, "Alpha")));
+    http.get("/ulid-items/" + created.id())
+        .assertOk()
+        .assertJsonPath("id", created.id())
+        .assertJsonPath("label", "Alpha");
+    http.get("/ulid-items/" + Str.ulid(t.clock)).assertNotFound();
   }
 
   @Test

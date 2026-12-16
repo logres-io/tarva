@@ -2,12 +2,14 @@ package dev.tarva.http.vertx;
 
 import dev.tarva.broadcast.BroadcastHub;
 import dev.tarva.broadcast.BroadcastManager;
+import dev.tarva.broadcast.BroadcastMessage;
 import dev.tarva.broadcast.Channel;
 import dev.tarva.broadcast.PresenceMember;
 import dev.tarva.json.Json;
 import io.vertx.core.Context;
 import io.vertx.core.http.ServerWebSocket;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -147,7 +149,9 @@ final class ReverbWebSocket {
         map.put(e.getKey(), Json.mapper().treeToValue(e.getValue(), Object.class));
       }
     }
-    manager.hub().deliverToChannel(channelName, event, map, subscriber.socketId());
+    manager.publish(
+        new BroadcastMessage(List.of(channelName), event, map, subscriber.socketId()),
+        true);
   }
 
   private static @Nullable JsonNode parseData(@Nullable JsonNode raw) {

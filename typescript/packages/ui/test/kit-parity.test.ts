@@ -47,4 +47,18 @@ describe("@tarva/ui — Kit Parity & kit.css Alignment", () => {
     assert.ok(page.includes("/tasks?page=1"));
     assert.ok(page.includes("/tasks?page=3"));
   });
+
+  it("renders Kit.dialog with native form[method=dialog] and zero inline on* event handlers (ViewCsp compliant)", () => {
+    const dialogHtml = Kit.dialog({
+      id: "delete-modal",
+      title: "Delete Record",
+      body: html`<p>Are you sure?</p>`,
+      footer: Kit.button({ label: "Delete", variant: "destructive" }),
+    }).value;
+
+    assert.ok(dialogHtml.includes('<form method="dialog"'));
+    assert.ok(dialogHtml.includes('type="submit"'));
+    assert.ok(!/\bonclick\s*=/i.test(dialogHtml), "Kit.dialog must not contain inline onclick=");
+    assert.ok(!/\bon[a-z]+\s*=/i.test(dialogHtml), "Kit.dialog must not contain any inline on*= handlers");
+  });
 });

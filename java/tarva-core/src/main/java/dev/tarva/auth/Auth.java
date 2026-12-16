@@ -202,11 +202,24 @@ public final class Auth {
   public static Response redirectIntended(String fallback) {
     if (Session.isBound()) {
       String intended = Session.current().pull(SESSION_INTENDED_URL, String.class);
-      if (intended != null && intended.startsWith("/") && !intended.startsWith("//")) {
+      if (isSafeRelativeRedirect(intended)) {
         return Redirect.to(intended);
       }
     }
     return Redirect.to(fallback);
+  }
+
+  static boolean isSafeRelativeRedirect(@Nullable String url) {
+    if (url == null || !url.startsWith("/") || url.startsWith("//")) {
+      return false;
+    }
+    for (int i = 0; i < url.length(); i++) {
+      char c = url.charAt(i);
+      if (c == '\\' || c == '\r' || c == '\n' || c < 0x20 || c == 0x7F) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /// [#redirectIntended(String)] falling back to a named route.

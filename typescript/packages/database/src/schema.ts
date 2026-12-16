@@ -1,3 +1,4 @@
+import { Current, SystemClock, type Clock } from "@tarva/core";
 import type { Database } from "./database.js";
 import { quoteIdent, type SqlDialect, type SqlValue } from "./driver.js";
 
@@ -293,6 +294,7 @@ export class Migrator {
     private readonly db: Database,
     private readonly migrations: readonly Migration[],
     private readonly tableName = "tarva_migrations",
+    private readonly clock?: Clock,
   ) {
     this.schema = new Schema(db);
   }
@@ -321,13 +323,14 @@ export class Migrator {
     return this.migrations.filter((m) => !done.has(m.id));
   }
 
-  async migrate(): Promise<readonly string[]> {
+  async migrate(clock?: Clock): Promise<readonly string[]> {
     await this.ensureTable();
     const todo = await this.pending();
     if (todo.length === 0) return [];
     const maxBatch = (await this.db.table(this.tableName).max("batch")) ?? 0;
     const batch = maxBatch + 1;
     const ran: string[] = [];
+    const activeClock = clock ?? this.clock ?? (Current.hasApp() ? Current.app().clock : SystemClock);
 
     for (const m of todo) {
       await this.db.transaction(async () => {
@@ -335,7 +338,7 @@ export class Migrator {
         await this.db.table(this.tableName).insert({
           id: m.id,
           batch,
-          applied_at: new Date().toISOString(),
+          applied_at: activeClock.now().toISOString(),
         });
       });
       ran.push(m.id);

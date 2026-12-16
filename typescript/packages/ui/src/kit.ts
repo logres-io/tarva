@@ -345,7 +345,7 @@ export const Kit = {
     return html`<dialog id="${opts.id}" class="rounded-xl border border-border bg-card shadow-xs" style="padding:1.25rem;max-width:32rem;width:90%;">
   <header style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;">
     <h3 style="margin:0;font-size:1rem;font-weight:600;">${opts.title}</h3>
-    <button type="button" onclick="this.closest('dialog').close()" style="border:none;background:transparent;cursor:pointer;font-size:1rem;">✕</button>
+    <form method="dialog" style="margin:0;"><button type="submit" aria-label="Close" style="border:none;background:transparent;cursor:pointer;font-size:1rem;">✕</button></form>
   </header>
   <div>${opts.body}</div>
   ${opts.footer ? html`<footer style="display:flex;justify-content:flex-end;gap:0.5rem;margin-top:1rem;">${opts.footer}</footer>` : ""}

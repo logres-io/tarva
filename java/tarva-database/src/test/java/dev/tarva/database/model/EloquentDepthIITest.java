@@ -127,7 +127,41 @@ final class EloquentDepthIITest {
             assertThat(top1PerCustomer).hasSize(2);
             assertThat(top1PerCustomer.get(0).doubleValue("amount")).isEqualTo(50.0);
             assertThat(top1PerCustomer.get(1).doubleValue("amount")).isEqualTo(90.0);
+
+            // 5. Empty-result regression checks for morphOne, morphTo, latestOfMany, oldestOfMany
+            ShopCustomer emptyCustomer =
+                Models.create(ShopCustomer.class, Values.of(ShopCustomer_.NAME, "NoOrders"));
+            assertThat(
+                    Models.latestOfMany(
+                        emptyCustomer, ShopOrder.class, ShopOrder_.CUSTOMER_ID, ShopOrder_.AMOUNT))
+                .isNull();
+            assertThat(
+                    Models.oldestOfMany(
+                        emptyCustomer, ShopOrder.class, ShopOrder_.CUSTOMER_ID, ShopOrder_.AMOUNT))
+                .isNull();
+            assertThat(Models.morphOne(o2, MorphComment.class, "commentable", morphs)).isNull();
+
+            Models.query(ShopOrder.class).whereEq(ShopOrder_.ID, o1.id()).forceDelete();
+            assertThat(Models.morphTo(c1, "commentable", morphs)).isNull();
           });
+    }
+  }
+
+  @Test
+  void hasOneThroughReturnsNullWhenEmptyAndModelWhenPresent() throws Exception {
+    try (ModelTestDb t = ModelTestDb.open()) {
+      t.run(() -> {
+        Blog.seed();
+        User ada = Models.find(User.class, 1L);
+        User cy = Models.find(User.class, 3L);
+
+        Comment found = Models.hasOneThrough(ada, Comment.class, Post.class, "user_id", "post_id");
+        assertThat(found).isNotNull();
+        assertThat(found.postId()).isEqualTo(1L);
+
+        Comment missing = Models.hasOneThrough(cy, Comment.class, Post.class, "user_id", "post_id");
+        assertThat(missing).isNull();
+      });
     }
   }
 }

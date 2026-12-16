@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ValidationException } from "@tarva/core";
+import { TarvaRequest, ValidationException } from "@tarva/core";
 import { Schema } from "@tarva/database";
 import { openSqlite } from "@tarva/runtime";
-import { Rules, validate, validateAsync } from "@tarva/security";
+import { Rules, defineFormRequest, validate, validateAsync } from "@tarva/security";
 
 describe("@tarva/security — Full Validation Rules Catalog & Async DB Rules", () => {
   it("validates string, network, format, date, numeric, conditional, array, and transform rules", () => {
@@ -125,5 +125,55 @@ describe("@tarva/security — Full Validation Rules Catalog & Async DB Rules", (
     } finally {
       await db.close();
     }
+  });
+
+  it("defineFormRequest reads query parameters, form bodies, JSON bodies, and wires errorBag", async () => {
+    const SearchRequest = defineFormRequest({
+      authorize: () => true,
+      errorBag: "searchForm",
+      rules: {
+        q: Rules.string({ min: 2, trim: true }),
+        page: Rules.number({ integer: true, min: 1 }),
+        tags: Rules.optional(Rules.array(Rules.alpha())),
+      },
+    });
+
+    // Query parameters (single + repeated)
+    const queryReq = TarvaRequest.of("GET", "/search?q=%20tarva%20&page=3&tags=ts&tags=bun");
+    const fromQuery = await SearchRequest.validate(queryReq);
+    assert.equal(fromQuery.q, "tarva");
+    assert.equal(fromQuery.page, 3);
+    assert.deepEqual(fromQuery.tags, ["ts", "bun"]);
+
+    // Form-urlencoded body merged with query params (form overrides query)
+    const formReq = TarvaRequest.of("POST", "/search?q=fallback&page=2", {
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new TextEncoder().encode("q=from-form"),
+    });
+    const fromForm = await SearchRequest.validate(formReq);
+    assert.equal(fromForm.q, "from-form");
+    assert.equal(fromForm.page, 2);
+
+    // JSON body
+    const jsonReq = TarvaRequest.of("POST", "/search", {
+      headers: { "content-type": "application/json" },
+      body: new TextEncoder().encode(JSON.stringify({ q: "from-json", page: 5 })),
+    });
+    const fromJson = await SearchRequest.validate(jsonReq);
+    assert.equal(fromJson.q, "from-json");
+    assert.equal(fromJson.page, 5);
+
+    // Validation failure wires errorBag onto ValidationException
+    const invalidReq = TarvaRequest.of("GET", "/search?q=x&page=0");
+    await assert.rejects(
+      () => SearchRequest.validate(invalidReq),
+      (err: unknown) => {
+        assert.ok(err instanceof ValidationException);
+        assert.equal(err.errorBag, "searchForm");
+        assert.ok(err.errors["q"]);
+        assert.ok(err.errors["page"]);
+        return true;
+      },
+    );
   });
 });

@@ -30,4 +30,10 @@ public final class ProcessService {
       this.fake = newFake;
     }
   }
+
+  void replaceFake(@Nullable ProcessFake newFake) {
+    synchronized (lock) {
+      this.fake = newFake;
+    }
+  }
 }

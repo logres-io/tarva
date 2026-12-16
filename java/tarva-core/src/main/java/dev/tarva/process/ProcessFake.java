@@ -26,6 +26,11 @@ public final class ProcessFake {
     return fake;
   }
 
+  /// Removes any installed [ProcessFake] from `app`.
+  public static void reset(Application app) {
+    app.run(() -> ProcessService.KEY.get().replaceFake(null));
+  }
+
   public static FakeProcessResult result() {
     return FakeProcessResult.ok();
   }

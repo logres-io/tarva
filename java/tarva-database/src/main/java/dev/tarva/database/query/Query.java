@@ -968,6 +968,16 @@ public final class Query {
     return one(mapper, grammar.select(this, 1));
   }
 
+  /// The first row, or `null` when there is none.
+  public <T> @Nullable T firstOrNull(Class<T> type) {
+    return firstOrNull(RowMapper.of(type));
+  }
+
+  public <T extends @Nullable Object> @Nullable T firstOrNull(RowMapper<T> mapper) {
+    List<T> rows = run(mapper, grammar.select(this, 1));
+    return rows.isEmpty() ? null : rows.getFirst();
+  }
+
   /// The row whose `id` is `id`; [NotFoundException] when there is none.
   public <T> T find(Class<T> type, Object id) {
     return find(RowMapper.of(type), id);

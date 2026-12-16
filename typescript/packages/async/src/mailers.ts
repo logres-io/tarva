@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
-import { Current } from "@tarva/core";
+import { Current, SystemClock, type Clock } from "@tarva/core";
 import { Schema, type Database } from "@tarva/database";
 import { signAwsRequest, type AwsCredentials } from "./aws-sigv4.js";
 import type { MailMessage, Mailer } from "./storage-mail.js";
@@ -15,20 +15,21 @@ export interface SmtpMailerOptions {
   readonly password?: string;
   readonly defaultFrom?: string;
   readonly ehloDomain?: string;
+  readonly clock?: Clock;
 }
 
 function sanitizeHeader(v: string): string {
   return v.replace(/[\r\n]+/g, " ").trim();
 }
 
-function formatRfc5322(msg: MailMessage, defaultFrom: string): string {
+function formatRfc5322(msg: MailMessage, defaultFrom: string, now: Date): string {
   const from = sanitizeHeader(msg.from ?? defaultFrom);
   const to = msg.to.map(sanitizeHeader).join(", ");
   const headers: string[] = [
     `From: ${from}`,
     `To: ${to}`,
     `Subject: ${sanitizeHeader(msg.subject)}`,
-    `Date: ${new Date().toUTCString()}`,
+    `Date: ${now.toUTCString()}`,
     `Message-ID: <${randomUUID()}@tarva.local>`,
     "MIME-Version: 1.0",
   ];
@@ -65,7 +66,11 @@ function formatRfc5322(msg: MailMessage, defaultFrom: string): string {
  * Zero-dependency pure-TypeScript SMTP client (`EHLO`, `STARTTLS`, `AUTH PLAIN`, `DATA`).
  */
 export class SmtpMailer implements Mailer {
-  constructor(private readonly opts: SmtpMailerOptions) {}
+  private readonly clock?: Clock;
+
+  constructor(private readonly opts: SmtpMailerOptions, clock?: Clock) {
+    this.clock = clock ?? opts.clock;
+  }
 
   async send(message: MailMessage): Promise<void> {
     const port = this.opts.port ?? (this.opts.secure ? 465 : 587);
@@ -157,8 +162,10 @@ export class SmtpMailer implements Mailer {
       for (const rcpt of [...message.to, ...(message.cc ?? [])]) {
         await expect(`RCPT TO:<${sanitizeHeader(rcpt)}>`, [250, 251]);
       }
+      const activeClock =
+        this.clock ?? (Current.hasApp() ? Current.app().clock : SystemClock);
       await expect("DATA", [354]);
-      await expect(formatRfc5322(message, defaultFrom), [250]);
+      await expect(formatRfc5322(message, defaultFrom, activeClock.now()), [250]);
       await expect("QUIT", [221, 250]);
     } finally {
       sock.destroy();

@@ -1,4 +1,4 @@
-import { createPublicKey, createVerify, randomBytes, type JsonWebKey } from "node:crypto";
+import { createHash, createPublicKey, createVerify, randomBytes, type JsonWebKey } from "node:crypto";
 import { Current, HttpException } from "@tarva/core";
 import type { SigningKeyRing } from "./pq.js";
 import type { WorkforcePrincipal } from "./principal.js";
@@ -103,6 +103,7 @@ export class OidcProvider {
     const state = randomBytes(24).toString("base64url");
     const nonce = randomBytes(24).toString("base64url");
     const codeVerifier = randomBytes(32).toString("base64url");
+    const codeChallenge = createHash("sha256").update(codeVerifier).digest("base64url");
     const u = new URL(this.config.authorizationEndpoint);
     u.searchParams.set("response_type", "code");
     u.searchParams.set("client_id", this.config.clientId);
@@ -110,6 +111,8 @@ export class OidcProvider {
     u.searchParams.set("scope", (this.config.scopes ?? ["openid", "profile", "email"]).join(" "));
     u.searchParams.set("state", state);
     u.searchParams.set("nonce", nonce);
+    u.searchParams.set("code_challenge", codeChallenge);
+    u.searchParams.set("code_challenge_method", "S256");
     return { url: u.toString(), state, nonce, codeVerifier };
   }
 

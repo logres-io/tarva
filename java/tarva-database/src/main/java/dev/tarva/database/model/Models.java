@@ -112,14 +112,23 @@ public final class Models {
   }
 
   /// The model of the route parameter `param` (`/posts/{post}`), by key. A value that is not a
-  /// key (not a number, or not a UUID) or names no row is a [NotFoundException], so the
-  /// request answers 404.
+  /// key (not a number, not a UUID, or not a ULID) or names no row is a [NotFoundException], so
+  /// the request answers 404.
   public static <T> T fromRoute(Class<T> type, String param) {
     ModelMeta<T> meta = ModelMeta.of(type);
     String value = Current.request().param(param);
     Object key;
     try {
-      key = meta.keyType() == KeyType.UUID ? UUID.fromString(value) : Long.parseLong(value);
+      key = switch (meta.keyType()) {
+        case UUID -> UUID.fromString(value);
+        case ULID -> {
+          if (!Str.isUlid(value)) {
+            throw new NotFoundException();
+          }
+          yield value;
+        }
+        case LONG -> Long.parseLong(value);
+      };
     } catch (IllegalArgumentException e) {
       throw new NotFoundException();
     }
@@ -1166,7 +1175,7 @@ public final class Models {
   /// Polymorphic `morphOne` lookup returning the first matching model or `null`.
   public static <P, R> @Nullable R morphOne(
       P parent, Class<R> relatedType, String morphName, MorphMap morphMap) {
-    return morphMany(parent, relatedType, morphName, morphMap).first();
+    return morphMany(parent, relatedType, morphName, morphMap).firstOrNull();
   }
 
   /// Creates a polymorphic child record automatically populating `<morphName>_type` and
@@ -1194,7 +1203,7 @@ public final class Models {
     if (targetType == null) {
       return null;
     }
-    return query(targetType).where(ModelMeta.of(targetType).keyColumn(), "=", idObj).first();
+    return query(targetType).where(ModelMeta.of(targetType).keyColumn(), "=", idObj).firstOrNull();
   }
 
   /// `hasManyThrough` query from `parent` to `targetType` through intermediate model `throughType`
@@ -1228,7 +1237,7 @@ public final class Models {
       Class<I> throughType,
       String firstKey,
       String secondKey) {
-    return hasManyThrough(parent, targetType, throughType, firstKey, secondKey).first();
+    return hasManyThrough(parent, targetType, throughType, firstKey, secondKey).firstOrNull();
   }
 
   /// `latestOfMany`: returns the single related row with the highest value in `orderColumn`.
@@ -1236,7 +1245,7 @@ public final class Models {
       P parent, Class<R> relatedType, String foreignKey, String orderColumn) {
     ModelMeta<P> parentMeta = metaOf(parent);
     Object key = Keys.savedKey(parentMeta, parent, "query latestOfMany");
-    return query(relatedType).where(foreignKey, "=", key).orderByDesc(orderColumn).first();
+    return query(relatedType).where(foreignKey, "=", key).orderByDesc(orderColumn).firstOrNull();
   }
 
   /// `oldestOfMany`: returns the single related row with the lowest value in `orderColumn`.
@@ -1244,7 +1253,7 @@ public final class Models {
       P parent, Class<R> relatedType, String foreignKey, String orderColumn) {
     ModelMeta<P> parentMeta = metaOf(parent);
     Object key = Keys.savedKey(parentMeta, parent, "query oldestOfMany");
-    return query(relatedType).where(foreignKey, "=", key).orderBy(orderColumn).first();
+    return query(relatedType).where(foreignKey, "=", key).orderBy(orderColumn).firstOrNull();
   }
 
   /// Loads a `@BelongsToMany` relationship together with extra `pivotColumns` from the pivot table

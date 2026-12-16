@@ -23,7 +23,11 @@ import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.Signature;
+import java.security.interfaces.ECPublicKey;
+import java.security.interfaces.EdECPublicKey;
 import java.security.interfaces.RSAPublicKey;
+import java.security.spec.ECGenParameterSpec;
+import java.security.spec.EdECPoint;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.Base64;
@@ -199,6 +203,320 @@ final class EnterpriseOidcTest {
             .assertSee("fake-sub");
       }
     }
+  }
+
+  @Test
+  void verifiesStandardRfc8037Ed25519JwkAndAdditionalRsaAndEcAlgorithms() throws Exception {
+    OidcProviderConfig cfg = OidcProviderConfig.generic(
+        "acme", "https://idp.acme.test", "client-123", "secret", "https://app.test/cb");
+
+    // 1. Standard RFC 8037 OKP Ed25519 JWK round-trip with real JDK Ed25519 KeyPairGenerator
+    KeyPair edPair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+    EdECPublicKey edPub = (EdECPublicKey) edPair.getPublic();
+    byte[] rawEd32 = encodeEd25519Point(edPub.getPoint());
+    byte[] spki = edPub.getEncoded();
+    assertThat(spki).hasSize(44);
+    byte[] spkiTail = new byte[32];
+    System.arraycopy(spki, 12, spkiTail, 0, 32);
+    assertThat(rawEd32).isEqualTo(spkiTail);
+
+    JsonNode edJwks = Json.tree(Json.bytes(Map.of(
+        "keys",
+        List.of(Map.of(
+            "kty", "OKP",
+            "crv", "Ed25519",
+            "kid", "ed-1",
+            "alg", "EdDSA",
+            "x", B64.encodeToString(rawEd32))))));
+    String edToken = signJwt(
+        "EdDSA",
+        "ed-1",
+        "Ed25519",
+        edPair,
+        Map.of(
+            "iss", "https://idp.acme.test",
+            "aud", "client-123",
+            "sub", "ed-user",
+            "email", "ed@acme.test",
+            "exp", NOW.plusSeconds(300).getEpochSecond()));
+    OidcIdentity edIdentity = OidcJwksVerifier.verifyIdToken(
+        cfg, "https://idp.acme.test", null, edToken, "at", edJwks, CLOCK);
+    assertThat(edIdentity.subject()).isEqualTo("ed-user");
+
+    // 2. RS384 & RS512
+    KeyPairGenerator rsaGen = KeyPairGenerator.getInstance("RSA");
+    rsaGen.initialize(2048);
+    KeyPair rsa = rsaGen.generateKeyPair();
+    RSAPublicKey rsaPub = (RSAPublicKey) rsa.getPublic();
+    JsonNode rs384Jwks = Json.tree(Json.bytes(Map.of(
+        "keys",
+        List.of(Map.of(
+            "kty", "RSA",
+            "kid", "rsa-384",
+            "alg", "RS384",
+            "n", b64Unsigned(rsaPub.getModulus()),
+            "e", b64Unsigned(rsaPub.getPublicExponent()))))));
+    String rs384Token = signJwt(
+        "RS384",
+        "rsa-384",
+        "SHA384withRSA",
+        rsa,
+        Map.of(
+            "iss", "https://idp.acme.test",
+            "aud", "client-123",
+            "sub", "rsa384-user",
+            "exp", NOW.plusSeconds(300).getEpochSecond()));
+    assertThat(OidcJwksVerifier.verifyIdToken(
+            cfg, "https://idp.acme.test", null, rs384Token, "at", rs384Jwks, CLOCK).subject())
+        .isEqualTo("rsa384-user");
+
+    JsonNode rs512Jwks = Json.tree(Json.bytes(Map.of(
+        "keys",
+        List.of(Map.of(
+            "kty", "RSA",
+            "kid", "rsa-512",
+            "alg", "RS512",
+            "n", b64Unsigned(rsaPub.getModulus()),
+            "e", b64Unsigned(rsaPub.getPublicExponent()))))));
+    String rs512Token = signJwt(
+        "RS512",
+        "rsa-512",
+        "SHA512withRSA",
+        rsa,
+        Map.of(
+            "iss", "https://idp.acme.test",
+            "aud", "client-123",
+            "sub", "rsa512-user",
+            "exp", NOW.plusSeconds(300).getEpochSecond()));
+    assertThat(OidcJwksVerifier.verifyIdToken(
+            cfg, "https://idp.acme.test", null, rs512Token, "at", rs512Jwks, CLOCK).subject())
+        .isEqualTo("rsa512-user");
+
+    // 3. ES256, ES384, ES512
+    assertEcRoundTrip(cfg, "secp256r1", "P-256", "ES256", "SHA256withECDSAinP1363Format", "ec-256");
+    assertEcRoundTrip(cfg, "secp384r1", "P-384", "ES384", "SHA384withECDSAinP1363Format", "ec-384");
+    assertEcRoundTrip(cfg, "secp521r1", "P-521", "ES512", "SHA512withECDSAinP1363Format", "ec-512");
+  }
+
+  @Test
+  void rejectsInvalidClaimsAzpAlgNoneTamperedSignaturesAndAlgMismatch() throws Exception {
+    KeyPairGenerator kpg = KeyPairGenerator.getInstance("RSA");
+    kpg.initialize(2048);
+    KeyPair rsa = kpg.generateKeyPair();
+    RSAPublicKey pub = (RSAPublicKey) rsa.getPublic();
+    JsonNode jwks = Json.tree(Json.bytes(Map.of(
+        "keys",
+        List.of(Map.of(
+            "kty", "RSA",
+            "kid", "k1",
+            "alg", "RS256",
+            "n", b64Unsigned(pub.getModulus()),
+            "e", b64Unsigned(pub.getPublicExponent()))))));
+    OidcProviderConfig cfg = OidcProviderConfig.generic(
+        "acme", "https://idp.acme.test", "client-123", "secret", "https://app.test/cb");
+
+    // Expired exp (beyond 60s skew)
+    String expired = signRs256(rsa, "k1", Map.of(
+        "iss", "https://idp.acme.test",
+        "aud", "client-123",
+        "sub", "u1",
+        "exp", NOW.minusSeconds(120).getEpochSecond()));
+    assertThatThrownBy(() -> OidcJwksVerifier.verifyIdToken(
+            cfg, "https://idp.acme.test", null, expired, "at", jwks, CLOCK))
+        .isInstanceOf(OidcException.class)
+        .hasMessageContaining("expired");
+
+    // Wrong aud
+    String wrongAud = signRs256(rsa, "k1", Map.of(
+        "iss", "https://idp.acme.test",
+        "aud", "other-client",
+        "sub", "u1",
+        "exp", NOW.plusSeconds(300).getEpochSecond()));
+    assertThatThrownBy(() -> OidcJwksVerifier.verifyIdToken(
+            cfg, "https://idp.acme.test", null, wrongAud, "at", jwks, CLOCK))
+        .isInstanceOf(OidcException.class)
+        .hasMessageContaining("audience");
+
+    // Multi-aud with valid azp succeeds
+    String multiAudValidAzp = signRs256(rsa, "k1", Map.of(
+        "iss", "https://idp.acme.test",
+        "aud", List.of("client-123", "partner-api"),
+        "azp", "client-123",
+        "sub", "u1",
+        "exp", NOW.plusSeconds(300).getEpochSecond()));
+    assertThat(OidcJwksVerifier.verifyIdToken(
+            cfg, "https://idp.acme.test", null, multiAudValidAzp, "at", jwks, CLOCK).subject())
+        .isEqualTo("u1");
+
+    // Multi-aud missing azp is rejected (OIDC Core §3.1.3.7)
+    String multiAudNoAzp = signRs256(rsa, "k1", Map.of(
+        "iss", "https://idp.acme.test",
+        "aud", List.of("client-123", "partner-api"),
+        "sub", "u1",
+        "exp", NOW.plusSeconds(300).getEpochSecond()));
+    assertThatThrownBy(() -> OidcJwksVerifier.verifyIdToken(
+            cfg, "https://idp.acme.test", null, multiAudNoAzp, "at", jwks, CLOCK))
+        .isInstanceOf(OidcException.class)
+        .hasMessageContaining("azp");
+
+    // Multi-aud with wrong azp is rejected
+    String multiAudWrongAzp = signRs256(rsa, "k1", Map.of(
+        "iss", "https://idp.acme.test",
+        "aud", List.of("client-123", "partner-api"),
+        "azp", "partner-api",
+        "sub", "u1",
+        "exp", NOW.plusSeconds(300).getEpochSecond()));
+    assertThatThrownBy(() -> OidcJwksVerifier.verifyIdToken(
+            cfg, "https://idp.acme.test", null, multiAudWrongAzp, "at", jwks, CLOCK))
+        .isInstanceOf(OidcException.class)
+        .hasMessageContaining("azp");
+
+    // Single-aud with wrong azp is also rejected
+    String singleAudWrongAzp = signRs256(rsa, "k1", Map.of(
+        "iss", "https://idp.acme.test",
+        "aud", "client-123",
+        "azp", "other-client",
+        "sub", "u1",
+        "exp", NOW.plusSeconds(300).getEpochSecond()));
+    assertThatThrownBy(() -> OidcJwksVerifier.verifyIdToken(
+            cfg, "https://idp.acme.test", null, singleAudWrongAzp, "at", jwks, CLOCK))
+        .isInstanceOf(OidcException.class)
+        .hasMessageContaining("azp");
+
+    // Wrong iss
+    String wrongIss = signRs256(rsa, "k1", Map.of(
+        "iss", "https://evil.test",
+        "aud", "client-123",
+        "sub", "u1",
+        "exp", NOW.plusSeconds(300).getEpochSecond()));
+    assertThatThrownBy(() -> OidcJwksVerifier.verifyIdToken(
+            cfg, "https://idp.acme.test", null, wrongIss, "at", jwks, CLOCK))
+        .isInstanceOf(OidcException.class)
+        .hasMessageContaining("issuer");
+
+    // alg: none is rejected
+    String algNone = B64.encodeToString(Json.bytes(Map.of("alg", "none", "kid", "k1", "typ", "JWT")))
+        + "."
+        + B64.encodeToString(Json.bytes(Map.of(
+            "iss", "https://idp.acme.test",
+            "aud", "client-123",
+            "sub", "u1",
+            "exp", NOW.plusSeconds(300).getEpochSecond())))
+        + ".";
+    assertThatThrownBy(() -> OidcJwksVerifier.verifyIdToken(
+            cfg, "https://idp.acme.test", null, algNone, "at", jwks, CLOCK))
+        .isInstanceOf(OidcException.class)
+        .hasMessageContaining("algorithm");
+
+    // Tampered signature
+    String valid = signRs256(rsa, "k1", Map.of(
+        "iss", "https://idp.acme.test",
+        "aud", "client-123",
+        "sub", "u1",
+        "exp", NOW.plusSeconds(300).getEpochSecond()));
+    String tampered = valid.substring(0, valid.length() - 2)
+        + (valid.endsWith("AA") ? "BB" : "AA");
+    assertThatThrownBy(() -> OidcJwksVerifier.verifyIdToken(
+            cfg, "https://idp.acme.test", null, tampered, "at", jwks, CLOCK))
+        .isInstanceOf(OidcException.class)
+        .hasMessageContaining("signature");
+
+    // JWK alg mismatch on standard RSA key (JWK declares RS256, header claims RS384)
+    String rs384AgainstRs256Jwk = signJwt(
+        "RS384",
+        "k1",
+        "SHA384withRSA",
+        rsa,
+        Map.of(
+            "iss", "https://idp.acme.test",
+            "aud", "client-123",
+            "sub", "u1",
+            "exp", NOW.plusSeconds(300).getEpochSecond()));
+    assertThatThrownBy(() -> OidcJwksVerifier.verifyIdToken(
+            cfg, "https://idp.acme.test", null, rs384AgainstRs256Jwk, "at", jwks, CLOCK))
+        .isInstanceOf(OidcException.class)
+        .hasMessageContaining("signature");
+
+    // JWK alg mismatch on custom SPKI key (JWK declares ML-DSA-65, header claims EdDSA)
+    SigningKeyPair pqKey = SigningKeyPair.generate("pq-1", SigningAlgorithm.ML_DSA_65, CLOCK);
+    JsonNode pqJwks = Json.tree(Json.bytes(Map.of("keys", List.of(pqKey.toJwk()))));
+    String headerMismatchPq = B64.encodeToString(Json.bytes(Map.of("alg", "EdDSA", "kid", "pq-1", "typ", "JWT")))
+        + "."
+        + B64.encodeToString(Json.bytes(Map.of(
+            "iss", "https://idp.acme.test",
+            "aud", "client-123",
+            "sub", "u1",
+            "exp", NOW.plusSeconds(300).getEpochSecond())));
+    String mismatchPqToken = headerMismatchPq + "."
+        + B64.encodeToString(pqKey.sign(headerMismatchPq.getBytes(StandardCharsets.US_ASCII)));
+    assertThatThrownBy(() -> OidcJwksVerifier.verifyIdToken(
+            cfg, "https://idp.acme.test", null, mismatchPqToken, "at", pqJwks, CLOCK))
+        .isInstanceOf(OidcException.class)
+        .hasMessageContaining("signature");
+  }
+
+  private static void assertEcRoundTrip(
+      OidcProviderConfig cfg,
+      String stdCurve,
+      String jwkCurve,
+      String jwtAlg,
+      String jcaSigAlg,
+      String kid)
+      throws Exception {
+    KeyPairGenerator kpg = KeyPairGenerator.getInstance("EC");
+    kpg.initialize(new ECGenParameterSpec(stdCurve));
+    KeyPair kp = kpg.generateKeyPair();
+    ECPublicKey pub = (ECPublicKey) kp.getPublic();
+    JsonNode jwks = Json.tree(Json.bytes(Map.of(
+        "keys",
+        List.of(Map.of(
+            "kty", "EC",
+            "crv", jwkCurve,
+            "kid", kid,
+            "alg", jwtAlg,
+            "x", b64Unsigned(pub.getW().getAffineX()),
+            "y", b64Unsigned(pub.getW().getAffineY()))))));
+    String token = signJwt(
+        jwtAlg,
+        kid,
+        jcaSigAlg,
+        kp,
+        Map.of(
+            "iss", "https://idp.acme.test",
+            "aud", "client-123",
+            "sub", "user-" + jwtAlg,
+            "exp", NOW.plusSeconds(300).getEpochSecond()));
+    assertThat(OidcJwksVerifier.verifyIdToken(
+            cfg, "https://idp.acme.test", null, token, "at", jwks, CLOCK).subject())
+        .isEqualTo("user-" + jwtAlg);
+  }
+
+  private static String signJwt(
+      String jwtAlg, String kid, String jcaSigAlg, KeyPair kp, Map<String, Object> claims)
+      throws Exception {
+    String h = B64.encodeToString(Json.bytes(Map.of("alg", jwtAlg, "kid", kid, "typ", "JWT")));
+    String p = B64.encodeToString(Json.bytes(claims));
+    String input = h + "." + p;
+    Signature sig = Signature.getInstance(jcaSigAlg);
+    sig.initSign(kp.getPrivate());
+    sig.update(input.getBytes(StandardCharsets.US_ASCII));
+    return input + "." + B64.encodeToString(sig.sign());
+  }
+
+  private static byte[] encodeEd25519Point(EdECPoint point) {
+    byte[] rawY = point.getY().toByteArray();
+    byte[] be = new byte[32];
+    int srcOffset = rawY.length > 32 ? rawY.length - 32 : 0;
+    int copyLen = Math.min(rawY.length, 32);
+    System.arraycopy(rawY, srcOffset, be, 32 - copyLen, copyLen);
+    byte[] le = new byte[32];
+    for (int i = 0; i < 32; i++) {
+      le[i] = be[31 - i];
+    }
+    if (point.isXOdd()) {
+      le[31] = (byte) (le[31] | 0x80);
+    }
+    return le;
   }
 
   private static String signRs256(KeyPair rsa, String kid, Map<String, Object> claims) throws Exception {

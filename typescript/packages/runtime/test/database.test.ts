@@ -74,9 +74,12 @@ describe("@tarva/database dual-target SQL, Models, Optimistic Locking, and Typed
         },
       ]);
 
-      const ran1 = await migrator.migrate();
+      const migClock = fixedClock("2026-12-16T08:00:00.000Z");
+      const ran1 = await migrator.migrate(migClock);
       assert.deepEqual(ran1, ["001_create_authors", "002_create_posts"]);
-      const ran2 = await migrator.migrate();
+      const migRow = await db.table("tarva_migrations").where("id", "001_create_authors").first();
+      assert.equal(migRow?.["applied_at"], "2026-12-16T08:00:00.000Z");
+      const ran2 = await migrator.migrate(migClock);
       assert.deepEqual(ran2, []);
       assert.equal(await new Schema(db).hasTable("authors"), true);
       assert.equal(await new Schema(db).hasTable("missing_table"), false);

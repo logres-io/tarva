@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import net from "node:net";
 import { describe, it } from "node:test";
+import { fixedClock } from "@tarva/core";
 import { openSqlite } from "@tarva/runtime";
 import {
   BroadcastManager,
@@ -204,8 +205,48 @@ describe("@tarva/async — Redis, AWS SigV4, S3/R2, SMTP/Resend/SES, Notificatio
       const sessions = new RedisSessionStore(client, "sess:");
       await sessions.write("sid-1", { values: { userId: 7 }, flash: {}, csrfToken: "tok" }, 60);
       assert.deepEqual((await sessions.read("sid-1"))?.values, { userId: 7 });
+
+      // Regression: RedisCacheStore.flush() must only delete cache keys, preserving session & queue keys
+      await cache.put("flush-a", 1, 60);
+      await cache.put("flush-b", 2, 60);
+      await q.push({
+        id: "j-keep",
+        queue: "default",
+        jobName: "KeepMe",
+        payload: { ok: true },
+        context: { visible: {}, hidden: {} },
+        attempts: 0,
+        maxAttempts: 3,
+        backoffSeconds: 0,
+        availableAt: Date.now() - 10,
+      });
+      await cache.flush();
+      assert.equal(await cache.get("flush-a"), undefined);
+      assert.equal(await cache.get("flush-b"), undefined);
+      assert.equal(await cache.get("greeting"), undefined);
+      // Session and queue keys in the same Redis DB must survive cache.flush()
+      assert.deepEqual((await sessions.read("sid-1"))?.values, { userId: 7 });
+      assert.equal(await q.size("default"), 1);
+      const keptJob = await q.pop("default", Date.now(), 30_000);
+      assert.equal(keptJob?.id, "j-keep");
+      await q.ack(keptJob!);
+
       await sessions.destroy("sid-1");
       assert.equal(await sessions.read("sid-1"), undefined);
+
+      // Also verify flush() respects RedisClient keyPrefix without double-prefixing
+      const prefixedClient = new RedisClient({ host: "127.0.0.1", port: redisSrv.port, keyPrefix: "app:" });
+      try {
+        const prefixedCache = new RedisCacheStore(prefixedClient, "cache:");
+        const prefixedSessions = new RedisSessionStore(prefixedClient, "sess:");
+        await prefixedCache.put("p1", "val1", 60);
+        await prefixedSessions.write("psid", { values: { ok: true }, flash: {}, csrfToken: "ptok" }, 60);
+        await prefixedCache.flush();
+        assert.equal(await prefixedCache.get("p1"), undefined);
+        assert.deepEqual((await prefixedSessions.read("psid"))?.values, { ok: true });
+      } finally {
+        await prefixedClient.close();
+      }
 
       // RedisBroadcaster live Pub/Sub
       const received: unknown[] = [];
@@ -356,12 +397,14 @@ describe("@tarva/async — Redis, AWS SigV4, S3/R2, SMTP/Resend/SES, Notificatio
     await new Promise<void>((r) => smtpServer.listen(smtpPort, "127.0.0.1", r));
 
     try {
+      const smtpClock = fixedClock("2026-12-16T10:30:00Z");
       const smtp = new SmtpMailer({
         host: "127.0.0.1",
         port: smtpPort,
         username: "demo",
         password: "secret",
         defaultFrom: "hello@tarva.logres.io",
+        clock: smtpClock,
       });
       await smtp.send({
         to: ["andrew@logres.io"],
@@ -371,6 +414,7 @@ describe("@tarva/async — Redis, AWS SigV4, S3/R2, SMTP/Resend/SES, Notificatio
       });
       assert.ok(smtpLog.some((l) => l.startsWith("AUTH PLAIN ")));
       assert.ok(smtpLog.some((l) => l.includes("Subject: Welcome to Tarva")));
+      assert.ok(smtpLog.some((l) => l.includes(`Date: ${smtpClock.now().toUTCString()}`)));
       assert.ok(smtpLog.some((l) => l.includes("<p>Hello HTML</p>")));
     } finally {
       await new Promise<void>((r) => smtpServer.close(() => r()));

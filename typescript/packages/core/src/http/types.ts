@@ -76,8 +76,13 @@ export class HttpException extends Error {
 export class ValidationException extends HttpException {
   readonly isTarvaValidationException = true;
   readonly errors: Readonly<Record<string, readonly string[]>>;
+  readonly errorBag: string;
 
-  constructor(errors: Record<string, string | readonly string[]>, message?: string) {
+  constructor(
+    errors: Record<string, string | readonly string[]>,
+    message?: string,
+    errorBag = "default",
+  ) {
     const normalized: Record<string, readonly string[]> = {};
     let firstMessage = "The given data was invalid.";
     let setFirst = false;
@@ -92,6 +97,7 @@ export class ValidationException extends HttpException {
     super(422, message ?? firstMessage);
     this.name = "ValidationException";
     this.errors = normalized;
+    this.errorBag = errorBag;
   }
 }
 

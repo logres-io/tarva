@@ -3,6 +3,7 @@ import {
   Cookie,
   Current,
   HttpException,
+  Str,
   type CookieOptions,
   type Middleware,
   type TarvaRequest,
@@ -240,37 +241,103 @@ export function startSession(options: SessionMiddlewareOptions): Middleware {
 
 export interface CsrfOptions {
   readonly exceptPaths?: readonly string[];
+  /** Allows requests marked `Sec-Fetch-Site: same-site` (for applications spanning subdomains). */
+  readonly allowSameSite?: boolean;
+  /** Optional cookie attributes for the `XSRF-TOKEN` cookie (`httpOnly` is always `false`). */
+  readonly cookieOptions?: Omit<CookieOptions, "httpOnly" | "maxAgeSeconds">;
 }
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
+function isExcludedPath(path: string, patterns: readonly string[]): boolean {
+  const cleanPath = path.replace(/^\/+/, "");
+  for (const pattern of patterns) {
+    const cleanPattern = pattern.replace(/^\/+/, "");
+    if (cleanPattern.includes("*")) {
+      if (Str.isMatch(cleanPattern, cleanPath)) return true;
+    } else {
+      const trimmed = cleanPattern.replace(/\/+$/, "");
+      if (trimmed === "") {
+        if (cleanPath === "") return true;
+      } else if (cleanPath === trimmed || cleanPath.startsWith(`${trimmed}/`)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function tokenFromRequest(req: TarvaRequest): string | undefined {
+  const headerToken = req.header("x-csrf-token") ?? req.header("x-xsrf-token");
+  if (headerToken) return headerToken;
+  const ct = req.header("content-type")?.toLowerCase() ?? "";
+  if (ct.includes("application/x-www-form-urlencoded")) {
+    const formToken = req.form()["_token"];
+    if (formToken) return formToken;
+  } else if (req.isJson() && req.body.byteLength > 0) {
+    try {
+      const parsed = req.json<Record<string, unknown>>();
+      if (parsed && typeof parsed === "object" && typeof parsed["_token"] === "string") {
+        return parsed["_token"];
+      }
+    } catch {
+      // Malformed JSON body does not supply a CSRF token.
+    }
+  }
+  return undefined;
+}
+
 /**
- * Verifies CSRF token (`X-CSRF-Token`, `X-XSRF-Token`, or `_token` form field)
- * for state-changing session requests. Skips safe methods and Bearer-token API requests.
+ * Verifies CSRF protection for state-changing session requests (matching Tarva Java's
+ * `PreventRequestForgery`):
+ * 1. Passes if `Sec-Fetch-Site` is `same-origin` (or `same-site` when `allowSameSite` is enabled).
+ * 2. Otherwise requires the session CSRF token via `X-CSRF-TOKEN`, `X-XSRF-TOKEN`, or `_token`.
+ *
+ * Skips safe methods, Bearer-token API requests, and segment-boundary / glob `exceptPaths`.
+ * Emits an `XSRF-TOKEN` cookie (`httpOnly: false`) on responses when a session is active.
  */
 export function preventRequestForgery(options: CsrfOptions = {}): Middleware {
   const except = options.exceptPaths ?? [];
+  const allowSameSite = options.allowSameSite ?? false;
 
   return async (req: TarvaRequest, next): Promise<TarvaResponse> => {
-    if (SAFE_METHODS.has(req.method)) return next(req);
     const auth = req.header("authorization");
-    if (auth && auth.toLowerCase().startsWith("bearer ")) return next(req);
-    for (const prefix of except) {
-      if (req.path === prefix || req.path.startsWith(prefix)) return next(req);
+    const isBearer = Boolean(auth && auth.toLowerCase().startsWith("bearer "));
+    const requiresCheck =
+      !SAFE_METHODS.has(req.method) && !isBearer && !isExcludedPath(req.path, except);
+
+    if (requiresCheck) {
+      const session = Session.maybeCurrent();
+      if (!session) {
+        throw new HttpException(419, "Session missing for CSRF verification.");
+      }
+
+      const fetchSite = req.header("sec-fetch-site")?.trim().toLowerCase();
+      const trustedFetchSite =
+        fetchSite === "same-origin" || (allowSameSite && fetchSite === "same-site");
+
+      if (!trustedFetchSite) {
+        const provided = tokenFromRequest(req);
+        if (!provided || !constantTimeEquals(provided, session.csrfToken)) {
+          throw new HttpException(419, "CSRF token mismatch.", [
+            { name: "X-CSRF-Error", value: "token-mismatch" },
+          ]);
+        }
+      }
     }
 
-    const session = Session.maybeCurrent();
-    if (!session) {
-      throw new HttpException(419, "Session missing for CSRF verification.");
+    let res = await next(req);
+    const activeSession = Session.maybeCurrent();
+    if (activeSession) {
+      res = res.withCookie(
+        new Cookie("XSRF-TOKEN", activeSession.csrfToken, {
+          sameSite: "Lax",
+          path: "/",
+          ...options.cookieOptions,
+          httpOnly: false,
+        }),
+      );
     }
-    const headerToken = req.header("x-csrf-token") ?? req.header("x-xsrf-token");
-    let provided = headerToken;
-    if (!provided && req.header("content-type")?.includes("application/x-www-form-urlencoded")) {
-      provided = req.form()["_token"];
-    }
-    if (!provided || !constantTimeEquals(provided, session.csrfToken)) {
-      throw new HttpException(419, "CSRF token mismatch.");
-    }
-    return next(req);
+    return res;
   };
 }

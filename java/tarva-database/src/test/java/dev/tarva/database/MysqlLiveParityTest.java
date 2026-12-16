@@ -10,6 +10,7 @@ import dev.tarva.foundation.Application;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 /// Live MySQL 8.4 / MariaDB integration suite. Runs when `TARVA_TEST_MYSQL_URL` is provided
@@ -19,9 +20,7 @@ final class MysqlLiveParityTest {
   @Test
   void schemaCrudTransactionsUpsertPaginationAndAuthStoresOnLiveMysql() throws Exception {
     String url = System.getenv("TARVA_TEST_MYSQL_URL");
-    if (url == null || url.isBlank()) {
-      return;
-    }
+    Assumptions.assumeTrue(url != null && !url.isBlank(), "TARVA_TEST_MYSQL_URL not set");
     try (Application app = Application.configure(Env.of(Map.of("DATABASE_URL", url)))
         .withServices(Database.KEY, Database::boot)
         .build()) {

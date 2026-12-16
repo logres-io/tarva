@@ -32,6 +32,7 @@ import {
   preventRequestForgery,
   requireScopes,
   requireTwoFactor,
+  sha256Hex,
   startSession,
   verifyWebhookSignature,
   webhookSignatureToHeaders,
@@ -60,6 +61,11 @@ describe("@tarva/security — Crypto, Sessions, Validation, PQ Passport, OIDC, W
     assert.equal(SignedUrl.verify(signed, "signing-secret", now), true);
     assert.equal(SignedUrl.verify(signed, "signing-secret", new Date("2026-12-14T12:06:00Z")), false);
     assert.equal(SignedUrl.verify(signed.replace("id=9", "id=10"), "signing-secret", now), false);
+
+    assert.equal(
+      sha256Hex("hello"),
+      "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+    );
   });
 
   it("handles DatabaseSessionStore, flash, CSRF protection, and FormRequest mandatory authorize()", async () => {
@@ -370,6 +376,17 @@ describe("@tarva/security — Crypto, Sessions, Validation, PQ Passport, OIDC, W
         .build();
 
       await app.call(async () => {
+        // PKCE S256 code_challenge on OidcProvider.beginAuthorization()
+        const authStart = entra.beginAuthorization();
+        const authUrl = new URL(authStart.url);
+        const expectedChallenge = createHash("sha256")
+          .update(authStart.codeVerifier)
+          .digest("base64url");
+        assert.equal(authUrl.searchParams.get("code_challenge"), expectedChallenge);
+        assert.equal(authUrl.searchParams.get("code_challenge_method"), "S256");
+        assert.equal(authUrl.searchParams.get("state"), authStart.state);
+        assert.equal(authUrl.searchParams.get("nonce"), authStart.nonce);
+
         const workforce = entra.verifyIdToken(validIdToken, "n-123");
         assert.equal(workforce.kind, "workforce");
         assert.equal(workforce.tenantId, "tenant-allowed-1");
@@ -425,6 +442,88 @@ describe("@tarva/security — Crypto, Sessions, Validation, PQ Passport, OIDC, W
       (await client.getJson("/admin/vault")).assertStatus(403);
       (await client.postJson("/2fa/confirm", {})).assertOk();
       (await client.getJson("/admin/vault")).assertOk().assertJsonPath("secret", "gold");
+    } finally {
+      await db.close();
+    }
+  });
+
+  it("enforces CSRF exceptPaths segment boundaries, Sec-Fetch-Site, XSRF-TOKEN cookie, and token sources", async () => {
+    const db = await openSqlite(":memory:");
+    try {
+      const store = new DatabaseSessionStore(db);
+      await store.ensureTable();
+
+      const buildApp = (allowSameSite = false) =>
+        Application.configure(Env.of({ APP_ENV: "testing" }))
+          .withMiddleware((m) => {
+            m.group(
+              "web",
+              startSession({ store }),
+              preventRequestForgery({
+                exceptPaths: ["/webhook", "callbacks/*"],
+                allowSameSite,
+              }),
+            );
+          })
+          .withRouting((r) => {
+            r.middleware("web").group((w) => {
+              w.get("/token", () => TarvaResponse.json({ token: Session.current().csrfToken }));
+              w.post("/submit", () => TarvaResponse.json({ ok: true }));
+              w.post("/webhook", () => TarvaResponse.json({ hook: "root" }));
+              w.post("/webhook/stripe", () => TarvaResponse.json({ hook: "stripe" }));
+              w.post("/webhook-admin", () => TarvaResponse.json({ hook: "admin" }));
+              w.post("/callbacks/oauth", () => TarvaResponse.json({ cb: "oauth" }));
+              w.post("/callbacks-evil", () => TarvaResponse.json({ cb: "evil" }));
+            });
+          })
+          .build();
+
+      const client = TestClient.of(buildApp(false));
+      const tokenRes = await client.getJson("/token");
+      tokenRes.assertOk();
+      const { token } = tokenRes.json<{ token: string }>();
+
+      // Response emits XSRF-TOKEN cookie with HttpOnly=false
+      const setCookies = tokenRes.headersAll("set-cookie");
+      const xsrfHeader = setCookies.find((c) => c.startsWith("XSRF-TOKEN="));
+      assert.ok(xsrfHeader, "Expected XSRF-TOKEN Set-Cookie header");
+      assert.ok(xsrfHeader.includes(`XSRF-TOKEN=${token}`));
+      assert.ok(!/;\s*HttpOnly/i.test(xsrfHeader), "XSRF-TOKEN cookie must have HttpOnly=false");
+
+      // exceptPaths: /webhook and /webhook/stripe are exempted, /webhook-admin is NOT!
+      (await client.postJson("/webhook", {})).assertOk();
+      (await client.postJson("/webhook/stripe", {})).assertOk();
+      (await client.postJson("/webhook-admin", {}))
+        .assertStatus(419)
+        .assertHeader("X-CSRF-Error", "token-mismatch");
+
+      // Glob pattern callbacks/* exempts /callbacks/oauth but NOT /callbacks-evil
+      (await client.postJson("/callbacks/oauth", {})).assertOk();
+      (await client.postJson("/callbacks-evil", {})).assertStatus(419);
+
+      // Token sources: _token form field, X-CSRF-TOKEN, and X-XSRF-TOKEN
+      (
+        await client
+          .withHeader("Content-Type", "application/x-www-form-urlencoded")
+          .send("POST", "/submit", new TextEncoder().encode(`_token=${encodeURIComponent(token)}`))
+      ).assertOk();
+      (await client.withHeader("X-CSRF-TOKEN", token).postJson("/submit", {})).assertOk();
+      (await client.withHeader("X-XSRF-TOKEN", token).postJson("/submit", {})).assertOk();
+
+      // Sec-Fetch-Site handling: same-origin accepted, cross-site & same-site rejected by default
+      (await client.withHeader("Sec-Fetch-Site", "same-origin").postJson("/submit", {})).assertOk();
+      (await client.withHeader("Sec-Fetch-Site", "cross-site").postJson("/submit", {}))
+        .assertStatus(419)
+        .assertHeader("X-CSRF-Error", "token-mismatch");
+      (await client.withHeader("Sec-Fetch-Site", "same-site").postJson("/submit", {}))
+        .assertStatus(419);
+
+      // When allowSameSite: true, Sec-Fetch-Site: same-site is accepted
+      const sameSiteClient = TestClient.of(buildApp(true));
+      (await sameSiteClient.getJson("/token")).assertOk();
+      (await sameSiteClient.withHeader("Sec-Fetch-Site", "same-site").postJson("/submit", {})).assertOk();
+      (await sameSiteClient.withHeader("Sec-Fetch-Site", "cross-site").postJson("/submit", {}))
+        .assertStatus(419);
     } finally {
       await db.close();
     }

@@ -9,8 +9,16 @@ import dev.tarva.foundation.Application;
 import dev.tarva.foundation.ServiceKey;
 import dev.tarva.http.Response;
 import dev.tarva.http.UploadedFile;
+import dev.tarva.httpclient.Http;
+import dev.tarva.httpclient.HttpFake;
 import dev.tarva.mail.Mail;
 import dev.tarva.mail.MailFake;
+import dev.tarva.oidc.OidcFake;
+import dev.tarva.oidc.OidcIdentity;
+import dev.tarva.oidc.OidcManager;
+import dev.tarva.oidc.OidcProviderConfig;
+import dev.tarva.process.ProcessFake;
+import dev.tarva.process.Processes;
 import dev.tarva.session.Session;
 import dev.tarva.session.SessionManager;
 import dev.tarva.session.StartSession;
@@ -24,6 +32,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -302,5 +311,67 @@ class TestingSuiteTest {
     UploadedFile doc = UploadedFile.fake("doc", "invoice.pdf", 2);
     assertThat(doc.size()).isEqualTo(2048);
     assertThat(doc.detectedMimeType()).isEqualTo("application/pdf");
+  }
+
+  @Test
+  void testHarnessFakeOidcAndTeardownForHttpAndProcesses() {
+    MutableClock clock = new MutableClock(Instant.parse("2026-06-01T12:00:00Z"));
+    OidcProviderConfig provider = OidcProviderConfig.generic(
+        "entra", "https://idp.acme.test", "client-1", "secret", "https://app.test/sso/cb");
+    OidcManager oidc = new OidcManager(clock).register(provider);
+    Application app = Application.configure()
+        .withClock(clock)
+        .withServices(OidcManager.KEY, ctx -> oidc)
+        .withRouting(r -> {
+          r.get("/sso/cb", req -> {
+            OidcIdentity id = OidcManager.KEY.get().handleCallback("entra", req);
+            return Response.json(Map.of("sub", id.subject(), "email", id.email()));
+          });
+          r.get("/check", req -> Response.json(Map.of(
+              "http", Http.get("https://api.example.test/ping").text(),
+              "proc", Processes.run("echo", "hi").output())));
+        })
+        .build();
+
+    try (TestHarness t = TestHarness.of(app, clock)) {
+      OidcFake oidcFake = t.fakeOidc();
+      oidcFake.respond(
+          "entra",
+          new OidcIdentity(
+              "entra", "https://idp.acme.test", "sub-42", "tid-1",
+              "ada@acme.test", "Ada", Set.of(), Set.of(), Map.of(), "tok", null));
+
+      HttpFake httpFake = t.fakeHttp();
+      httpFake.respond("https://api.example.test/ping", HttpFake.text("pong"));
+
+      ProcessFake procFake = t.fakeProcesses();
+      procFake.respond("echo hi", ProcessFake.result("hello"));
+
+      t.http().get("/sso/cb?code=fake&state=fake")
+          .assertOk()
+          .assertJsonPath("sub", "sub-42")
+          .assertJsonPath("email", "ada@acme.test");
+
+      t.http().get("/check")
+          .assertOk()
+          .assertJsonPath("http", "pong")
+          .assertJsonPath("proc", "hello");
+
+      httpFake.assertSentCount(1);
+      procFake.assertRan("echo hi");
+    }
+
+    // Also verify ProcessFake.reset(app) and HttpFake.reset(app) allow clean re-installation.
+    try (Application resetApp = Application.configure().build()) {
+      HttpFake.on(resetApp);
+      HttpFake.reset(resetApp);
+      HttpFake.on(resetApp).respond("https://example.test/*", HttpFake.text("ok"));
+      HttpFake.reset(resetApp);
+
+      ProcessFake.on(resetApp);
+      ProcessFake.reset(resetApp);
+      ProcessFake.on(resetApp).respond("echo *", ProcessFake.result("ok"));
+      ProcessFake.reset(resetApp);
+    }
   }
 }

@@ -14,6 +14,9 @@ import java.security.spec.ECGenParameterSpec;
 import java.security.spec.ECParameterSpec;
 import java.security.spec.ECPoint;
 import java.security.spec.ECPublicKeySpec;
+import java.security.spec.EdECPoint;
+import java.security.spec.EdECPublicKeySpec;
+import java.security.spec.NamedParameterSpec;
 import java.security.spec.RSAPublicKeySpec;
 import java.time.Instant;
 import java.time.InstantSource;
@@ -25,8 +28,9 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
-/// Pure-JDK OpenID Connect ID token verifier supporting `RS256`, `ES256`, `EdDSA`, and
-/// post-quantum `ML-DSA-*` / hybrid JWKS keys, plus Entra multi-tenant `tid` allowlist checks.
+/// Pure-JDK OpenID Connect ID token verifier supporting `RS256`/`RS384`/`RS512`,
+/// `ES256`/`ES384`/`ES512`, RFC 8037 `EdDSA` (`Ed25519`/`Ed448`), and post-quantum `ML-DSA-*` /
+/// hybrid JWKS keys, plus OIDC Core `azp` and Entra multi-tenant `tid` allowlist checks.
 public final class OidcJwksVerifier {
 
   private static final Base64.Decoder B64_URL = Base64.getUrlDecoder();
@@ -42,7 +46,7 @@ public final class OidcJwksVerifier {
       String accessToken,
       JsonNode jwks,
       InstantSource clock) {
-    String[] parts = idToken.split("\\.");
+    String[] parts = idToken.split("\\.", -1);
     if (parts.length != 3) {
       throw new OidcException("malformed OIDC id_token");
     }
@@ -58,6 +62,9 @@ public final class OidcJwksVerifier {
     }
 
     String alg = header.path("alg").asString("");
+    if (alg.isEmpty() || "none".equalsIgnoreCase(alg)) {
+      throw new OidcException("unsupported or missing OIDC id_token algorithm");
+    }
     String kid = header.path("kid").asString("");
     JsonNode jwk = findJwk(jwks, kid);
     if (jwk == null) {
@@ -79,9 +86,11 @@ public final class OidcJwksVerifier {
         throw new OidcException("OIDC tenant '" + tid + "' is not in allowedTenantIds");
       }
     }
-    if (!audienceMatches(payload.get("aud"), config.clientId())) {
+    JsonNode aud = payload.get("aud");
+    if (!audienceMatches(aud, config.clientId())) {
       throw new OidcException("OIDC id_token audience does not match client_id");
     }
+    verifyAuthorizedParty(aud, payload.get("azp"), config.clientId());
 
     Instant now = clock.instant();
     long exp = payload.path("exp").asLong(0);
@@ -161,12 +170,29 @@ public final class OidcJwksVerifier {
     }
     if (aud.isArray()) {
       for (JsonNode n : aud) {
-        if (clientId.equals(n.asString(""))) {
+        if (n.isString() && clientId.equals(n.asString(""))) {
           return true;
         }
       }
     }
     return false;
+  }
+
+  /// Enforces OIDC Core §3.1.3.7: multi-audience tokens MUST include `azp`, and whenever `azp` is
+  /// present it MUST equal the relying party's `client_id`.
+  private static void verifyAuthorizedParty(
+      @Nullable JsonNode aud, @Nullable JsonNode azp, String clientId) {
+    boolean multiAudience = aud != null && aud.isArray() && aud.size() > 1;
+    boolean hasAzp = azp != null && !azp.isNull();
+    if (multiAudience && !hasAzp) {
+      throw new OidcException("OIDC id_token with multiple audiences must include 'azp' claim");
+    }
+    if (hasAzp) {
+      String azpValue = azp.isString() ? azp.asString("") : "";
+      if (!clientId.equals(azpValue)) {
+        throw new OidcException("OIDC id_token 'azp' claim does not match client_id");
+      }
+    }
   }
 
   private static @Nullable JsonNode findJwk(JsonNode jwks, String kid) {
@@ -184,18 +210,41 @@ public final class OidcJwksVerifier {
 
   private static boolean verifySignature(
       String alg, JsonNode jwk, byte[] signingInput, byte[] signature) {
+    if (alg.isEmpty() || "none".equalsIgnoreCase(alg)) {
+      return false;
+    }
+    String jwkAlg = jwk.path("alg").asString("");
+    if (!jwkAlg.isEmpty() && !jwkAlg.equals(alg)) {
+      return false;
+    }
+    String use = jwk.path("use").asString("");
+    if (!use.isEmpty() && !"sig".equals(use)) {
+      return false;
+    }
     try {
       if (jwk.hasNonNull("spki")) {
         Map<String, Object> map = new LinkedHashMap<>();
         for (String name : jwk.propertyNames()) {
           map.put(name, jwk.get(name).asString(""));
         }
-        return SigningKeyPair.fromJwk(map).verify(signingInput, signature);
+        SigningKeyPair kp = SigningKeyPair.fromJwk(map);
+        if (!kp.algorithm().id().equals(alg)) {
+          return false;
+        }
+        return kp.verify(signingInput, signature);
       }
       String kty = jwk.path("kty").asString("");
       return switch (alg) {
-        case "RS256" -> verifyRsa("SHA256withRSA", jwk, signingInput, signature);
-        case "ES256" -> "EC".equals(kty) && verifyEs256(jwk, signingInput, signature);
+        case "RS256" -> "RSA".equals(kty) && verifyRsa("SHA256withRSA", jwk, signingInput, signature);
+        case "RS384" -> "RSA".equals(kty) && verifyRsa("SHA384withRSA", jwk, signingInput, signature);
+        case "RS512" -> "RSA".equals(kty) && verifyRsa("SHA512withRSA", jwk, signingInput, signature);
+        case "ES256" -> "EC".equals(kty)
+            && verifyEc("secp256r1", "P-256", "SHA256withECDSAinP1363Format", jwk, signingInput, signature);
+        case "ES384" -> "EC".equals(kty)
+            && verifyEc("secp384r1", "P-384", "SHA384withECDSAinP1363Format", jwk, signingInput, signature);
+        case "ES512" -> "EC".equals(kty)
+            && verifyEc("secp521r1", "P-521", "SHA512withECDSAinP1363Format", jwk, signingInput, signature);
+        case "EdDSA" -> "OKP".equals(kty) && verifyEdDsa(jwk, signingInput, signature);
         default -> false;
       };
     } catch (GeneralSecurityException | IllegalArgumentException e) {
@@ -206,8 +255,13 @@ public final class OidcJwksVerifier {
   private static boolean verifyRsa(
       String jcaAlg, JsonNode jwk, byte[] signingInput, byte[] signature)
       throws GeneralSecurityException {
-    BigInteger n = new BigInteger(1, B64_URL.decode(jwk.path("n").asString("")));
-    BigInteger e = new BigInteger(1, B64_URL.decode(jwk.path("e").asString("")));
+    String nStr = jwk.path("n").asString("");
+    String eStr = jwk.path("e").asString("");
+    if (nStr.isEmpty() || eStr.isEmpty()) {
+      return false;
+    }
+    BigInteger n = new BigInteger(1, B64_URL.decode(nStr));
+    BigInteger e = new BigInteger(1, B64_URL.decode(eStr));
     PublicKey pub = KeyFactory.getInstance("RSA").generatePublic(new RSAPublicKeySpec(n, e));
     Signature sig = Signature.getInstance(jcaAlg);
     sig.initVerify(pub);
@@ -215,16 +269,73 @@ public final class OidcJwksVerifier {
     return sig.verify(signature);
   }
 
-  private static boolean verifyEs256(JsonNode jwk, byte[] signingInput, byte[] signature)
+  private static boolean verifyEc(
+      String stdCurve,
+      String jwkCurve,
+      String jcaAlg,
+      JsonNode jwk,
+      byte[] signingInput,
+      byte[] signature)
       throws GeneralSecurityException {
-    BigInteger x = new BigInteger(1, B64_URL.decode(jwk.path("x").asString("")));
-    BigInteger y = new BigInteger(1, B64_URL.decode(jwk.path("y").asString("")));
+    String crv = jwk.path("crv").asString("");
+    if (!crv.isEmpty() && !jwkCurve.equals(crv)) {
+      return false;
+    }
+    String xStr = jwk.path("x").asString("");
+    String yStr = jwk.path("y").asString("");
+    if (xStr.isEmpty() || yStr.isEmpty()) {
+      return false;
+    }
+    BigInteger x = new BigInteger(1, B64_URL.decode(xStr));
+    BigInteger y = new BigInteger(1, B64_URL.decode(yStr));
     AlgorithmParameters params = AlgorithmParameters.getInstance("EC");
-    params.init(new ECGenParameterSpec("secp256r1"));
+    params.init(new ECGenParameterSpec(stdCurve));
     ECParameterSpec spec = params.getParameterSpec(ECParameterSpec.class);
     PublicKey pub = KeyFactory.getInstance("EC")
         .generatePublic(new ECPublicKeySpec(new ECPoint(x, y), spec));
-    Signature sig = Signature.getInstance("SHA256withECDSAinP1363Format");
+    Signature sig = Signature.getInstance(jcaAlg);
+    sig.initVerify(pub);
+    sig.update(signingInput);
+    return sig.verify(signature);
+  }
+
+  /// Verifies an RFC 8037 `OKP` JWK (`Ed25519` or `Ed448`) by decoding the RFC 8032 little-endian
+  /// `x` coordinate into a JDK [EdECPublicKeySpec].
+  private static boolean verifyEdDsa(JsonNode jwk, byte[] signingInput, byte[] signature)
+      throws GeneralSecurityException {
+    String crv = jwk.path("crv").asString("");
+    String xStr = jwk.path("x").asString("");
+    if (xStr.isEmpty()) {
+      return false;
+    }
+    NamedParameterSpec paramSpec;
+    String jcaAlg;
+    int expectedLen;
+    if ("Ed25519".equals(crv)) {
+      paramSpec = NamedParameterSpec.ED25519;
+      jcaAlg = "Ed25519";
+      expectedLen = 32;
+    } else if ("Ed448".equals(crv)) {
+      paramSpec = NamedParameterSpec.ED448;
+      jcaAlg = "Ed448";
+      expectedLen = 57;
+    } else {
+      return false;
+    }
+    byte[] raw = B64_URL.decode(xStr);
+    if (raw.length != expectedLen) {
+      return false;
+    }
+    boolean xOdd = (raw[raw.length - 1] & 0x80) != 0;
+    byte[] bigEndian = new byte[raw.length];
+    for (int i = 0; i < raw.length; i++) {
+      bigEndian[i] = raw[raw.length - 1 - i];
+    }
+    bigEndian[0] = (byte) (bigEndian[0] & 0x7F);
+    BigInteger y = new BigInteger(1, bigEndian);
+    PublicKey pub = KeyFactory.getInstance(jcaAlg)
+        .generatePublic(new EdECPublicKeySpec(paramSpec, new EdECPoint(xOdd, y)));
+    Signature sig = Signature.getInstance(jcaAlg);
     sig.initVerify(pub);
     sig.update(signingInput);
     return sig.verify(signature);

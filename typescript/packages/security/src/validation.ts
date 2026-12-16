@@ -533,6 +533,7 @@ export type Validated<S extends ValidationSchema> = {
 export interface ValidateOptions {
   readonly messages?: Record<string, string>;
   readonly attributes?: Record<string, string>;
+  readonly errorBag?: string;
 }
 
 function formatErrorMessage(
@@ -565,7 +566,7 @@ export function validate<S extends SyncValidationSchema>(
   }
 
   if (Object.keys(errors).length > 0) {
-    throw new ValidationException(errors);
+    throw new ValidationException(errors, undefined, opts?.errorBag);
   }
   return out as Validated<S>;
 }
@@ -588,7 +589,7 @@ export async function validateAsync<S extends ValidationSchema>(
   }
 
   if (Object.keys(errors).length > 0) {
-    throw new ValidationException(errors);
+    throw new ValidationException(errors, undefined, opts?.errorBag);
   }
   return out as Validated<S>;
 }
@@ -614,12 +615,17 @@ export function defineFormRequest<S extends ValidationSchema>(spec: FormRequestS
       if (!allowed) {
         throw HttpException.forbidden("This action is unauthorized.");
       }
+      const queryInput: Record<string, unknown> = {};
+      for (const [key, values] of req.queryMap()) {
+        queryInput[key] = values.length > 1 ? [...values] : values[0];
+      }
       const raw: Record<string, unknown> = req.isJson()
-        ? req.json<Record<string, unknown>>()
-        : { ...req.query, ...req.form() };
+        ? { ...queryInput, ...req.json<Record<string, unknown>>() }
+        : { ...queryInput, ...req.form() };
       return validateAsync(raw, spec.rules, {
         messages: spec.messages,
         attributes: spec.attributes,
+        errorBag: spec.errorBag,
       });
     },
   };

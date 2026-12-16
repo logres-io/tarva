@@ -570,7 +570,18 @@ export class RedisCacheStore implements CacheStore {
   }
 
   async flush(): Promise<void> {
-    await this.redis.flushDb();
+    const escapedPrefix = `${this.redis.prefix}${this.namespace}`.replace(/[\\*?[\]]/g, "\\$&");
+    const pattern = `${escapedPrefix}*`;
+    let cursor = "0";
+    do {
+      const reply = await this.redis.command("SCAN", cursor, "MATCH", pattern, "COUNT", 100);
+      if (!Array.isArray(reply) || reply.length < 2) break;
+      cursor = String(reply[0]);
+      const rawKeys = Array.isArray(reply[1]) ? reply[1].map((k) => String(k)) : [];
+      if (rawKeys.length > 0) {
+        await this.redis.command("DEL", ...rawKeys);
+      }
+    } while (cursor !== "0");
   }
 }
 

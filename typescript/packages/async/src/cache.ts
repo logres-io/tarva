@@ -151,9 +151,25 @@ export class DatabaseCacheStore implements CacheStore {
 
   async increment(key: string, by = 1, ttlSeconds?: number): Promise<number> {
     return this.db.transaction(async () => {
-      const existing = await this.get<number>(key);
-      const next = (typeof existing === "number" ? existing : 0) + by;
-      await this.put(key, next, ttlSeconds);
+      const now = nowMs();
+      const row = await this.db.table(this.tableName).where("key", key).first();
+      const existingExp =
+        row === undefined || row["expires_at"] === null ? null : Number(row["expires_at"]);
+      const active = row !== undefined && (existingExp === null || now < existingExp);
+
+      const existingVal = active ? (JSON.parse(String(row["value"])) as unknown) : undefined;
+      const next = (typeof existingVal === "number" ? existingVal : 0) + by;
+      const expiresAt =
+        active && existingExp !== null
+          ? existingExp
+          : ttlSeconds !== undefined
+            ? now + ttlSeconds * 1000
+            : null;
+
+      await this.db.table(this.tableName).upsert(
+        { key, value: JSON.stringify(next), expires_at: expiresAt },
+        ["key"],
+      );
       return next;
     });
   }

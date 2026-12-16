@@ -69,6 +69,21 @@ describe("@tarva/async — Cache, Queues, Scheduler, Workflows, Events, Storage,
       (await client.getJson("/api/ping")).assertOk().assertHeader("X-RateLimit-Remaining", "1");
       (await client.getJson("/api/ping")).assertOk().assertHeader("X-RateLimit-Remaining", "0");
       (await client.getJson("/api/ping")).assertStatus(429).assertHeader("Retry-After", "60");
+
+      // Regression: DatabaseCacheStore.increment() must preserve original TTL (fixed window)
+      await app.call(async () => {
+        assert.equal(await cache.increment("rl:fixed", 1, 60), 1);
+        clock.travelSeconds(40);
+        // Second hit mid-window must NOT push expiry out to t+100s
+        assert.equal(await cache.increment("rl:fixed", 1, 60), 2);
+        clock.travelSeconds(19);
+        assert.equal(await cache.get("rl:fixed"), 2);
+        // Crossing t+60s expires the original window
+        clock.travelSeconds(1);
+        assert.equal(await cache.get("rl:fixed"), undefined);
+        // Next increment starts a fresh window at 1
+        assert.equal(await cache.increment("rl:fixed", 1, 60), 1);
+      });
     } finally {
       await db.close();
     }
