@@ -34,6 +34,22 @@ importers:
         specifier: workspace:*
         version: link:../testing
 
+  packages/console:
+    dependencies:
+      '@tarva/async':
+        specifier: workspace:*
+        version: link:../async
+      '@tarva/core':
+        specifier: workspace:*
+        version: link:../core
+      '@tarva/database':
+        specifier: workspace:*
+        version: link:../database
+    devDependencies:
+      '@tarva/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+
   packages/core: {}
 
   packages/database:
