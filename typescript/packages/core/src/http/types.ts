@@ -413,9 +413,39 @@ export class TarvaResponse {
 
 export type Handler = (request: TarvaRequest) => TarvaResponse | Promise<TarvaResponse>;
 
-export type Middleware = (
+export type MiddlewareTerminate = (
+  request: TarvaRequest,
+  response: TarvaResponse,
+) => void | Promise<void>;
+
+export type MiddlewareFn = (
   request: TarvaRequest,
   next: Handler,
 ) => TarvaResponse | Promise<TarvaResponse>;
 
+export type Middleware = MiddlewareFn & {
+  terminate?: MiddlewareTerminate;
+};
+
+export type TerminableMiddleware = MiddlewareFn & {
+  terminate: MiddlewareTerminate;
+};
+
 export type MiddlewareRef = string | Middleware;
+
+/**
+ * Wraps a middleware handler with a Laravel-style `terminate(request, response)` hook that runs
+ * after the response is produced (without mutating the original `handle` function).
+ */
+export function terminableMiddleware(
+  handle: MiddlewareFn,
+  terminate: MiddlewareTerminate,
+): TerminableMiddleware {
+  const wrapped: TerminableMiddleware = (request, next) => handle(request, next);
+  wrapped.terminate = terminate;
+  return wrapped;
+}
+
+export function isTerminableMiddleware(mw: Middleware): mw is TerminableMiddleware {
+  return typeof mw.terminate === "function";
+}

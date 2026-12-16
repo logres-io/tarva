@@ -2,11 +2,25 @@ import type { Middleware, MiddlewareRef } from "./types.js";
 
 export type ParameterizedMiddlewareFactory = (arg: string) => Middleware;
 
+export interface WebDefaultsOptions {
+  readonly encryptCookies?: Middleware;
+  readonly startSession?: Middleware;
+  readonly csrf?: Middleware;
+  readonly extra?: readonly MiddlewareRef[];
+  readonly groupName?: string;
+}
+
+interface ResolvedEntry {
+  readonly middleware: Middleware;
+  readonly names: readonly string[];
+}
+
 export class MiddlewareRegistry {
   private readonly globalList: MiddlewareRef[] = [];
   private readonly aliases = new Map<string, Middleware>();
   private readonly parameterizedFactories = new Map<string, ParameterizedMiddlewareFactory>();
   private readonly groups = new Map<string, MiddlewareRef[]>();
+  private priorityItems: MiddlewareRef[] = [];
 
   append(...middleware: MiddlewareRef[]): this {
     this.globalList.push(...middleware);
@@ -15,6 +29,71 @@ export class MiddlewareRegistry {
 
   prepend(...middleware: MiddlewareRef[]): this {
     this.globalList.unshift(...middleware);
+    return this;
+  }
+
+  /** Removes matching middleware references from the global middleware stack. */
+  remove(...middleware: MiddlewareRef[]): this {
+    if (middleware.length === 0) return this;
+    for (let i = this.globalList.length - 1; i >= 0; i--) {
+      const current = this.globalList[i]!;
+      if (middleware.some((target) => this.matchesRef(current, target))) {
+        this.globalList.splice(i, 1);
+      }
+    }
+    return this;
+  }
+
+  /**
+   * Replaces a registered middleware alias (by name) or matching global/aliased/grouped middleware
+   * function with `replacement`.
+   */
+  replace(nameOrMiddleware: string | Middleware, replacement: Middleware): this {
+    if (typeof nameOrMiddleware === "string") {
+      if (this.aliases.has(nameOrMiddleware)) {
+        this.aliases.set(nameOrMiddleware, replacement);
+        return this;
+      }
+      let replacedGlobal = false;
+      for (let i = 0; i < this.globalList.length; i++) {
+        if (this.globalList[i] === nameOrMiddleware) {
+          this.globalList[i] = replacement;
+          replacedGlobal = true;
+        }
+      }
+      if (replacedGlobal) return this;
+      throw new Error(`middleware alias '${nameOrMiddleware}' is not registered`);
+    }
+
+    let found = false;
+    for (let i = 0; i < this.globalList.length; i++) {
+      if (this.globalList[i] === nameOrMiddleware) {
+        this.globalList[i] = replacement;
+        found = true;
+      }
+    }
+    for (const [aliasName, mw] of this.aliases.entries()) {
+      if (mw === nameOrMiddleware) {
+        this.aliases.set(aliasName, replacement);
+        found = true;
+      }
+    }
+    for (const members of this.groups.values()) {
+      for (let i = 0; i < members.length; i++) {
+        if (members[i] === nameOrMiddleware) {
+          members[i] = replacement;
+          found = true;
+        }
+      }
+    }
+    if (!found) {
+      throw new Error("middleware to replace is not registered");
+    }
+    for (let i = 0; i < this.priorityItems.length; i++) {
+      if (this.priorityItems[i] === nameOrMiddleware) {
+        this.priorityItems[i] = replacement;
+      }
+    }
     return this;
   }
 
@@ -40,28 +119,143 @@ export class MiddlewareRegistry {
     return this;
   }
 
+  prependToGroup(name: string, ...middleware: MiddlewareRef[]): this {
+    const list = this.groups.get(name) ?? [];
+    list.unshift(...middleware);
+    this.groups.set(name, list);
+    return this;
+  }
+
+  removeFromGroup(name: string, ...middleware: MiddlewareRef[]): this {
+    const list = this.groups.get(name);
+    if (!list || middleware.length === 0) return this;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const current = list[i]!;
+      if (middleware.some((target) => this.matchesRef(current, target))) {
+        list.splice(i, 1);
+      }
+    }
+    return this;
+  }
+
+  replaceInGroup(name: string, target: MiddlewareRef, replacement: MiddlewareRef): this {
+    const list = this.groups.get(name);
+    if (!list) {
+      throw new Error(`middleware group '${name}' is not registered`);
+    }
+    for (let i = 0; i < list.length; i++) {
+      if (this.matchesRef(list[i]!, target)) {
+        list[i] = replacement;
+      }
+    }
+    return this;
+  }
+
+  /**
+   * Registers the standard Laravel-style `web` middleware aliases (`encrypt_cookies`,
+   * `start_session`, `csrf`) and group (`"web"` by default) without coupling `@tarva/core` to
+   * `@tarva/security`.
+   */
+  webDefaults(options: WebDefaultsOptions): this {
+    const members: MiddlewareRef[] = [];
+    if (options.encryptCookies) {
+      this.alias("encrypt_cookies", options.encryptCookies);
+      members.push("encrypt_cookies");
+    }
+    if (options.startSession) {
+      this.alias("start_session", options.startSession);
+      members.push("start_session");
+    }
+    if (options.csrf) {
+      this.alias("csrf", options.csrf);
+      members.push("csrf");
+    }
+    if (options.extra && options.extra.length > 0) {
+      members.push(...options.extra);
+    }
+    this.group(options.groupName ?? "web", ...members);
+    return this;
+  }
+
+  /** Sets the middleware priority list used to stably sort resolved middleware chains. */
+  priority(...refs: MiddlewareRef[]): this {
+    const next: MiddlewareRef[] = [];
+    for (const ref of refs) {
+      if (!next.includes(ref)) next.push(ref);
+    }
+    this.priorityItems = next;
+    return this;
+  }
+
+  /** Prepends one or more middleware references to the front (highest priority) of the priority list. */
+  prependToPriorityList(...refs: MiddlewareRef[]): this {
+    if (refs.length === 0) return this;
+    const deduped: MiddlewareRef[] = [];
+    for (const ref of refs) {
+      if (!deduped.includes(ref)) deduped.push(ref);
+    }
+    const remaining = this.priorityItems.filter((item) => !deduped.includes(item));
+    this.priorityItems = [...deduped, ...remaining];
+    return this;
+  }
+
+  /** Appends one or more middleware references to the end (lowest priority) of the priority list. */
+  appendToPriorityList(...refs: MiddlewareRef[]): this {
+    if (refs.length === 0) return this;
+    const deduped: MiddlewareRef[] = [];
+    for (const ref of refs) {
+      if (!deduped.includes(ref)) deduped.push(ref);
+    }
+    const remaining = this.priorityItems.filter((item) => !deduped.includes(item));
+    this.priorityItems = [...remaining, ...deduped];
+    return this;
+  }
+
+  priorities(): readonly MiddlewareRef[] {
+    return this.priorityItems;
+  }
+
   global(): readonly MiddlewareRef[] {
     return this.globalList;
   }
 
   resolve(refs: readonly MiddlewareRef[], excluded: ReadonlySet<string> = new Set()): Middleware[] {
-    const out: Middleware[] = [];
+    const expanded: ResolvedEntry[] = [];
+    this.expandRefs(refs, excluded, expanded, new Set());
+    const sorted = this.sortByPriority(expanded);
+    return sorted.map((entry) => entry.middleware);
+  }
+
+  private expandRefs(
+    refs: readonly MiddlewareRef[],
+    excluded: ReadonlySet<string>,
+    out: ResolvedEntry[],
+    groupPath: Set<string>,
+  ): void {
     for (const ref of refs) {
       if (typeof ref === "function") {
-        out.push(ref);
+        out.push({ middleware: ref, names: [...groupPath] });
         continue;
       }
       if (excluded.has(ref)) continue;
+
       const group = this.groups.get(ref);
       if (group) {
-        out.push(...this.resolve(group, excluded));
+        if (groupPath.has(ref)) {
+          throw new Error(`middleware group '${ref}' contains itself`);
+        }
+        groupPath.add(ref);
+        this.expandRefs(group, excluded, out, groupPath);
+        groupPath.delete(ref);
         continue;
       }
+
       const direct = this.aliases.get(ref);
       if (direct) {
-        out.push(direct);
+        out.push({ middleware: direct, names: [ref, ...groupPath] });
         continue;
       }
+
       const colon = ref.indexOf(":");
       if (colon > 0) {
         const key = ref.slice(0, colon);
@@ -69,12 +263,69 @@ export class MiddlewareRegistry {
         if (excluded.has(key)) continue;
         const factory = this.parameterizedFactories.get(key);
         if (factory) {
-          out.push(factory(arg));
+          out.push({ middleware: factory(arg), names: [ref, key, ...groupPath] });
           continue;
         }
       }
+
       throw new Error(`middleware '${ref}' is not registered`);
     }
-    return out;
+  }
+
+  private sortByPriority(entries: ResolvedEntry[]): ResolvedEntry[] {
+    if (this.priorityItems.length === 0 || entries.length <= 1) {
+      return entries;
+    }
+
+    const list = [...entries];
+    // Exact Laravel SortedMiddleware algorithm: prioritized entries are stably ordered by their
+    // priority index while non-prioritized entries keep their relative positions.
+    let moved = true;
+    while (moved) {
+      moved = false;
+      let lastIndex: number | undefined;
+      let lastPriorityIndex: number | undefined;
+
+      for (let i = 0; i < list.length; i++) {
+        const priorityIndex = this.priorityIndexOf(list[i]!);
+        if (priorityIndex === undefined) continue;
+
+        if (lastPriorityIndex !== undefined && priorityIndex < lastPriorityIndex) {
+          const [item] = list.splice(i, 1);
+          list.splice(lastIndex!, 0, item!);
+          moved = true;
+          break;
+        }
+
+        lastIndex = i;
+        lastPriorityIndex = priorityIndex;
+      }
+    }
+
+    return list;
+  }
+
+  private priorityIndexOf(entry: ResolvedEntry): number | undefined {
+    for (let i = 0; i < this.priorityItems.length; i++) {
+      const candidate = this.priorityItems[i]!;
+      if (typeof candidate === "function") {
+        if (entry.middleware === candidate) return i;
+      } else {
+        if (entry.names.includes(candidate)) return i;
+        if (this.aliases.get(candidate) === entry.middleware) return i;
+      }
+    }
+    return undefined;
+  }
+
+  private matchesRef(current: MiddlewareRef, target: MiddlewareRef): boolean {
+    if (current === target) return true;
+    if (typeof current === "string" && typeof target === "function") {
+      return this.aliases.get(current) === target;
+    }
+    if (typeof current === "function" && typeof target === "string") {
+      return this.aliases.get(target) === current;
+    }
+    return false;
   }
 }

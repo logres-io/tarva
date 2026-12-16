@@ -52,4 +52,12 @@ final class ErrorBoundary implements UnaryOperator<Handler> {
       return Response.status(500);
     }
   }
+
+  void report(Request request, Throwable error) {
+    try {
+      exceptions.report(request, error);
+    } catch (RuntimeException e) {
+      LOG.atError().setMessage("the exception reporter failed").setCause(e).log();
+    }
+  }
 }

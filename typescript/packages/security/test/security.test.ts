@@ -14,6 +14,7 @@ import {
   ExportSigner,
   Gate,
   Hasher,
+  MemorySessionStore,
   OidcFake,
   OidcProvider,
   PassportServer,
@@ -30,6 +31,7 @@ import {
   defineFormRequest,
   passportGuard,
   preventRequestForgery,
+  registerWebDefaults,
   requireScopes,
   requireTwoFactor,
   sha256Hex,
@@ -527,5 +529,29 @@ describe("@tarva/security — Crypto, Sessions, Validation, PQ Passport, OIDC, W
     } finally {
       await db.close();
     }
+  });
+
+  it("registerWebDefaults wires start_session, csrf, and the 'web' group without circular deps", async () => {
+    const store = new MemorySessionStore();
+    const app = Application.configure(Env.of({ APP_ENV: "testing" }))
+      .withMiddleware((m) => {
+        registerWebDefaults(m, { session: { store } });
+      })
+      .withRouting((r) => {
+        r.middleware("web").group((w) => {
+          w.get("/form", () => TarvaResponse.json({ token: Session.current().csrfToken }));
+          w.post("/form", () => TarvaResponse.json({ ok: true }));
+          w.post("/hook", () => TarvaResponse.json({ ok: true })).withoutMiddleware("csrf");
+        });
+      })
+      .build();
+
+    const client = TestClient.of(app);
+    const { token } = (await client.getJson("/form")).assertOk().json<{ token: string }>();
+    (await client.postJson("/form", {})).assertStatus(419);
+    (await client.withHeader("X-CSRF-TOKEN", token).postJson("/form", {})).assertOk();
+    (await client.postJson("/hook", {})).assertOk();
+
+    await app.close();
   });
 });

@@ -12,7 +12,7 @@ import {
 import { Config, Env } from "./env.js";
 import { MiddlewareRegistry } from "./http/middleware.js";
 import { composeMiddleware, Router, RouteTable } from "./http/router.js";
-import type { Handler, Middleware, TarvaRequest } from "./http/types.js";
+import type { Handler, Middleware, TarvaRequest, TerminableMiddleware } from "./http/types.js";
 import { HttpException, TarvaResponse, ValidationException } from "./http/types.js";
 import { HTTP_CLIENT_KEY, HttpClientService } from "./http-client/service.js";
 import {
@@ -331,6 +331,7 @@ export class Application {
     const started = performance.now();
     const requestId = request.header("x-request-id") ?? randomUUID();
     const attributes = new Map<string, unknown>(options?.attributes);
+    const terminables: TerminableMiddleware[] = [];
     const frame: ScopeFrame = {
       app: this,
       services: this.services,
@@ -340,9 +341,10 @@ export class Application {
         attributes,
       },
       contextBag: createContextBag(),
+      terminables,
     };
 
-    const response = await SCOPE.run(frame, async () => {
+    const finalResponse = await SCOPE.run(frame, async () => {
       let res: TarvaResponse;
       try {
         res = await this.pipeline(request);
@@ -351,15 +353,30 @@ export class Application {
         const custom = await this.exceptionHandler.render(err, request);
         res = custom ?? this.renderError(request, err);
       }
-      return res;
+
+      let out = res.withHeader("X-Request-Id", requestId);
+      if (request.method === "HEAD") {
+        out = out.withoutBody();
+      }
+
+      const finalRequest = frame.requestScope!.request;
+      for (const mw of terminables) {
+        try {
+          await mw.terminate(finalRequest, out);
+        } catch (err) {
+          try {
+            await this.exceptionHandler.report(err, finalRequest);
+          } catch {
+            // Never let a reporter error fail the HTTP response.
+          }
+        }
+      }
+
+      return out;
     });
 
     options?.onComplete?.(attributes);
 
-    let finalResponse = response.withHeader("X-Request-Id", requestId);
-    if (request.method === "HEAD") {
-      finalResponse = finalResponse.withoutBody();
-    }
     if (this.logRequests) {
       this.logger.info("request handled", {
         method: request.method,

@@ -6,6 +6,8 @@ import {
   Str,
   type CookieOptions,
   type Middleware,
+  type MiddlewareRef,
+  type MiddlewareRegistry,
   type TarvaRequest,
   type TarvaResponse,
 } from "@tarva/core";
@@ -351,4 +353,29 @@ export function preventRequestForgery(options: CsrfOptions = {}): Middleware {
     }
     return res;
   };
+}
+
+export interface WebMiddlewareDefaultsOptions {
+  readonly session: SessionMiddlewareOptions;
+  readonly csrf?: CsrfOptions;
+  readonly encryptCookies?: Middleware;
+  readonly extra?: readonly MiddlewareRef[];
+  readonly groupName?: string;
+}
+
+/**
+ * Registers Tarva's default `web` middleware stack (`start_session`, `csrf`, optional
+ * `encrypt_cookies`, and the `"web"` group) on a `MiddlewareRegistry`.
+ */
+export function registerWebDefaults(
+  registry: MiddlewareRegistry,
+  options: WebMiddlewareDefaultsOptions,
+): MiddlewareRegistry {
+  return registry.webDefaults({
+    encryptCookies: options.encryptCookies,
+    startSession: startSession(options.session),
+    csrf: preventRequestForgery(options.csrf),
+    extra: options.extra,
+    groupName: options.groupName,
+  });
 }

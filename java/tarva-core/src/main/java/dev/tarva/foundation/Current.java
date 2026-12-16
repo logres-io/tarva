@@ -1,5 +1,6 @@
 package dev.tarva.foundation;
 
+import dev.tarva.http.Middleware;
 import dev.tarva.http.Request;
 import dev.tarva.routing.UrlGenerator;
 import dev.tarva.session.Session;
@@ -96,6 +97,15 @@ public final class Current {
   public static void setAttribute(String key, @Nullable Object value) {
     if (REQUEST.isBound()) {
       REQUEST.get().setAttribute(key, value);
+    }
+  }
+
+  /// Records a terminable middleware that ran on the current request so its
+  /// [Middleware#terminate(Request, Response)] hook runs after the response is produced/sent.
+  /// No-op outside a request.
+  public static void recordTerminable(Middleware middleware) {
+    if (REQUEST.isBound()) {
+      REQUEST.get().addTerminable(middleware);
     }
   }
 }

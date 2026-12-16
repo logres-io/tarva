@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Application } from "./application.js";
-import type { TarvaRequest } from "./http/types.js";
+import type { TarvaRequest, TerminableMiddleware } from "./http/types.js";
 
 /**
  * Strongly-typed key for a service bound inside an Application's ambient AsyncLocalStorage scope
@@ -43,6 +43,7 @@ export interface ScopeFrame {
   readonly services: Map<symbol, unknown>;
   readonly requestScope?: RequestScope;
   readonly contextBag: ContextBag;
+  readonly terminables?: TerminableMiddleware[];
 }
 
 const GLOBAL_SCOPE_KEY = Symbol.for("tarva.core.scope");

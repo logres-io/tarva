@@ -20,6 +20,7 @@ import dev.tarva.server.RequestDispatcher;
 import dev.tarva.server.ServerConfig;
 import io.netty.buffer.Unpooled;
 import io.vertx.core.Context;
+import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.VertxOptions;
 import io.vertx.core.buffer.Buffer;
@@ -41,6 +42,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -275,9 +277,9 @@ public final class VertxHttpServer implements HttpServer {
 
   /// Runs the application on the request's virtual thread. Null means it crashed outside its
   /// own error handling, which the write turns into a bare 500.
-  @Nullable Response handle(Request request) {
+  @Nullable Response handle(Request request, Consumer<Runnable> onTerminate) {
     try {
-      return app.handle(request);
+      return app.handle(request, onTerminate);
     } catch (Throwable t) {
       LOG.atError().setMessage("request crashed").setCause(t).log();
       return null;
@@ -287,14 +289,20 @@ public final class VertxHttpServer implements HttpServer {
   }
 
   /// Second hand-off, back on the event loop: write the response. The body array is wrapped,
-  /// not copied.
-  void write(HttpServerRequest req, @Nullable Response out) {
+  /// not copied. Any terminable middleware runs on a virtual thread after the response finishes.
+  void write(HttpServerRequest req, @Nullable Response out, @Nullable Runnable terminator) {
     if (out == null) {
       writeRaw(req, 500, INTERNAL, false);
+      if (terminator != null) {
+        runTerminator(terminator);
+      }
       return;
     }
     HttpServerResponse resp = req.response();
     if (resp.ended() || resp.closed()) {
+      if (terminator != null) {
+        runTerminator(terminator);
+      }
       return;
     }
     resp.setStatusCode(out.status());
@@ -308,15 +316,17 @@ public final class VertxHttpServer implements HttpServer {
         if (out.header("Content-Length") == null) {
           resp.putHeader("Content-Length", Integer.toString(b.length()));
         }
-        resp.end(BufferInternal.buffer(Unpooled.wrappedBuffer(b.content())));
+        finishWrite(
+            resp.end(BufferInternal.buffer(Unpooled.wrappedBuffer(b.content()))), terminator);
       }
       case ByteChunksBody c -> {
         if (out.header("Content-Length") == null) {
           resp.putHeader("Content-Length", Integer.toString(c.length()));
         }
         byte[][] chunks = c.chunks();
+        Future<Void> done;
         if (chunks.length == 1) {
-          resp.end(BufferInternal.buffer(Unpooled.wrappedBuffer(chunks[0], 0, c.lastLength())));
+          done = resp.end(BufferInternal.buffer(Unpooled.wrappedBuffer(chunks[0], 0, c.lastLength())));
         } else {
           io.netty.buffer.ByteBuf[] slices = new io.netty.buffer.ByteBuf[chunks.length];
           int last = chunks.length - 1;
@@ -324,42 +334,78 @@ public final class VertxHttpServer implements HttpServer {
             slices[i] = Unpooled.wrappedBuffer(chunks[i]);
           }
           slices[last] = Unpooled.wrappedBuffer(chunks[last], 0, c.lastLength());
-          resp.end(BufferInternal.buffer(Unpooled.wrappedBuffer(slices)));
+          done = resp.end(BufferInternal.buffer(Unpooled.wrappedBuffer(slices)));
         }
+        finishWrite(done, terminator);
       }
       case ViewBody v -> {
         if (out.header("Content-Length") == null) {
           resp.putHeader("Content-Length", Integer.toString(v.length()));
         }
-        resp.end(BufferInternal.buffer(Unpooled.wrappedBuffer(v.content())));
+        finishWrite(
+            resp.end(BufferInternal.buffer(Unpooled.wrappedBuffer(v.content()))), terminator);
       }
       case EmptyBody e -> {
         if (out.header("Content-Length") == null && out.status() != 204 && out.status() != 304) {
           resp.putHeader("Content-Length", "0");
         }
-        resp.end();
+        finishWrite(resp.end(), terminator);
       }
       case FileBody f -> {
         if (out.header("Content-Length") == null) {
           resp.putHeader("Content-Length", Long.toString(f.size()));
         }
-        resp.sendFile(f.path().toAbsolutePath().toString());
+        finishWrite(resp.sendFile(f.path().toAbsolutePath().toString()), terminator);
       }
       case StreamBody s -> {
         resp.setChunked(true);
         Context loop = vertx.getOrCreateContext();
         inFlight.incrementAndGet();
         Thread.startVirtualThread(() -> {
-          try (VertxChunkedOutputStream streamOut = new VertxChunkedOutputStream(resp, loop)) {
-            s.writer().write(streamOut);
-          } catch (Throwable t) {
-            LOG.atDebug().setMessage("streaming response ended with error").setCause(t).log();
+          try {
+            try (VertxChunkedOutputStream streamOut = new VertxChunkedOutputStream(resp, loop)) {
+              s.writer().write(streamOut);
+            } catch (Throwable t) {
+              LOG.atDebug().setMessage("streaming response ended with error").setCause(t).log();
+            }
+            if (terminator != null) {
+              try {
+                terminator.run();
+              } catch (Throwable t) {
+                LOG.atError().setMessage("middleware terminate crashed").setCause(t).log();
+              }
+            }
           } finally {
             inFlight.decrementAndGet();
           }
         });
       }
     }
+  }
+
+  private void finishWrite(Future<Void> writeFuture, @Nullable Runnable terminator) {
+    if (terminator == null) {
+      return;
+    }
+    inFlight.incrementAndGet();
+    writeFuture.onComplete(ignored -> runTerminatorTracked(terminator));
+  }
+
+  private void runTerminator(Runnable terminator) {
+    inFlight.incrementAndGet();
+    runTerminatorTracked(terminator);
+  }
+
+  private void runTerminatorTracked(Runnable terminator) {
+    Thread.startVirtualThread(() -> {
+      try {
+        terminator.run();
+      } catch (Throwable t) {
+        LOG.atError().setMessage("middleware terminate crashed").setCause(t).log();
+      } finally {
+        inFlight.decrementAndGet();
+      }
+    });
   }
 
   private static void writeRaw(HttpServerRequest req, int status, byte[] json, boolean close) {

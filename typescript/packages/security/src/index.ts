@@ -12,11 +12,13 @@ export {
   MemorySessionStore,
   Session,
   preventRequestForgery,
+  registerWebDefaults,
   startSession,
   type CsrfOptions,
   type SessionData,
   type SessionMiddlewareOptions,
   type SessionStore,
+  type WebMiddlewareDefaultsOptions,
 } from "./session.js";
 
 export {

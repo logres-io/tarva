@@ -1,7 +1,10 @@
 package dev.tarva.foundation;
 
+import dev.tarva.http.Middleware;
 import dev.tarva.http.Request;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
@@ -13,6 +16,7 @@ final class RequestScope {
   // Written by the request's own thread; volatile because task threads started earlier may read.
   private volatile Request request;
   private @Nullable Map<String, @Nullable Object> attributes;
+  private @Nullable List<Middleware> terminables;
 
   RequestScope(Request request, String requestId) {
     this.request = request;
@@ -43,5 +47,18 @@ final class RequestScope {
       attributes = map;
     }
     map.put(key, value);
+  }
+
+  void addTerminable(Middleware middleware) {
+    List<Middleware> list = terminables;
+    if (list == null) {
+      list = new ArrayList<>(4);
+      terminables = list;
+    }
+    list.add(middleware);
+  }
+
+  @Nullable List<Middleware> terminables() {
+    return terminables;
   }
 }

@@ -4,6 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.tarva.config.Env;
 import dev.tarva.foundation.Application;
+import dev.tarva.foundation.Current;
+import dev.tarva.http.Handler;
+import dev.tarva.http.Middleware;
+import dev.tarva.http.Request;
 import dev.tarva.http.Response;
 import dev.tarva.server.HttpServer;
 import dev.tarva.server.ServerConfig;
@@ -18,6 +22,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -143,5 +150,53 @@ class VertxHttpServerTest {
     assertThat(r.headers().firstValue("Content-Length"))
         .hasValue(Integer.toString(r.body().getBytes(java.nio.charset.StandardCharsets.UTF_8).length));
     assertThat(r.body()).startsWith("{\"items\":[").contains("\"title\":\"Row 39\"").endsWith("]}");
+  }
+
+  @Test
+  void terminableMiddlewareRunsAfterHttpResponseIsSent() throws Exception {
+    CountDownLatch clientReceivedResponse = new CountDownLatch(1);
+    CountDownLatch terminateFinished = new CountDownLatch(1);
+    AtomicReference<String> terminateInfo = new AtomicReference<>();
+
+    Middleware terminable = new Middleware() {
+      @Override
+      public Response handle(Request request, Handler next) throws Exception {
+        return next.handle(request);
+      }
+
+      @Override
+      public void terminate(Request request, Response response) throws Exception {
+        // Wait until the HTTP client has actually received the full response!
+        // If terminate ran before flushing the response, this would deadlock until timeout.
+        boolean receivedFirst = clientReceivedResponse.await(5, TimeUnit.SECONDS);
+        terminateInfo.set(
+            "afterClient=" + receivedFirst
+                + " virtual=" + Thread.currentThread().isVirtual()
+                + " param=" + request.param("id")
+                + " status=" + response.status()
+                + " reqId=" + Current.requestId());
+        terminateFinished.countDown();
+      }
+    };
+
+    try (Application termApp = Application.configure(Env.of(Map.of()))
+        .withMiddleware(m -> m.alias("term", terminable))
+        .withRouting(r -> r.get("/term/{id}", req -> Response.text("done")).middleware("term"))
+        .withServer(VertxHttpServer.factory())
+        .build();
+        HttpServer termServer = termApp.serve(new ServerConfig(
+            "127.0.0.1", 0, 1024, Duration.ofSeconds(30), Duration.ofSeconds(2)))) {
+      String url = "http://127.0.0.1:" + termServer.port() + "/term/77";
+      HttpResponse<String> r = send(HttpRequest.newBuilder(URI.create(url))
+          .header("X-Request-Id", "vertx-term-1"));
+      assertThat(r.statusCode()).isEqualTo(200);
+      assertThat(r.body()).isEqualTo("done");
+
+      // Release terminate only AFTER the client received the response!
+      clientReceivedResponse.countDown();
+      assertThat(terminateFinished.await(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(terminateInfo.get())
+          .isEqualTo("afterClient=true virtual=true param=77 status=200 reqId=vertx-term-1");
+    }
   }
 }

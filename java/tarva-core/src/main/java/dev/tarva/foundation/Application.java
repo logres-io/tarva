@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -158,14 +159,25 @@ public final class Application implements RequestDispatcher, AutoCloseable {
   }
 
   /// Serves one request: binds the app, services and request, runs global middleware, routes,
-  /// runs the route's middleware and handler, and renders any exception.
+  /// runs the route's middleware and handler, renders any exception, and runs any terminable
+  /// middleware hooks after the response is produced.
   @Override
   public Response handle(Request request) {
+    return handleInternal(request, null);
+  }
+
+  @Override
+  public Response handle(Request request, Consumer<Runnable> onTerminate) {
+    return handleInternal(request, onTerminate);
+  }
+
+  private Response handleInternal(Request request, @Nullable Consumer<Runnable> onTerminate) {
     long started = System.nanoTime();
     String id = requestId(request);
+    RequestScope scope = new RequestScope(request, id);
     Response response;
     try {
-      response = carrier.where(Current.REQUEST, new RequestScope(request, id))
+      response = carrier.where(Current.REQUEST, scope)
           .call(() -> pipeline.handle(request));
     } catch (Exception e) {
       if (PROPAGATE_EXCEPTIONS.isBound() && Boolean.TRUE.equals(PROPAGATE_EXCEPTIONS.get())) {
@@ -194,7 +206,30 @@ public final class Application implements RequestDispatcher, AutoCloseable {
           .addKeyValue("request_id", id)
           .log();
     }
+    List<Middleware> terminables = scope.terminables();
+    if (terminables != null) {
+      Response finalResponse = response;
+      if (onTerminate != null) {
+        onTerminate.accept(() -> runTerminables(terminables, scope, finalResponse));
+      } else {
+        runTerminables(terminables, scope, finalResponse);
+      }
+    }
     return response;
+  }
+
+  private void runTerminables(
+      List<Middleware> terminables, RequestScope scope, Response response) {
+    Request finalRequest = scope.request();
+    carrier.where(Current.REQUEST, scope).run(() -> {
+      for (int i = 0; i < terminables.size(); i++) {
+        try {
+          terminables.get(i).terminate(finalRequest, response);
+        } catch (Exception e) {
+          boundary.report(finalRequest, e);
+        }
+      }
+    });
   }
 
   private Response dispatch(Request request) throws Exception {

@@ -1,12 +1,15 @@
 package dev.tarva.routing;
 
+import dev.tarva.ValueBased;
 import dev.tarva.cookie.EncryptCookies;
 import dev.tarva.http.Middleware;
 import dev.tarva.http.PreventRequestForgery;
 import dev.tarva.session.StartSession;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -28,6 +31,7 @@ public final class MiddlewareRegistry {
   private final Map<String, java.util.function.Function<String, Middleware>> parameterized =
       new LinkedHashMap<>();
   private final Map<String, List<String>> groups = new LinkedHashMap<>();
+  private final List<PriorityEntry> priorityList = new ArrayList<>();
 
   /// Adds global middleware that runs after the ones already added.
   public MiddlewareRegistry append(Middleware middleware) {
@@ -38,6 +42,18 @@ public final class MiddlewareRegistry {
   /// Adds global middleware that runs before the ones already added.
   public MiddlewareRegistry prepend(Middleware middleware) {
     global.addFirst(middleware);
+    return this;
+  }
+
+  /// Removes every global middleware whose runtime type is an instance of `type`.
+  public MiddlewareRegistry remove(Class<? extends Middleware> type) {
+    global.removeIf(type::isInstance);
+    return this;
+  }
+
+  /// Removes a global middleware instance from the global middleware stack.
+  public MiddlewareRegistry remove(Middleware middleware) {
+    global.removeIf(m -> m == middleware || m.equals(middleware));
     return this;
   }
 
@@ -64,13 +80,153 @@ public final class MiddlewareRegistry {
 
   /// Adds members to the end of an existing group: `appendToGroup("web", "inertia")`.
   public MiddlewareRegistry appendToGroup(String name, String... members) {
+    List<String> existing = requireGroup(name);
+    List<String> all = new ArrayList<>(existing.size() + members.length);
+    all.addAll(existing);
+    all.addAll(List.of(members));
+    groups.put(name, List.copyOf(all));
+    return this;
+  }
+
+  /// Adds members to the start of an existing group: `prependToGroup("web", "early")`.
+  public MiddlewareRegistry prependToGroup(String name, String... members) {
+    List<String> existing = requireGroup(name);
+    List<String> all = new ArrayList<>(members.length + existing.size());
+    all.addAll(List.of(members));
+    all.addAll(existing);
+    groups.put(name, List.copyOf(all));
+    return this;
+  }
+
+  /// Removes one or more members from an existing group: `removeFromGroup("web", "csrf")`.
+  public MiddlewareRegistry removeFromGroup(String name, String... members) {
+    List<String> existing = requireGroup(name);
+    Set<String> toRemove = new HashSet<>(Arrays.asList(members));
+    List<String> remaining = new ArrayList<>(existing.size());
+    for (String member : existing) {
+      if (!toRemove.contains(member)) {
+        remaining.add(member);
+      }
+    }
+    groups.put(name, List.copyOf(remaining));
+    return this;
+  }
+
+  /// Replaces every occurrence of `target` with `replacement` inside an existing group while
+  /// keeping its position in the group.
+  public MiddlewareRegistry replaceInGroup(String name, String target, String replacement) {
+    List<String> existing = requireGroup(name);
+    List<String> updated = new ArrayList<>(existing.size());
+    boolean found = false;
+    for (String member : existing) {
+      if (member.equals(target)) {
+        updated.add(replacement);
+        found = true;
+      } else {
+        updated.add(member);
+      }
+    }
+    if (!found) {
+      throw new IllegalArgumentException(
+          "middleware '" + target + "' is not in group '" + name + "'");
+    }
+    groups.put(name, List.copyOf(updated));
+    return this;
+  }
+
+  private List<String> requireGroup(String name) {
     List<String> existing = groups.get(name);
     if (existing == null) {
       throw new IllegalArgumentException("middleware group '" + name + "' is not registered");
     }
-    List<String> all = new ArrayList<>(existing);
-    all.addAll(List.of(members));
-    groups.put(name, List.copyOf(all));
+    return existing;
+  }
+
+  /// Sets the middleware execution priority order by middleware class (highest priority first).
+  /// When resolving a route's middleware chain, prioritized middleware are stably sorted to run
+  /// in this order while preserving the relative order of non-prioritized middleware.
+  @SafeVarargs
+  public final MiddlewareRegistry priority(Class<? extends Middleware>... types) {
+    priorityList.clear();
+    for (Class<? extends Middleware> type : types) {
+      PriorityEntry entry = new PriorityEntry.ByClass(type);
+      if (!priorityList.contains(entry)) {
+        priorityList.add(entry);
+      }
+    }
+    return this;
+  }
+
+  /// Sets the middleware execution priority order by alias name (highest priority first).
+  /// When resolving a route's middleware chain, prioritized middleware are stably sorted to run
+  /// in this order while preserving the relative order of non-prioritized middleware.
+  public MiddlewareRegistry priority(String... aliases) {
+    priorityList.clear();
+    for (String alias : aliases) {
+      PriorityEntry entry = new PriorityEntry.ByName(alias);
+      if (!priorityList.contains(entry)) {
+        priorityList.add(entry);
+      }
+    }
+    return this;
+  }
+
+  /// Prepends one or more middleware classes to the start of the priority list (highest priority).
+  @SafeVarargs
+  public final MiddlewareRegistry prependToPriorityList(Class<? extends Middleware>... types) {
+    List<PriorityEntry> incoming = new ArrayList<>(types.length);
+    for (Class<? extends Middleware> type : types) {
+      PriorityEntry entry = new PriorityEntry.ByClass(type);
+      if (!incoming.contains(entry)) {
+        incoming.add(entry);
+      }
+    }
+    priorityList.removeAll(incoming);
+    priorityList.addAll(0, incoming);
+    return this;
+  }
+
+  /// Prepends one or more middleware alias names to the start of the priority list (highest
+  /// priority).
+  public MiddlewareRegistry prependToPriorityList(String... aliases) {
+    List<PriorityEntry> incoming = new ArrayList<>(aliases.length);
+    for (String alias : aliases) {
+      PriorityEntry entry = new PriorityEntry.ByName(alias);
+      if (!incoming.contains(entry)) {
+        incoming.add(entry);
+      }
+    }
+    priorityList.removeAll(incoming);
+    priorityList.addAll(0, incoming);
+    return this;
+  }
+
+  /// Appends one or more middleware classes to the end of the priority list.
+  @SafeVarargs
+  public final MiddlewareRegistry appendToPriorityList(Class<? extends Middleware>... types) {
+    List<PriorityEntry> incoming = new ArrayList<>(types.length);
+    for (Class<? extends Middleware> type : types) {
+      PriorityEntry entry = new PriorityEntry.ByClass(type);
+      if (!incoming.contains(entry)) {
+        incoming.add(entry);
+      }
+    }
+    priorityList.removeAll(incoming);
+    priorityList.addAll(incoming);
+    return this;
+  }
+
+  /// Appends one or more middleware alias names to the end of the priority list.
+  public MiddlewareRegistry appendToPriorityList(String... aliases) {
+    List<PriorityEntry> incoming = new ArrayList<>(aliases.length);
+    for (String alias : aliases) {
+      PriorityEntry entry = new PriorityEntry.ByName(alias);
+      if (!incoming.contains(entry)) {
+        incoming.add(entry);
+      }
+    }
+    priorityList.removeAll(incoming);
+    priorityList.addAll(incoming);
     return this;
   }
 
@@ -158,7 +314,69 @@ public final class MiddlewareRegistry {
         expand(e.name(), routeLabel, excludedNames, excludedTypes, out, new ArrayDeque<>());
       }
     }
-    return out;
+    return sortByPriority(out);
+  }
+
+  /// Sorts resolved route middleware according to `priorityList` using Laravel's `SortedMiddleware`
+  /// semantics: whenever a prioritized middleware appears after a lower-priority middleware, it is
+  /// moved immediately before that earlier lower-priority middleware until all prioritized items
+  /// are in priority order, preserving relative order of non-prioritized and equal-priority items.
+  private List<ResolvedMiddleware> sortByPriority(List<ResolvedMiddleware> list) {
+    if (priorityList.isEmpty() || list.size() <= 1) {
+      return list;
+    }
+    List<ResolvedMiddleware> sorted = new ArrayList<>(list);
+    while (true) {
+      int lastIndex = -1;
+      int lastPriority = -1;
+      boolean moved = false;
+      for (int i = 0; i < sorted.size(); i++) {
+        int priority = priorityIndex(sorted.get(i));
+        if (priority < 0) {
+          continue;
+        }
+        if (lastPriority >= 0 && priority < lastPriority) {
+          ResolvedMiddleware item = sorted.remove(i);
+          sorted.add(lastIndex, item);
+          moved = true;
+          break;
+        }
+        lastIndex = i;
+        lastPriority = priority;
+      }
+      if (!moved) {
+        return sorted;
+      }
+    }
+  }
+
+  private int priorityIndex(ResolvedMiddleware resolved) {
+    for (int i = 0; i < priorityList.size(); i++) {
+      if (priorityList.get(i).matches(resolved, aliases)) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  private sealed interface PriorityEntry {
+    boolean matches(ResolvedMiddleware resolved, Map<String, Middleware> aliases);
+
+    @ValueBased
+    record ByClass(Class<? extends Middleware> type) implements PriorityEntry {
+      @Override
+      public boolean matches(ResolvedMiddleware resolved, Map<String, Middleware> aliases) {
+        return type.isInstance(resolved.middleware());
+      }
+    }
+
+    @ValueBased
+    record ByName(String name) implements PriorityEntry {
+      @Override
+      public boolean matches(ResolvedMiddleware resolved, Map<String, Middleware> aliases) {
+        return resolved.names().contains(name) || aliases.get(name) == resolved.middleware();
+      }
+    }
   }
 
   private void expand(

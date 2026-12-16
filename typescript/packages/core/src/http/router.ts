@@ -1,6 +1,13 @@
+import { SCOPE } from "../scope.js";
 import type { MiddlewareRegistry } from "./middleware.js";
-import type { Handler, HttpMethod, Middleware, MiddlewareRef, TarvaRequest } from "./types.js";
-import { HttpException, TarvaResponse } from "./types.js";
+import type {
+  Handler,
+  HttpMethod,
+  Middleware,
+  MiddlewareRef,
+  TarvaRequest,
+} from "./types.js";
+import { HttpException, isTerminableMiddleware, TarvaResponse } from "./types.js";
 
 export type ResourceAction =
   | "index"
@@ -414,7 +421,15 @@ export function composeMiddleware(middleware: readonly Middleware[], handler: Ha
   for (let i = middleware.length - 1; i >= 0; i--) {
     const mw = middleware[i]!;
     const downstream = next;
-    next = (req: TarvaRequest): TarvaResponse | Promise<TarvaResponse> => mw(req, downstream);
+    next = (req: TarvaRequest): TarvaResponse | Promise<TarvaResponse> => {
+      if (isTerminableMiddleware(mw)) {
+        const terminables = SCOPE.getStore()?.terminables;
+        if (terminables && !terminables.includes(mw)) {
+          terminables.push(mw);
+        }
+      }
+      return mw(req, downstream);
+    };
   }
   return next;
 }

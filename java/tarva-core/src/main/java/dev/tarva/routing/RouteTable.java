@@ -1,10 +1,12 @@
 package dev.tarva.routing;
 
+import dev.tarva.foundation.Current;
 import dev.tarva.http.Handler;
 import dev.tarva.http.HttpException;
 import dev.tarva.http.Method;
 import dev.tarva.http.Middleware;
 import dev.tarva.http.PathParams;
+import dev.tarva.http.Request;
 import dev.tarva.http.Response;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
@@ -161,11 +163,15 @@ public final class RouteTable {
     Handler next = boundary.apply(handler);
     for (int i = middleware.size() - 1; i >= 0; i--) {
       Middleware m = middleware.get(i);
+      boolean terminable = isTerminable(m);
       Handler inner = next;
       next = boundary.apply(request -> {
         if (MiddlewareBypass.CURRENT.isBound()
             && MiddlewareBypass.CURRENT.get().matches(m, Set.of())) {
           return inner.handle(request);
+        }
+        if (terminable) {
+          Current.recordTerminable(m);
         }
         return m.handle(request, inner);
       });
@@ -180,16 +186,33 @@ public final class RouteTable {
       ResolvedMiddleware rm = middleware.get(i);
       Middleware m = rm.middleware();
       Set<String> names = rm.names();
+      boolean terminable = isTerminable(m);
       Handler inner = next;
       next = boundary.apply(request -> {
         if (MiddlewareBypass.CURRENT.isBound()
             && MiddlewareBypass.CURRENT.get().matches(m, names)) {
           return inner.handle(request);
         }
+        if (terminable) {
+          Current.recordTerminable(m);
+        }
         return m.handle(request, inner);
       });
     }
     return next;
+  }
+
+  /// Checks once at pipeline compile time whether `middleware` overrides `terminate`, so
+  /// non-terminable middleware (including lambdas) incurs zero per-request tracking overhead.
+  private static boolean isTerminable(Middleware middleware) {
+    try {
+      return middleware
+          .getClass()
+          .getMethod("terminate", Request.class, Response.class)
+          .getDeclaringClass() != Middleware.class;
+    } catch (NoSuchMethodException e) {
+      return false;
+    }
   }
 
   /// Finds the route for a method and path. `HEAD` falls back to `GET`.

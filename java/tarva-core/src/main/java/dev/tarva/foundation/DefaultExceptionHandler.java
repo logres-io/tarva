@@ -40,12 +40,15 @@ public final class DefaultExceptionHandler implements ExceptionHandler {
   }
 
   @Override
-  public Response render(Request request, Throwable error, boolean debug) {
+  public void report(Request request, Throwable error) {
     boolean ignored = config != null && config.isIgnored(error);
-    if (!ignored && !(error instanceof HttpException)) {
-      if (config != null) {
-        config.report(error);
-      }
+    if (ignored) {
+      return;
+    }
+    if (config != null) {
+      config.report(error);
+    }
+    if (!(error instanceof HttpException)) {
       LOG.atError()
           .setMessage("request failed")
           .addKeyValue("method", request.method())
@@ -53,9 +56,12 @@ public final class DefaultExceptionHandler implements ExceptionHandler {
           .addKeyValue("request_id", Current.requestId())
           .setCause(error)
           .log();
-    } else if (!ignored && config != null) {
-      config.report(error);
     }
+  }
+
+  @Override
+  public Response render(Request request, Throwable error, boolean debug) {
+    report(request, error);
     if (config != null) {
       Response custom = config.renderCustom(request, error);
       if (custom != null) {
