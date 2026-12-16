@@ -5,7 +5,10 @@ lead: Real-time WebSocket event delivery speaking the Pusher / Laravel Reverb v7
 
 ## Architecture & Configuration
 
-Tarva implements the **Pusher / Laravel Reverb v7** WebSocket protocol directly inside `tarva-http-vertx` (`/app/{appKey}`) — no external WebSocket broker is required for single-node deployments. When `BroadcastManager.KEY` is bound on a Java application, `VertxHttpServer` automatically mounts the Reverb WebSocket endpoint, handling `pusher:connection_established`, `pusher:ping`/`pong`, `pusher:subscribe`, `pusher:unsubscribe`, and presence `pusher_internal:member_added` / `member_removed` frames via `BroadcastHub`.
+Tarva implements the **Pusher / Laravel Reverb v7** WebSocket protocol directly in both runtimes (`/app/{appKey}`) — no external WebSocket broker is required for single-node deployments:
+
+- **Java 27 (`tarva-http-vertx`):** When `BroadcastManager.KEY` is bound, `VertxHttpServer` automatically mounts the Reverb WebSocket endpoint, handling `pusher:connection_established`, `pusher:ping`/`pong`, `pusher:subscribe`, `pusher:unsubscribe`, `client-*` whispers, and presence `pusher_internal:member_added` / `member_removed` frames via `BroadcastHub`.
+- **TypeScript (`@tarva/runtime-bun` & `@tarva/runtime-node`):** Zero-dependency `ReverbHub` and `createReverbServer(...)` (or `{ reverb }` on `BunServerAdapter` / `NodeHttpServerAdapter`) mount `/app/{appKey}` natively on `Bun.serve` WebSockets and Node.js RFC 6455 upgrades.
 
 For horizontal scaling across multiple nodes, swap the driver to `RedisBroadcaster` so any node publishing an event fans it out via Redis Pub/Sub to every instance's local subscribers.
 
@@ -28,12 +31,20 @@ Application clusterApp = Application.configure(env)
 ```
 ```ts TypeScript
 import { BroadcastManager, RedisBroadcaster, RedisClient } from "@tarva/async";
+import { ReverbHub, createReverbServer } from "@tarva/runtime-bun"; // or "@tarva/runtime-node"
 
 // Pusher / Reverb v7 broadcaster + HMAC channel authenticator:
 const broadcast = new BroadcastManager(
   process.env.REVERB_APP_KEY ?? "tarva-key",
   process.env.REVERB_APP_SECRET ?? "tarva-secret",
 );
+
+// Zero-dep Reverb/Pusher v7 WebSocket server at /app/{appKey}:
+const hub = new ReverbHub({
+  appKey: process.env.REVERB_APP_KEY ?? "tarva-key",
+  appSecret: process.env.REVERB_APP_SECRET ?? "tarva-secret",
+});
+const reverbServer = await createReverbServer({ host: "127.0.0.1", port: 8080, hub });
 
 // Multi-node horizontal fan-out via Redis Pub/Sub:
 const redis = new RedisClient(process.env.REDIS_URL ?? "redis://127.0.0.1:6379/0");
@@ -115,7 +126,7 @@ await clusterBroadcast.publish("private-orders.42", "OrderShipped", {
 
 Mount `POST /broadcasting/auth` behind your authentication middleware to sign Pusher/Reverb v7 HMAC-SHA256 tokens (`<appKey>:<hmac-sha256>`).
 
-In Java, register route-style channel patterns with `Broadcast.channel(pattern, authorizer)` (patterns match the channel name with any `private-` or `presence-` prefix stripped). Return `true`/`false` for private channels, and a `PresenceMember` (or `Map` containing `"id"`) for presence channels.
+In both Java (`Broadcast.channel` / `Broadcast.authHandler()`) and TypeScript (`broadcast.channel` / `broadcast.authHandler()`), register route-style channel patterns (with any `private-` or `presence-` prefix stripped) and mount the built-in auth handler behind your auth middleware. Return `true`/`false` for private channels, and a member object (`PresenceMember` in Java, `{ user_id, user_info }` in TypeScript) for presence channels.
 
 :::tabs
 ```java Java 27
@@ -146,37 +157,24 @@ router.post("/broadcasting/auth", Broadcast.authHandler())
     .middleware("auth");
 ```
 ```ts TypeScript
-import { HttpException, TarvaResponse } from "@tarva/core";
+import { Auth, authenticate } from "@tarva/security";
 
-router.post("/broadcasting/auth", async (req) => {
-  const user = currentUser(req);
-  if (!user) throw new HttpException(401, "Unauthenticated");
-
-  const { socket_id, channel_name } = req.json<{
-    socket_id: string;
-    channel_name: string;
-  }>();
-
-  // Private channel: private-orders.{id}
-  if (channel_name.startsWith("private-orders.")) {
-    const orderId = Number(channel_name.slice("private-orders.".length));
-    if (!(await orderBelongsToUser(orderId, user.id))) {
-      throw new HttpException(403, "Forbidden");
-    }
-    return TarvaResponse.json(broadcast.authenticateChannel(socket_id, channel_name));
-  }
-
-  // Presence channel: presence-room.{id}
-  if (channel_name.startsWith("presence-room.")) {
-    const authPayload = broadcast.authenticateChannel(socket_id, channel_name, {
-      user_id: String(user.id),
-      user_info: { name: user.name },
-    });
-    return TarvaResponse.json(authPayload);
-  }
-
-  throw new HttpException(403, "Unauthorized channel");
+// 1. Register channel authorization rules (patterns match without private-/presence- prefix):
+broadcast.channel("orders.{orderId}", async (_req, params) => {
+  const user = Auth.requireCustomer();
+  return orderBelongsToUser(Number(params["orderId"]), user.id);
 });
+
+broadcast.channel("room.{roomId}", async (_req, params) => {
+  const user = Auth.requireCustomer();
+  if (!(await roomService.canJoin(params["roomId"]!, user.id))) {
+    return false; // returns HTTP 403
+  }
+  return { user_id: String(user.id), user_info: { name: user.name } };
+});
+
+// 2. Mount the built-in auth endpoint behind session/token auth:
+router.post("/broadcasting/auth", broadcast.authHandler()).middleware(authenticate(auth));
 ```
 :::
 

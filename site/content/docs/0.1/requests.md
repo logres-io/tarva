@@ -158,11 +158,12 @@ For complete request validation, typed input transformation, and custom rules, s
 
 ## Multipart File Uploads & `FileRules`
 
-Tarva Java includes a built-in `multipart/form-data` parser (`Request.file(...)`, `files(...)`, `allFiles()`, `hasFile(...)`, `multipartFields()`) and magic-byte MIME verification on `UploadedFile`.
+Both Java and TypeScript include a built-in RFC 7578 `multipart/form-data` parser (`req.file(...)`, `req.files(...)`, `req.allFiles()`, `req.hasFile(...)`) and magic-byte MIME verification on `UploadedFile`.
 
 Rather than trusting the client-supplied `Content-Type` header alone, `UploadedFile.detectedMimeType()` and `UploadedFile.isImage()` inspect the file's actual magic bytes (PNG, JPEG, GIF, WebP, BMP, SVG, PDF, ZIP, GZIP).
 
-```java
+:::tabs
+```java Java 27
 router.post("/profile/avatar", req -> {
     UploadedFile avatar = FileRules.file()
         .required()
@@ -183,12 +184,37 @@ router.post("/profile/avatar", req -> {
         "size", avatar.size()));
 }).maxBodyBytes(5L * 1024 * 1024);
 ```
+```ts TypeScript
+import { TarvaResponse, UploadedFile } from "@tarva/core";
+import { FileRules, validate } from "@tarva/security";
 
-### Testing File Uploads (Java)
+router
+  .post("/profile/avatar", async (req) => {
+    const { avatar } = validate(
+      { avatar: req.file("avatar") },
+      { avatar: [FileRules.image(), FileRules.mimes(["png", "jpg", "webp"]), FileRules.maxBytes(2 * 1024 * 1024)] },
+    );
 
-Use `UploadedFile.fake(...)` and `UploadedFile.fakeImage(...)` (which generates a real 67-byte PNG header so magic-byte image checks pass) with `TestClient.postMultipart(...)`:
+    const storedPath = await avatar.store(storageDisk, "avatars");
+    // Or explicit filename:
+    // const path = await avatar.storeAs(storageDisk, "avatars", `${user.id}.${avatar.extension()}`);
 
-```java
+    return TarvaResponse.json({
+      path: storedPath,
+      mime: avatar.detectedMimeType(),
+      size: avatar.size,
+    });
+  })
+  .maxBodyBytes(5 * 1024 * 1024);
+```
+:::
+
+### Testing File Uploads
+
+Use `UploadedFile.fake(...)` and `UploadedFile.fakeImage(...)` (which generates a real PNG header so magic-byte image checks pass) with `TestClient.postMultipart(...)` in both runtimes:
+
+:::tabs
+```java Java 27
 UploadedFile photo = UploadedFile.fakeImage("avatar", "me.png");
 UploadedFile doc = UploadedFile.fake("resume", "cv.pdf", 120); // 120 KB valid %PDF- header
 
@@ -196,9 +222,17 @@ TestClient.of(app)
     .postMultipart("/profile/avatar", Map.of("bio", "Engineer"), List.of(photo))
     .assertOk();
 ```
+```ts TypeScript
+import { UploadedFile } from "@tarva/core";
+import { TestClient } from "@tarva/testing";
 
-:::note Multipart Uploads in TypeScript
-`TarvaRequest` exposes the raw `body: Uint8Array` and `header("content-type")`, which you can parse directly via the standard Web API `new Request("http://local", { method: req.method, headers: { "content-type": req.header("content-type") ?? "" }, body: req.body }).formData()` in both Node.js and Bun.
+const photo = UploadedFile.fakeImage("me.png", 10, 10, "avatar");
+const doc = UploadedFile.fake("cv.pdf", 120 * 1024, "application/pdf", "resume");
+
+(
+  await TestClient.of(app).postMultipart("/profile/avatar", { bio: "Engineer" }, [photo, doc])
+).assertOk();
+```
 :::
 
 ## Body Size Limits & Route Timeouts

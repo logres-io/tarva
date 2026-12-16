@@ -5,7 +5,7 @@ lead: Unified caching across Memory, Database, Redis, and Failover stores with r
 
 ## Configuring Cache Stores
 
-Tarva ships with `Memory`, `Database`, and `Redis` cache backends in both Java 27 and TypeScript, all respecting the application's injected clock for deterministic TTL expiration in production and tests. Java additionally includes a `discard` no-op store and a `failover` chain store.
+Tarva ships with `Memory`, `Database`, `Redis`, `Discard`, and `Failover` cache backends in both Java 27 (`CacheManager` / `CacheRepository`) and TypeScript (`CacheManager` / `CacheRepository` in `@tarva/async`), all respecting the application's injected clock for deterministic TTL expiration in production and tests.
 
 :::tabs
 ```java Java 27
@@ -32,7 +32,15 @@ Application redisApp = Application.configure(env)
     .build();
 ```
 ```ts TypeScript
-import { DatabaseCacheStore, MemoryCacheStore, RedisCacheStore, RedisClient } from "@tarva/async";
+import {
+  CacheManager,
+  DatabaseCacheStore,
+  DiscardCacheStore,
+  FailoverCacheStore,
+  MemoryCacheStore,
+  RedisCacheStore,
+  RedisClient,
+} from "@tarva/async";
 
 // In-memory store (zero external dependencies, ideal for local dev & tests):
 const memoryCache = new MemoryCacheStore();
@@ -44,14 +52,26 @@ await dbCache.ensureTables();
 // Redis / Valkey store using Tarva's zero-dependency RESP2 client:
 const redis = new RedisClient(process.env.REDIS_URL ?? "redis://127.0.0.1:6379/1");
 const redisCache = new RedisCacheStore(redis, "cache:");
+
+// Manage named stores with automatic failover and prefixing:
+const cache = new CacheManager({
+  defaultStore: "failover",
+  stores: {
+    memory: memoryCache,
+    database: dbCache,
+    redis: redisCache,
+    discard: new DiscardCacheStore(),
+    failover: new FailoverCacheStore([redisCache, memoryCache]),
+  },
+});
 ```
 :::
 
 In Java, configure the active store via `CACHE_STORE` (`cache.store`, default `"memory"`), key prefix via `CACHE_PREFIX` (`cache.prefix`, default `<app_slug>_cache_`), and failover order via `CACHE_FAILOVER_STORES` (`cache.failover_stores`). Database table names default to `cache`, `cache_locks`, and `cache_semaphores` (customizable via `db.cache.table`, `db.cache.lock_table`, and `db.cache.semaphore_table`).
 
-### Failover Behavior (Java)
+### Failover Behavior
 
-When using `Cache.use("failover")` (or setting `CACHE_STORE=failover`), reads and writes walk each configured store in order (`"redis,memory"` when Redis is registered, `"database,memory"` when Database is registered). **Atomic locks and distributed semaphores never fail over** — they always target the primary store so cluster-wide mutual exclusion never degrades into process-local locking.
+When using `FailoverCacheStore` (via `Cache.use("failover")` / `CACHE_STORE=failover` in Java or `new FailoverCacheStore([redisCache, memoryCache])` in TypeScript), reads and writes walk each configured store in order. **Atomic locks and distributed semaphores never fail over** — they always target the primary store so cluster-wide mutual exclusion never degrades into process-local locking.
 
 ## Reading & Writing Values
 
@@ -95,9 +115,18 @@ await cache.put("app:version", "1.4.0");
 const current = await cache.get<Rates>("pricing:tier1");
 const exists = await cache.has("pricing:tier1");
 
-// Delete one key or flush the entire store/namespace
+// Atomic add, pull, batch many/putMany, touch, and prune:
+const inserted = await cache.add("onboarding:42", true, 3600);
+const token = await cache.pull<string>("otp:user:42");
+await cache.putMany({ "plan:free": freePlan, "plan:pro": proPlan }, 21600);
+const plans = await cache.many<Plan>(["plan:free", "plan:pro"]);
+await cache.touch("pricing:tier1", 1800);
+const pruned = await cache.prune();
+
+// Delete one key, flush the store, or target a named store:
 const removed = await cache.forget("pricing:tier1");
 await cache.flush();
+await cache.store("redis").put("session:flag", true, 300);
 ```
 :::
 
@@ -143,11 +172,12 @@ const remaining = await cache.increment("credits:42", -5);
 
 ## Stale-While-Revalidate (`flexible`) & Request Memoization
 
-Tarva Java provides two additional caching patterns on `Cache` / `CacheRepository` for high-throughput endpoints:
+Both Java and TypeScript provide two caching patterns on `CacheRepository` / `CacheManager` for high-throughput endpoints:
 
-- **`flexible(key, freshTtl, staleTtl, type, compute)`**: Serves the cached value immediately during `freshTtl`. Between `freshTtl` and `staleTtl`, it still returns the stale value with zero tail latency while spawning a single background refresh on a virtual thread guarded by a distributed lock (`flexible_refresh:<key>`). Once `staleTtl` expires, the next caller recomputes inline.
-- **`Cache.memo()`**: Returns a request-scoped memoized view of the store. Repeated `get` / `remember` calls for the same key within one HTTP request hit an in-request map (caching both hits and misses) without extra Redis or database round-trips, and writes automatically invalidate the memoized entry.
+- **`flexible(...)`**: Serves the cached value immediately during the fresh TTL. Between the fresh and stale TTLs, it returns the stale value with zero tail latency while triggering a background refresh guarded by a distributed lock. Once the stale TTL expires, the next caller recomputes inline.
+- **`memo()`**: Returns a request-scoped memoized view of the store. Repeated `get` / `remember` calls for the same key within one HTTP request hit an in-request map without extra Redis or database round-trips, and writes automatically invalidate the memoized entry.
 
+:::tabs
 ```java Java 27
 // Serve fresh for 5m; between 5m and 30m return stale immediately & refresh in background:
 CatalogSummary summary = Cache.flexible(
@@ -163,9 +193,19 @@ CacheRepository memo = Cache.memo();
 TenantConfig cfg1 = memo.get("tenant:" + tenantId, TenantConfig.class); // hits store
 TenantConfig cfg2 = memo.get("tenant:" + tenantId, TenantConfig.class); // served from request memo
 ```
+```ts TypeScript
+// Serve fresh for 5m (300s); between 5m and 30m return stale immediately & refresh in background:
+const summary = await cache.flexible<CatalogSummary>(
+  "catalog:summary",
+  [300_000, 1_800_000],
+  () => catalogService.buildSummary(),
+);
 
-:::note Java-Only Helpers
-`flexible(...)`, `memo()`, `add(...)`, `pull(...)`, `many(...)`, `putMany(...)`, `touch(...)`, `prune()`, and `FailoverCacheStore` are currently provided by Tarva Java's `CacheRepository`. TypeScript's `CacheStore` exposes the core `get`, `put`, `has`, `forget`, `increment`, `remember`, `acquireLock`, and `flush` operations.
+// Deduplicate repeated cache reads within the same HTTP request (AsyncLocalStorage-scoped):
+const memo = cache.memo();
+const cfg1 = await memo.get<TenantConfig>(`tenant:${tenantId}`); // hits store
+const cfg2 = await memo.get<TenantConfig>(`tenant:${tenantId}`); // served from request memo
+```
 :::
 
 ## Atomic Locks

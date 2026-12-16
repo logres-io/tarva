@@ -5,7 +5,7 @@ lead: Send transactional emails via zero-dependency SMTP, Resend, SES, or failov
 
 ## Sending Mail
 
-Both Tarva Java and `@tarva/async` provide zero-dependency mailers. TypeScript ships `SmtpMailer` (STARTTLS & implicit TLS), `ResendMailer`, `SesMailer` (signed with built-in AWS SigV4), `FailoverMailer`, and `LogMailer`.
+Both Tarva Java and `@tarva/async` provide zero-dependency mailers (`SmtpMailer` with STARTTLS & implicit TLS, `ResendMailer`, `SesMailer` signed with built-in AWS SigV4, `FailoverMailer`, `LogMailer`, `ArrayMailer`, and `DiscardMailer`) plus fluent `Mailable` and `PendingMail` builders.
 
 :::tabs
 ```java Java 27
@@ -18,7 +18,7 @@ Mail.to("ada@tarva.dev").send(
 Mail.to("ada@tarva.dev").queue(new InvoicePaidMail(invoice));
 ```
 ```ts TypeScript
-import { FailoverMailer, ResendMailer, SesMailer, SmtpMailer } from "@tarva/async";
+import { FailoverMailer, Mailable, PendingMail, ResendMailer, SesMailer, SmtpMailer } from "@tarva/async";
 
 const mailer = new FailoverMailer([
   new ResendMailer({ apiKey: process.env.RESEND_API_KEY!, defaultFrom: "billing@tarva.dev" }),
@@ -30,11 +30,16 @@ const mailer = new FailoverMailer([
   }),
 ]);
 
-await mailer.send({
-  to: ["ada@tarva.dev"],
-  subject: "Invoice #1042 Paid",
-  html: "<p>Thank you for your payment.</p>",
-});
+class InvoicePaidMail extends Mailable {
+  constructor(private readonly invoiceId: number) {
+    super();
+  }
+  build(): this {
+    return this.subject(`Invoice #${this.invoiceId} Paid`).html("<p>Thank you for your payment.</p>");
+  }
+}
+
+await new PendingMail(mailer).to("ada@tarva.dev").send(new InvoicePaidMail(1042));
 ```
 :::
 
@@ -53,6 +58,7 @@ Notify.sendAfterCommit(user, new InvoicePaidNotification(invoice));
 import {
   DatabaseNotificationChannel,
   MailNotificationChannel,
+  MemoryNotificationChannel,
   NotificationManager,
   SlackNotificationChannel,
   SmsNotificationChannel,
@@ -61,6 +67,7 @@ import {
 const notifications = new NotificationManager()
   .register(new MailNotificationChannel(mailer))
   .register(new DatabaseNotificationChannel(db))
+  .register(new MemoryNotificationChannel())
   .register(new SlackNotificationChannel(process.env.SLACK_WEBHOOK_URL))
   .register(new SmsNotificationChannel());
 

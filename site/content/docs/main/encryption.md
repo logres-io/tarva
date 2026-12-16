@@ -41,7 +41,7 @@ const plain = encrypter.decrypt(token);
 
 ## Generating Keys (`key:generate`)
 
-In Java 27, generate and write `APP_KEY` directly into `.env` using the console command (it automatically respects `APP_CIPHER` and refuses to overwrite an existing key unless `--force` is passed):
+Both Java (`tarva-console`) and TypeScript (`@tarva/console`) include `key:generate` to write `APP_KEY` directly into `.env` (refusing to overwrite an existing key unless `--force` is passed):
 
 ```bash
 tarva key:generate          # writes APP_KEY=base64:... into .env
@@ -134,15 +134,16 @@ secret.reveal();       // actual plaintext (explicit access)
 ```
 :::
 
-## Cookie Encryption (`EncryptCookies` — Java 27)
+## Cookie Encryption (`EncryptCookies` / `encryptCookies`)
 
-In Java 27, mount `dev.tarva.cookie.EncryptCookies` in your `web` middleware group (typically *before* `StartSession`) to transparently encrypt every outgoing cookie and decrypt every incoming cookie using `Encrypter.KEY`:
+Mount `dev.tarva.cookie.EncryptCookies` (Java 27) or `encryptCookies(encrypter, options)` (TypeScript `@tarva/security`) in your `web` middleware group (typically *before* `StartSession` / `startSession`) to transparently encrypt every outgoing cookie and decrypt every incoming cookie:
 
 - Each cookie's ciphertext is **cryptographically bound to its cookie name** via HMAC (`CookieCipher`), so copying the encrypted value of one cookie into another fails decryption.
-- Tampered, corrupted, or foreign incoming cookies are silently discarded (`request.cookie(name)` returns `null`).
-- Exclude specific client-readable cookies (such as UI theme or locale preferences) with `EncryptCookies.except(...)`.
+- Tampered, corrupted, or foreign incoming cookies are silently discarded (`request.cookie(name)` returns `null` / `undefined`).
+- Exclude specific client-readable cookies (such as UI theme or locale preferences) with `EncryptCookies.except(...)` / `{ except: [...] }`.
 
-```java
+:::tabs
+```java Java 27
 import dev.tarva.cookie.EncryptCookies;
 import dev.tarva.session.StartSession;
 
@@ -153,9 +154,19 @@ router.group(web -> {
     // All other cookies (including session and remember_web) are encrypted automatically.
 });
 ```
+```ts TypeScript
+import { Encrypter, encryptCookies, startSession } from "@tarva/security";
 
-:::note TypeScript Cookies
-In Tarva TypeScript, `startSession` signs/stores opaque session IDs server-side by default. If you need encrypted client-side cookies, encrypt and decrypt their values directly with `Encrypter`.
+const encrypter = new Encrypter(process.env.APP_KEY!);
+
+router.group((web) => {
+  web.middleware(
+    encryptCookies(encrypter, { except: ["theme", "locale"] }),
+    startSession({ store: sessionStore }),
+  );
+  // All other cookies are encrypted with name-bound CookieCipher HMAC automatically.
+});
+```
 :::
 
 ## Password Hashing

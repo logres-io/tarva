@@ -11,7 +11,7 @@ Inertia lets you build modern React, Vue 3, or Svelte 5 frontends without writin
 - `X-Inertia: true` JSON visits on client navigation
 - `X-Inertia-Version` conflict reloads (`409` + `X-Inertia-Location`)
 - Automatic `302` → `303` redirect conversion on `PUT`, `PATCH`, and `DELETE` visits
-- Partial reloads (`X-Inertia-Partial-Data`, `X-Inertia-Partial-Component`, plus `X-Inertia-Partial-Except` and `X-Inertia-Except-Once-Props` in Java)
+- Partial reloads (`X-Inertia-Partial-Data`, `X-Inertia-Partial-Component`, `X-Inertia-Partial-Except`, and `X-Inertia-Except-Once-Props`)
 
 Register `InertiaMiddleware` (Java) or `inertiaMiddleware` (TypeScript) after session middleware so shared auth state, flash data, and validation errors flow to every page:
 
@@ -136,12 +136,13 @@ Control exactly when props evaluate and how the Inertia client merges or caches 
 
 | Helper | Behavior | Availability |
 |---|---|---|
-| `lazy(fn)` | Evaluated only when sent; skipped on partial reloads asking for other props | Java (`PropSupplier` / TS function prop) |
+| `lazy(fn)` | Evaluated only when sent; skipped on partial reloads asking for other props | Java & TS |
 | `always(valOrFn)` | Sent on every visit, even partial reloads asking for other props | Java & TS |
 | `optional(fn)` | Omitted on initial visits; sent only when explicitly requested in a partial reload | Java & TS |
 | `defer(fn, group?)` | Omitted on initial visit and advertised in `deferredProps` so the client fetches each group asynchronously | Java & TS |
-| `merge(val)` / `deepMerge(val)` | Appends or deep-merges reloaded items on the client (cleared when `X-Inertia-Reset` names the prop) | Java (`merge`, `deepMerge`, `prepend`, `appendAt`, `prependAt`, `matchOn`) & TS (`merge`) |
-| `once(valOrFn)` | Cached by the client across visits; supports `.as(key)`, `.expiresAfter(Duration)`, `.until(Instant)`, `.fresh()` | Java |
+| `merge(val)` / `prepend(val)` / `deepMerge(val)` | Appends, prepends, or deep-merges reloaded items on the client (cleared when `X-Inertia-Reset` names the prop) | Java & TS |
+| `once(valOrFn)` | Cached by the client across visits; chainable `.as(key)`, `.expiresAfter(...)`, `.until(...)`, `.fresh()` | Java & TS |
+| `rescue(fn)` / `.rescue()` | Logs a failing prop supplier and falls back instead of failing the whole page | Java & TS |
 | `scroll(val, meta?)` | Emits `scrollProps` metadata and append/prepend merge directives for infinite scroll (`Scrollable` paginators or explicit `ScrollMetadata`) | Java & TS |
 | `live(channel, event, fn)` | Emits `liveProps` metadata so the client runs a targeted partial reload when a broadcast event arrives | Java & TS |
 
@@ -181,21 +182,20 @@ router.get("/projects", async (req) => {
       wrapper: "data",
     }),
     online: Inertia.live(`workspace.${workspaceId}`, "presence.updated", () => presence.count()),
-    stats: Inertia.defer(() => analytics.summary(), "analytics"),
+    stats: Inertia.defer(() => analytics.summary(), "analytics").rescue(),
     audit: Inertia.optional(() => auditLog.recent()),
+    plans: Inertia.once(() => plans.all()).as("shared-plans").expiresAfter(3600_000),
     flash: Inertia.always(() => req.header("x-flash") ?? null),
   });
 });
 ```
 :::
 
-On Java, `Prop` methods compose fluently: chain `.merge().matchOn("id")`, `.prepend()`, `.appendAt("data")`, `.prependAt("data")`, `.once().as("shared-plans").expiresAfter(Duration.ofHours(1))`, or `.rescue()` (which logs a failing prop supplier and omits the prop instead of failing the entire page).
+In both Java and TypeScript, prop helpers compose fluently (`.merge()`, `.prepend()`, `.deepMerge()`, `.once().as(...).expiresAfter(...)`, and `.rescue()`).
 
 ## Shared Props, Flash, Validation Error Bags & Redirects
 
-In Java, `InertiaMiddleware` automatically shares `errors` as an `always` prop backed by session-flashed `ValidationErrors`. When a client sends `X-Inertia-Error-Bag: createProject`, errors are nested under `{ "createProject": { ... } }`. Enable `.allErrors(true)` on `InertiaMiddlewareBuilder` to send all validation messages per field as arrays instead of only the first message.
-
-Additional per-request Java helpers on `Inertia`:
+Both Java (`InertiaMiddleware`) and TypeScript (`inertiaMiddleware`) support shared props, session-backed `errors` with `X-Inertia-Error-Bag` scoping, one-time `flash` data, external `location` redirects, and history/fragment controls:
 
 - `Inertia.share(key, value)` — add a shared prop from middleware or a handler
 - `Inertia.flash(key, value)` — flash one-time JSON data into the page's top-level `flash` object (survives redirects, excluded from browser history back/forward)
@@ -206,13 +206,13 @@ Additional per-request Java helpers on `Inertia`:
 
 ## Asset Versioning & Server-Side Rendering (SSR)
 
-By default on Java, `InertiaMiddleware` uses `Vite.current().version()` (the SHA hash of the Vite build manifest) as the asset version, or you can supply a custom `AssetVersion` lambda or fixed string via `.version(...)`. When an Inertia `GET` request sends a stale `X-Inertia-Version`, Tarva reflashes session data and responds with `409 Conflict` and `X-Inertia-Location`.
+Both Java (`Vite.current().version()`) and TypeScript (`new Vite(...).version()` from `@tarva/ui`) compute a deterministic manifest hash for `X-Inertia-Version` (or accept a custom version function/string). When an Inertia `GET` request sends a stale `X-Inertia-Version`, Tarva reflashes session data and responds with `409 Conflict` and `X-Inertia-Location`.
 
-To enable SSR in Java, set `INERTIA_SSR=true` (and optionally `INERTIA_SSR_URL`, defaulting to `http://127.0.0.1:13714`):
+Both stacks also ship `InertiaSsr` with automatic CSR fallback:
 
-- In production, `InertiaSsr` POSTs the encoded page JSON to `<INERTIA_SSR_URL>/render` with a 5-second timeout.
-- While Vite's dev server is running (`public/hot`), `InertiaSsr` automatically posts to `<hotUrl>/__inertia_ssr`.
-- If the SSR server is unreachable, times out, or returns a non-200 status, Tarva logs a single warning line and gracefully falls back to client-side rendering.
+- In production, `InertiaSsr` POSTs the encoded page JSON to `<INERTIA_SSR_URL>/render` (default `http://127.0.0.1:13714`).
+- While Vite's dev server is running (`public/hot`), `InertiaSsr` posts to `<hotUrl>/__inertia_ssr`.
+- If the SSR server is unreachable, times out, or returns a non-200 status, Tarva logs a warning and gracefully falls back to client-side rendering.
 
 ## Inertia DevTools (Java)
 

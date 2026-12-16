@@ -174,11 +174,10 @@ const current  = await auth.user();
 
 ### Remember-Me Cookies & Cross-Device Session Invalidation
 
-:::note Java 27 Remember-Me & Password Fingerprints
-In Java 27, passing `remember = true` to `Auth.attempt(...)` or `Auth.login(...)` generates a high-entropy remember token, stores it via `UserProvider.updateRememberToken(...)`, and sets an encrypted `remember_web` cookie containing `id|token|passwordFingerprint`.
+Both runtimes support persistent `remember_web` cookies and cross-device session invalidation:
 
-Every authenticated session also stores an HMAC password fingerprint (`_auth_pwd_fp`). If the user changes their password via `Auth.updatePassword(newPassword)`, Tarva updates the stored hash, clears the remember token, updates the current session's fingerprint so the active device stays logged in, and destroys all other sessions (`SessionStore.destroyOthers(...)`). Any other device presenting a stale session or `remember_web` cookie is automatically logged out on its next request.
-:::
+- **Java 27:** Passing `remember = true` to `Auth.attempt(...)` or `Auth.login(...)` generates a high-entropy remember token, stores it via `UserProvider.updateRememberToken(...)`, and sets an encrypted `remember_web` cookie containing `id|token|passwordFingerprint`. Every session also stores an HMAC password fingerprint (`_auth_pwd_fp`), and `Auth.updatePassword(newPassword)` updates the hash, clears the remember token, updates the active session's fingerprint, and calls `SessionStore.destroyOthers(...)` to sign out other devices.
+- **TypeScript (`@tarva/security`):** Configure `rememberStore` (e.g. `MemoryRememberTokenStore` or a DB-backed `RememberTokenStore`) on `AuthSession`, pass `{ remember: true }` to `auth.attempt(...)` / `auth.login(...)`, and call `sessionStore.destroyOthers(...)` on password changes to invalidate other devices.
 
 ## Protecting Routes (`Authenticate` & `RedirectIfAuthenticated`)
 
@@ -299,10 +298,10 @@ Password verification is integrated directly with authentication. See [Encryptio
 
 ## Password Resets
 
-Tarva stores password-reset tokens as **SHA-256 hashes** at rest and enforces single-use consumption and expiration.
+Tarva stores password-reset tokens as **SHA-256 hashes** at rest and enforces single-use consumption and expiration in both runtimes via `PasswordBroker` (backed by `MemoryPasswordTokenStore` or `DatabasePasswordTokenStore`):
 
 - **Java 27 (`PasswordBroker`):** Default 60-minute lifetime and 60-second per-email throttle. `createResetUrl(...)` generates a URL for the named route `password.reset` (`{token}` + `?email=...`) and returns `null` if the email does not exist or was recently throttled—preventing account enumeration. `resetPassword(...)` validates, consumes the token, updates the hashed password, and clears the user's remember token.
-- **TypeScript (`DatabasePasswordTokenStore`):** SQL-backed store (`password_reset_tokens` table) with `create(email, ttlSeconds = 3600)` and constant-time single-use `consume(email, rawToken)`.
+- **TypeScript (`PasswordBroker` + `DatabasePasswordTokenStore` / `MemoryPasswordTokenStore`):** Manages single-use SHA-256 token creation (`sendResetLink(email)`), verification, and atomic reset (`reset({ email, token, password })`), returning Laravel-compatible statuses (`PasswordBroker.RESET_LINK_SENT`, `PASSWORD_RESET`, `INVALID_USER`, `INVALID_TOKEN`).
 
 :::tabs
 ```java Java 27
@@ -335,31 +334,40 @@ Response performReset(Request req) {
 }
 ```
 ```ts TypeScript
-import { DatabasePasswordTokenStore, Hasher } from "@tarva/security";
+import { DatabasePasswordTokenStore, Hasher, PasswordBroker } from "@tarva/security";
 
 const resetStore = new DatabasePasswordTokenStore(db);
 await resetStore.ensureTable();
 
-// 1. Issue single-use token (3600s default TTL):
-const rawToken = await resetStore.create(email, 3600);
-const resetUrl = `https://app.example.com/reset-password/${rawToken}?email=${encodeURIComponent(email)}`;
-await mailer.sendPasswordReset(email, resetUrl);
+const broker = new PasswordBroker({
+  store: resetStore,
+  findUserByEmail: (email) => users.findByEmail(email),
+  sendResetLink: async (_user, token, email) => {
+    const url = `https://app.example.com/reset-password/${token}?email=${encodeURIComponent(email)}`;
+    await mailer.sendPasswordReset(email, url);
+  },
+  resetPassword: async (user, newPassword) => {
+    await users.updatePassword(user.id, await Hasher.hash(newPassword));
+  },
+});
 
-// 2. Verify and consume token atomically:
-const valid = await resetStore.consume(email, submittedToken);
-if (!valid) {
+// 1. Send reset link:
+await broker.sendResetLink(email);
+
+// 2. Verify, consume token atomically, and update password:
+const status = await broker.reset({ email, token: submittedToken, password: newPassword });
+if (status !== PasswordBroker.PASSWORD_RESET) {
   throw HttpException.unprocessable("This password reset token is invalid or expired.");
 }
-const newHash = await Hasher.hash(newPassword);
-await users.updatePassword(email, newHash);
 ```
 :::
 
 ## Email Verification
 
-In Java 27, implement `MustVerifyEmail` on your user record and protect routes with `RequireVerifiedEmail.INSTANCE`. `EmailVerification.verificationUrl(user)` creates a 60-minute temporary signed URL pointing to the `verification.verify` route (`{id}` and `{hash}`), and `EmailVerification.verify(request, userProvider, User.class)` verifies the signature, user ID, and email hash before marking the user verified.
+Both runtimes provide signed-URL email verification (`EmailVerification`) and route protection (`RequireVerifiedEmail` / `requireVerifiedEmail`):
 
-In TypeScript, compose temporary verification links with `SignedUrl.sign(...)` and `SignedUrl.assertValid(...)` from `@tarva/security` (see [Encryption & Hashing](/docs/encryption#signed-urls)).
+- **Java 27:** Implement `MustVerifyEmail` on your user record and protect routes with `RequireVerifiedEmail.INSTANCE`. `EmailVerification.verificationUrl(user)` creates a 60-minute temporary signed URL pointing to `verification.verify` (`{id}` and `{hash}`), and `EmailVerification.verify(request, userProvider, User.class)` verifies the signature, user ID, and email hash before marking the user verified.
+- **TypeScript (`@tarva/security`):** Protect routes with `requireVerifiedEmail(...)`, generate 60-minute signed URLs with `emailVerification.generateUrl(userId, email)`, and verify callbacks with `emailVerification.assertValidRequest(req, userId, email)`.
 
 :::tabs
 ```java Java 27
@@ -389,27 +397,31 @@ router.get("/email/verify/{id}/{hash}", (Request req) -> {
 String verifyLink = EmailVerification.verificationUrl(user);
 ```
 ```ts TypeScript
-import { HttpException, Redirect, type Middleware } from "@tarva/core";
-import { Auth, SignedUrl } from "@tarva/security";
+import { Redirect } from "@tarva/core";
+import { Auth, EmailVerification, authenticate, requireVerifiedEmail } from "@tarva/security";
 
-// Generate a 60-minute expiring verification URL:
-const verifyLink = SignedUrl.sign(
-  `https://app.example.com/email/verify/${user.id}`,
-  appKey,
-  new Date(Date.now() + 60 * 60 * 1000),
-);
+const verification = new EmailVerification({
+  baseUrl: "https://app.example.com",
+  ttlSeconds: 3600,
+});
+
+// Protect routes requiring a verified email (redirects to "/email/verify" or 403 JSON):
+router
+  .get("/billing", BillingController.index)
+  .middleware(authenticate(auth), requireVerifiedEmail({ auth }));
+
+// Generate a 60-minute signed verification link:
+const verifyLink = verification.generateUrl(user.id, user.email);
 
 // Verify on callback:
-router.get("/email/verify/:id", async (req) => {
-  const target = req.rawQuery ? `${req.path}?${req.rawQuery}` : req.path;
-  SignedUrl.assertValid(target, appKey);
-  const current = Auth.requireCustomer();
-  if (current.id !== req.param("id")) {
-    throw HttpException.forbidden("Invalid verification link.");
-  }
-  await users.markEmailVerified(current.id);
-  return Redirect.to("/dashboard");
-});
+router
+  .get("/email/verify/{id}/{hash}", async (req) => {
+    const current = Auth.requireCustomer();
+    verification.assertValidRequest(req, current.id, current.email);
+    await users.markEmailVerified(current.id);
+    return Redirect.to("/dashboard");
+  })
+  .middleware(authenticate(auth));
 ```
 :::
 

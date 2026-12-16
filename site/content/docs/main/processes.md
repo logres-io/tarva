@@ -48,10 +48,11 @@ const status = await runner.run("git", ["status", "--short"], "/srv/repos/app");
 ```
 :::
 
-## Fluent Configuration: Timeouts, Environment, Working Directory & Stdin (Java)
+## Fluent Configuration: Timeouts, Environment, Working Directory & Stdin
 
-Every configuration method on Java's `ProcessRunner` returns a new immutable instance, making preconfigured runners safe to share across virtual threads. By default, processes inherit the parent environment and enforce a **60-second** total timeout.
+Every configuration method on `ProcessRunner` (in both Java and TypeScript) returns a new immutable instance, making preconfigured runners safe to share across requests and workers.
 
+:::tabs
 ```java Java 27
 import dev.tarva.process.OutputKind;
 import dev.tarva.process.ProcessResult;
@@ -83,15 +84,37 @@ ProcessResult piped = Processes.timeout(Duration.ofSeconds(15))
 // Suppress buffering output in memory for noisy commands:
 ProcessResult quiet = Processes.quietly().run("tar", "-czf", "backup.tar.gz", "data");
 ```
+```ts TypeScript
+import { ProcessRunner } from "@tarva/async";
 
-On timeout, Java destroys the entire descendant process tree and throws `ProcessTimeoutException` (which carries the partial `ProcessResult` captured so far and whether it was an idle timeout). If the executable cannot be started, `ProcessStartException` is thrown.
+// Immutable fluent configuration:
+const pdfTool = new ProcessRunner()
+  .dir("/srv/workdir")
+  .timeout(30_000)       // total wall-clock timeout in ms
+  .idleTimeout(10_000)   // kill if no stdout/stderr activity for 10s
+  .env("LC_ALL", "C.UTF-8")
+  .unsetEnv("AWS_SECRET_ACCESS_KEY")
+  .ensureSuccessful();
+
+// Clean environment + stdin piping:
+const isolated = await new ProcessRunner()
+  .withoutInheritingEnv()
+  .env("PATH", "/usr/bin:/bin")
+  .input('{"hello":"world"}\n')
+  .run("jq", ["-r", ".hello"]);
+
+// Explicit shell invocation when pipelines are needed:
+const piped = await new ProcessRunner().timeout(15_000).shell("ls -la | wc -l");
+```
+:::
+
+On timeout, Tarva terminates the process and throws `ProcessTimeoutException` (Java) / `ProcessTimeoutError` (TypeScript). When `ensureSuccessful()` is set, non-zero exit codes throw `ProcessFailedException` / `ProcessFailedError`.
 
 ## Streaming Output & Concurrent Asynchronous Processes
 
-### Live Output Callbacks & `RunningProcess` (Java)
+Use `.onOutput(...)` to stream stdout/stderr chunks live, and `.start(...)` to launch a `RunningProcess` asynchronously in both Java and TypeScript:
 
-Use `.onOutput(...)` to stream stdout/stderr chunks as they arrive, and `.start(...)` / `.startShell(...)` to launch a `RunningProcess` asynchronously. `RunningProcess` pumps stdout and stderr concurrently on virtual threads so OS pipe buffers never deadlock, and lets you await readiness lines (`waitUntil`), stop gracefully with `SIGTERM` + fallback `SIGKILL` (`stop`), or run multiple commands concurrently.
-
+:::tabs
 ```java Java 27
 import dev.tarva.process.OutputKind;
 import dev.tarva.process.ProcessResult;
@@ -121,24 +144,32 @@ RunningProcess types = Processes.start("npm", "run", "typecheck");
 ProcessResult lintRes = lint.waitForResult();
 ProcessResult typesRes = types.waitForResult();
 ```
-
-### Concurrent Commands (TypeScript)
-
-In TypeScript, launch independent commands in parallel with `Promise.all`:
-
 ```ts TypeScript
+import { ProcessRunner } from "@tarva/async";
+
+// Stream output live while running:
+await new ProcessRunner()
+  .onOutput((kind, chunk) => {
+    console.log(`[build:${kind}] ${chunk}`);
+  })
+  .ensureSuccessful()
+  .run("make", ["build"]);
+
+// Launch asynchronously and await or stop via RunningProcess:
+const proc = new ProcessRunner().start("redis-server", ["--port", "6399"]);
+const result = await proc.waitForResult();
+
+// Or run independent commands concurrently:
 const [lint, types] = await Promise.all([
   runner.run("npm", ["run", "lint"]),
   runner.run("npm", ["run", "typecheck"]),
 ]);
 ```
+:::
 
 ## Faking Processes in Tests (`ProcessFake`)
 
-Avoid spawning slow or brittle OS commands in tests with `ProcessFake`.
-
-- **Java 27**: `ProcessFake.on(app)` intercepts all `Processes.*` calls for that `Application` instance. Stub wildcard command patterns (`*`) with `result`, `timedOut`, `idleTimedOut`, `failedToStart`, `sequence`, or `callback`, block unexpected commands with `preventStrayProcesses()`, and assert invocations with `assertRan`, `assertRanTimes`, `assertNotRan`, `assertRanInOrder`, `assertRanWhere`, and `assertNothingRan`. Call `ProcessFake.reset(app)` during teardown if reusing an `Application`.
-- **TypeScript**: Inject `ProcessFake` wherever a `ProcessRunner` is accepted, stub command prefixes with `.stub(prefix, { exitCode, stdout, stderr })`, and inspect `fake.ran`.
+Avoid spawning slow or brittle OS commands in tests with `ProcessFake`. Both Java (`ProcessFake.on(app)`) and TypeScript (`new ProcessFake()`) support wildcard command patterns, response sequences, timeouts, callbacks, `preventStrayProcesses()`, and invocation assertions (`assertRan`, `assertRanTimes`, `assertNotRan`, `assertNothingRan`):
 
 :::tabs
 ```java Java 27
@@ -171,15 +202,17 @@ fake.assertRan("git rev-parse --short HEAD")
 import { ProcessFake } from "@tarva/async";
 
 const fake = new ProcessFake()
-  .stub("git rev-parse", { stdout: "a1b2c3d\n" })
-  .stub("ffmpeg", { exitCode: 1, stderr: "invalid input" });
+  .preventStrayProcesses()
+  .respond("git rev-parse*", { stdout: "a1b2c3d\n" })
+  .respond("ffmpeg*", ProcessFake.sequence({ exitCode: 1, stderr: "retry" }, { exitCode: 0, stdout: "ok\n" }))
+  .respond("slow-tool*", ProcessFake.timedOut({ stdout: "partial output" }));
 
 const sha = await fake.run("git", ["rev-parse", "--short", "HEAD"]);
 expect(sha.exitCode).toBe(0);
 expect(sha.stdout.trim()).toBe("a1b2c3d");
 
-expect(fake.ran).toEqual([
-  { command: "git", args: ["rev-parse", "--short", "HEAD"] },
-]);
+fake.assertRan("git rev-parse --short HEAD");
+fake.assertRanTimes("git rev-parse --short HEAD", 1);
+fake.assertNotRan("rm -rf /");
 ```
 :::

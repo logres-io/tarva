@@ -75,7 +75,7 @@ In Java, `@BelongsToMany` infers the pivot table by joining both snake_case reco
 
 ## Eager Loading & Constrained Eager Loads
 
-Load relationships upfront with `with(...)` (Java) or batch-load them onto already-fetched records with `Models.load` / `Models.loadMany` / `Models.loadMissing` (Java) or `Repo.load(records, [...])` (TypeScript).
+Load relationships upfront with `with(...)` (Java) or batch-load them onto already-fetched records—including nested dot-paths like `"comments.author"` and constrained queries—with `Models.load` / `Models.loadMany` / `Models.loadMissing` (Java) or `Repo.load(records, [...])` / `Repo.loadWith(records, ...)` (TypeScript).
 
 :::tabs
 ```java Java 27
@@ -101,14 +101,19 @@ List<Post> withComments = Models.loadMany(posts, "comments");
 List<Post> filled = Models.loadManyMissing(posts, "user", "comments.author");
 ```
 ```ts TypeScript
-// Fetch parent records, then batch-load relations in 1 query per relation:
+// Fetch parent records, then batch-load relations including nested dot-paths:
 const rawPosts = await Posts.query()
   .orderBy("created_at", "desc")
   .limit(20)
   .get();
 
-const posts = await Posts.load(rawPosts, ["user", "tags", "comments"]);
-// Each entry now includes `post.user`, `post.tags` (with `tag.pivot`), and `post.comments`.
+const posts = await Posts.load(rawPosts, ["user", "tags", "comments.author"]);
+// Each entry includes `post.user`, `post.tags` (with `tag.pivot`), and `post.comments` with `.author`.
+
+// Constrained eager load (filter or order the loaded child records):
+const authors = await Users.loadWith(rawUsers, {
+  posts: (q) => q.whereNotNull("published_at").orderBy("views", "desc"),
+});
 ```
 :::
 
@@ -146,10 +151,11 @@ const leaderboard = await Users.loadAggregates(users, [
 ```
 :::
 
-## Filtering Parents by Relationships (Java)
+## Filtering Parents by Relationships
 
-Java's `ModelQuery` provides Laravel-style relationship existence subqueries so you can filter parent rows by their related records:
+Both Java and TypeScript `ModelQuery` provide Laravel-style relationship existence subqueries (`has`, `doesntHave`, `whereHas`, `whereDoesntHave`, `whereRelation`) so you can filter parent rows by their related records:
 
+:::tabs
 ```java Java 27
 // Users who have at least 1 post (or >= 5 posts):
 List<User> authors = Models.query(User.class).has("posts").get();
@@ -167,6 +173,21 @@ List<Post> byVip = Models.query(Post.class)
     .whereRelation("user", User_.TIER, "enterprise")
     .get();
 ```
+```ts TypeScript
+// Users who have at least 1 post (or >= 5 posts):
+const authors  = await Users.has("posts").get();
+const prolific = await Users.has("posts", ">=", 5).get();
+const lurkers  = await Users.doesntHave("posts").get();
+
+// Filter with a subquery constraint on the related model:
+const activeWriters = await Users.whereHas("posts", (q) => q.where("views", ">", 1000))
+  .whereDoesntHave("posts", (q) => q.where("status", "flagged"))
+  .get();
+
+// Shorthand for single-column equality / comparison on a relation:
+const byVip = await Posts.whereRelation("user", "tier", "enterprise").get();
+```
+:::
 
 ## Mutating Relationships & Pivot Tables
 
@@ -240,31 +261,50 @@ Post oldest = Models.oldestOfMany(user, Post.class, Post_.USER_ID, Post_.CREATED
 
 ## Has-Through & Polymorphic Relationships
 
-Both languages support `hasManyThrough` / `hasOneThrough` and polymorphic `morphOne` / `morphMany` / `morphTo` relations using explicit morph maps so database rows store stable short aliases (`"post"`, `"video"`) instead of class names.
+Both languages support `hasManyThrough` / `hasOneThrough` and polymorphic `morphOne` / `morphMany` / `morphToMany` / `morphTo` relations using explicit morph maps so database rows store stable short aliases (`"post"`, `"video"`) instead of class names.
+
+In **Java 27**, annotate `@Model` record components directly with `@MorphOne`, `@MorphMany`, `@MorphToMany`, `@HasOneThrough`, or `@HasManyThrough` for full `.with(...)`, `.withCount(...)`, `.whereHas(...)`, and pivot support—or use the static `Models` helpers (`morphToMany`, `morphedByMany`, `attachMorph`, `detachMorph`, `syncMorph`, `loadMorphOne`, `loadMorphMany`, `loadMorphToMany`, `loadHasOneThrough`, `loadHasManyThrough`, `loadLatestOfMany`, `loadOldestOfMany`).
 
 :::tabs
 ```java Java 27
-import dev.tarva.database.model.Models;
-import dev.tarva.database.model.MorphMap;
+import dev.tarva.database.model.*;
+import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
-// Has-Many-Through / Has-One-Through: Country -> User -> Post
-List<Post> countryPosts = Models.hasManyThrough(
-    country, Post.class, User.class, "country_id", "user_id").get();
-Post firstPost = Models.hasOneThrough(
-    country, Post.class, User.class, "country_id", "user_id");
+// Declarative @HasManyThrough, @HasOneThrough, @MorphOne, @MorphMany, @MorphToMany:
+@Model
+public record Country(
+    long id,
+    String name,
+    @HasManyThrough(through = User.class) @Nullable List<Post> posts,
+    @HasOneThrough(through = User.class) @Nullable Post featuredPost) {}
 
-// Polymorphic relations with a MorphMap:
-MorphMap morphMap = MorphMap.of(Map.of(
-    "post", Post.class,
-    "video", Video.class));
+@Model
+public record Post(
+    long id,
+    long userId,
+    String title,
+    @MorphOne(name = "imageable") @Nullable Image cover,
+    @MorphMany(name = "commentable") @Nullable List<Comment> comments,
+    @MorphToMany(name = "taggable") @Nullable List<Tag> tags) {}
 
-Comment comment = Models.createMorph(post, Comment.class, "commentable", morphMap,
-    Values.of(Comment_.BODY, "Great article!"));
+// Full eager loading, aggregates, and existence filters work identically:
+List<Country> countries = Models.query(Country.class)
+    .with("posts")
+    .withCount("posts")
+    .whereHas("posts", q -> q.whereNotNull(Post_.PUBLISHED_AT))
+    .get();
 
-List<Comment> comments = Models.morphMany(post, Comment.class, "commentable", morphMap).get();
-Comment featured = Models.morphOne(post, Comment.class, "commentable", morphMap);
-Object owner = Models.morphTo(comment, "commentable", morphMap); // returns Post or Video
+List<Post> tagged = Models.query(Post.class)
+    .with("cover", "comments", "tags")
+    .whereHas("tags", q -> q.whereEq(Tag_.SLUG, "java"))
+    .get();
+
+// Morph pivot mutations & batch loaders:
+Models.attachMorph(post, "taggable", Tag.class, tag.id());
+Models.syncMorph(post, "taggable", Tag.class, List.of(tag1.id(), tag2.id()));
+Map<Object, Post> latestByUser = Models.loadLatestOfMany(users, Post.class, Post_.USER_ID, Post_.CREATED_AT);
 ```
 ```ts TypeScript
 // Declare hasManyThrough / hasOneThrough / morphMany / morphOne / morphTo in defineModel:

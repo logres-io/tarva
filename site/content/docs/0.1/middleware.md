@@ -199,9 +199,10 @@ Passing a parameterized middleware's base name (such as `"throttle"`) excludes a
 
 ### Bypassing Middleware in Tests (`TestClient.withoutMiddleware`)
 
-In Java integration tests, `TestClient` lets you bypass middleware per test without altering your application bootstrap:
+Both Java and TypeScript `TestClient` let you bypass middleware per test without altering your application bootstrap:
 
-```java
+:::tabs
+```java Java 27
 TestClient http = TestClient.of(app);
 
 // Bypass all global & route middleware:
@@ -216,9 +217,18 @@ http.withoutMiddleware("csrf", "throttle").postForm("/checkout", form).assertRed
 // Re-enable all middleware on a derived client:
 TestClient full = http.withoutMiddleware().withMiddleware();
 ```
+```ts TypeScript
+const http = TestClient.of(app);
 
-:::note Middleware Bypass in TypeScript Tests
-`TestClient.withoutMiddleware(...)` is currently a Java-only testing helper (backed by `ScopedValue` `MiddlewareBypass`). In TypeScript tests, pass a test-specific `MiddlewareRegistry` adjustment or `app.swap(...)` for the backing service (such as swapping a rate-limit cache or using `TestClient.actingAs(principal)`).
+// Bypass all global & route middleware:
+(await http.withoutMiddleware().postJson("/api/orders", payload)).assertCreated();
+
+// Bypass specific middleware by alias, group name, or parameterized base name:
+(await http.withoutMiddleware("csrf", "throttle").postForm("/checkout", form)).assertRedirect();
+
+// Re-enable all middleware on a derived client:
+const full = http.withoutMiddleware().withMiddleware();
+```
 :::
 
 ## Middleware Groups
@@ -487,23 +497,23 @@ Every built-in middleware ships ready for immediate use across global stacks, gr
 | **Trusted Proxies** | `TrustProxies` (`dev.tarva.http`) | `trustProxies` (`@tarva/core`) | Honors `X-Forwarded-*` only from trusted proxy IPs/CIDRs |
 | **Trusted Hosts** | `TrustHosts` (`dev.tarva.http`) | `trustHosts` (`@tarva/core`) | Rejects untrusted `Host` headers with `400 Bad Request` |
 | **Security Headers** | `SecurityHeaders` (`dev.tarva.http`) | `securityHeaders` (`@tarva/core`) | Sets `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, optional HSTS & CSP |
-| **Maintenance Mode** | `MaintenanceMode` (`dev.tarva.http`) | `maintenanceMode` (`@tarva/core`) | Returns `503` + `Retry-After` with `/<secret>` bypass cookie & exempt paths |
+| **Maintenance Mode** | `MaintenanceMode` (`dev.tarva.http`) | `maintenanceMode` (`@tarva/core`) / `fileMaintenanceMode` (`@tarva/console`) | Returns `503` + `Retry-After` with `/<secret>` bypass cookie & exempt paths |
 | **Rate Limiting** | `Throttle` (`dev.tarva.rate`) | `throttle` (`@tarva/async`) | Enforces sliding/fixed request quotas (`429`, `Retry-After`, `X-RateLimit-*`) |
-| **Concurrency Limit** | `ConcurrencyLimit` (`dev.tarva.rate`) | — (Java only) | Caps simultaneous in-flight requests via `CacheSemaphore` (`429`) |
-| **Cookie Encryption** | `EncryptCookies` (`dev.tarva.cookie`) | Custom / `Encrypter` (`@tarva/security`) | Encrypts outgoing and decrypts incoming cookies bound to cookie name |
+| **Concurrency Limit** | `ConcurrencyLimit` (`dev.tarva.rate`) | `concurrencyLimit` (`@tarva/async`) | Caps simultaneous in-flight requests via distributed semaphore (`429`) |
+| **Cookie Encryption** | `EncryptCookies` (`dev.tarva.cookie`) | `encryptCookies` (`@tarva/security`) | Encrypts outgoing and decrypts incoming cookies bound to cookie name |
 | **Session** | `StartSession` (`dev.tarva.session`) | `startSession` (`@tarva/security`) | Loads/persists session data, flash bags, and CSRF token per request |
 | **CSRF Protection** | `PreventRequestForgery` (`dev.tarva.http`) | `preventRequestForgery` (`@tarva/security`) | Validates CSRF token / `Sec-Fetch-Site` on state-changing routes (`419`) |
 | **Authentication** | `Authenticate` (`dev.tarva.auth`) | `authenticate` (`@tarva/security`) | Requires signed-in user; redirects HTML to login or returns `401` JSON |
 | **Guest Only** | `RedirectIfAuthenticated` (`dev.tarva.auth`) | `redirectIfAuthenticated` (`@tarva/security`) | Redirects signed-in users away from login/register pages |
 | **Two-Factor Auth** | `RequireTwoFactor` (`dev.tarva.auth`) | `requireTwoFactor` (`@tarva/security`) | Requires verified TOTP/recovery challenge (`403` JSON or redirect) |
-| **Verified Email** | `RequireVerifiedEmail` (`dev.tarva.auth`) | Custom guard | Requires `MustVerifyEmail.hasVerifiedEmail()` (`403` JSON or redirect) |
-| **Session Auth Loader** | `AuthSession` (`dev.tarva.auth`) | Built into `Auth.session(...)` (`@tarva/security`) | Hydrates session user into `Auth` scope |
+| **Verified Email** | `RequireVerifiedEmail` (`dev.tarva.auth`) | `requireVerifiedEmail` (`@tarva/security`) | Requires verified email (`403` JSON or redirect) |
+| **Session Auth Loader** | `AuthSession` (`dev.tarva.auth`) | `AuthSession` (`@tarva/security`) | Hydrates session user & `remember_web` cookie into `Auth` scope |
 | **Passport / PAT Guard** | `new AuthVia<>(new PassportGuard(passport))` (`dev.tarva.auth` / `dev.tarva.passport`) | `passportGuard(passport)` (`@tarva/security`) | Authenticates Bearer JWT / Personal Access Tokens (`tarva_pat_...`) |
 | **Token Scopes** | `RequireScopes` (`dev.tarva.passport`) | `requireScopes` (`@tarva/security`) | Requires all or any OAuth/PAT scopes (`401`/`403`) |
 | **Webhook Signatures** | `VerifyWebhookSignature` (`dev.tarva.webhook`) | `verifyWebhookSignature` (`@tarva/security`) | Verifies HMAC-SHA256 or post-quantum/Ed25519 signed webhooks (`401`) |
-| **Signed URLs** | `ValidateSignature` (`dev.tarva.http`) | Custom HMAC middleware | Verifies `Urls.signedRoute(...)` HMAC & expiration (`403`) |
+| **Signed URLs** | `ValidateSignature` (`dev.tarva.http`) | `SignedUrl` (`@tarva/security`) | Verifies HMAC-SHA256 signed & temporary URLs (`403`) |
 | **Localization** | `SetLocale` (`dev.tarva.lang`) | `setLocale` (`@tarva/core`) | Resolves locale from query, session (Java), or `Accept-Language` |
-| **Distributed Tracing** | `TracingMiddleware` (`dev.tarva.telemetry`) | `tracer.middleware()` (`@tarva/async`) | Extracts/propagates W3C `traceparent`, opens server span, enriches `Context` |
+| **Distributed Tracing** | `TracingMiddleware` (`dev.tarva.telemetry`) | `tracingMiddleware` (`@tarva/async`) | Extracts/propagates W3C `traceparent`, opens server span, enriches `Context` |
 | **Inertia v3** | `InertiaMiddleware` (`dev.tarva.inertia`) | `inertiaMiddleware` (`@tarva/ui`) | Handles `X-Inertia-Version` (`409`), `PUT`/`PATCH`/`DELETE` `303` redirects, shared props |
 | **Body & Time Caps** | Route `.maxBodyBytes(n)` & `.timeout(Duration)` | Route `.maxBodyBytes(n)` | Enforces per-route `413 Payload Too Large` and (Java) `504 Gateway Timeout` |
 

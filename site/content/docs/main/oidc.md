@@ -7,7 +7,7 @@ lead: Dedicated B2B OpenID Connect authentication for Microsoft Entra ID single-
 
 Consumer social login (`GitHub`, `Google`) serves B2C end-users (`CustomerPrincipal`). Enterprise SSO (`dev.tarva.oidc` in Java 27, `OidcProvider` in `@tarva/security`) is intentionally separate and produces strongly typed **`WorkforcePrincipal`**s carrying verified `tenantId`, `issuer`, `roles`, and raw IdP claims.
 
-| Capability | Consumer OAuth (`dev.tarva.oauth`) | Enterprise OIDC (`dev.tarva.oidc` / `OidcProvider`) |
+| Capability | Consumer OAuth (`dev.tarva.oauth` / `OAuthManager`) | Enterprise OIDC (`dev.tarva.oidc` / `OidcProvider`) |
 |---|---|---|
 | Target Principal | `CustomerPrincipal` (B2C) | `WorkforcePrincipal` (B2B) |
 | Cryptographic Verification | Access token exchange + profile API | Signed ID token verified against JWKS (`RS256`/`ES256`/`EdDSA`/`ML-DSA-*`) |
@@ -213,11 +213,12 @@ Both `dev.tarva.oidc.OidcManager` and `dev.tarva.oauth.OAuthDriver` harden brows
   - `"session_expired"` — attempt older than 15 minutes
   - `"provider_error"` — IdP redirected back with `?error=...`
 
-## Consumer Social OAuth (GitHub, Google & Generic — Java 27)
+## Consumer Social OAuth (GitHub, Google & Generic)
 
-For B2C customer login, Java 27 includes `dev.tarva.oauth` (modeled on Laravel Socialite) with built-in `GitHubProvider` (automatically querying `/user/emails` when primary email is private), `GoogleProvider`, and `GenericOAuthProvider`. Configure via `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` / `GITHUB_REDIRECT_URI` (or `GOOGLE_*`), or register providers manually with `OAuth.register(...)`:
+For B2C customer login, both Java (`dev.tarva.oauth`) and TypeScript (`@tarva/security` `OAuthManager`) include Socialite-style social OAuth with built-in `GitHubProvider` (automatically querying `/user/emails` when primary email is private), `GoogleProvider`, and `GenericOAuthProvider`, using cryptographic `state` and PKCE S256 by default. Configure via `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` / `GITHUB_REDIRECT_URI` (or `GOOGLE_*`), or register providers programmatically:
 
-```java
+:::tabs
+```java Java 27
 import dev.tarva.oauth.GitHubProvider;
 import dev.tarva.oauth.OAuth;
 import dev.tarva.oauth.OAuthConfig;
@@ -240,6 +241,30 @@ router.get("/auth/github/callback", req -> {
     return Auth.redirectIntended("/dashboard");
 });
 ```
+```ts TypeScript
+import { GitHubProvider, OAuthManager } from "@tarva/security";
+
+// Auto-load from GITHUB_* / GOOGLE_* env vars or register providers explicitly:
+const oauth = OAuthManager.fromConfig(app.config).register(
+  new GitHubProvider({
+    clientId: process.env.GITHUB_CLIENT_ID!,
+    clientSecret: process.env.GITHUB_CLIENT_SECRET!,
+    redirectUri: "https://app.tarva.dev/auth/github/callback",
+  }),
+);
+
+// Redirect to GitHub (PKCE S256 + state stored in session by default):
+router.get("/auth/github", () => oauth.driver("github").scopes("read:org").redirect());
+
+// Handle callback and map to a B2C CustomerPrincipal:
+router.get("/auth/github/callback", async (req) => {
+  const social = await oauth.driver("github").user(req);
+  const customer = await customers.findOrCreateFromSocial(social);
+  await auth.login(customer);
+  return auth.redirectIntended(req, "/dashboard");
+});
+```
+:::
 
 ## Zero-Network Testing with `OidcFake` & `OAuthFake`
 
@@ -284,8 +309,9 @@ try (OAuthFake oauthFake = OAuthFake.on(app).user("github", new OAuthUser(
 }
 ```
 ```ts TypeScript
-import { OidcFake, type WorkforcePrincipal } from "@tarva/security";
+import { OAuthFake, OAuthManager, OidcFake, type WorkforcePrincipal } from "@tarva/security";
 
+// Enterprise OIDC test with OidcFake:
 const workforceFixture: WorkforcePrincipal = {
   kind: "workforce",
   id: "oid-991",
@@ -299,5 +325,17 @@ const workforceFixture: WorkforcePrincipal = {
 const fake = new OidcFake().registerCode("test-code-1", workforceFixture);
 const resolved = fake.exchangeCode("test-code-1");
 expect(resolved.tenantId).toBe("tenant-acme-001");
+
+// Consumer social login test with OAuthFake:
+const oauth = new OAuthManager();
+OAuthFake.on(oauth).user("github", {
+  provider: "github",
+  id: "42",
+  nickname: "octocat",
+  name: "The Octocat",
+  email: "octo@github.com",
+  token: "gho_test",
+  raw: {},
+});
 ```
 :::

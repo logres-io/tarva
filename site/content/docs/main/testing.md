@@ -113,14 +113,18 @@ const client = TestClient.of(app);
     .postForm("/checkout", { plan: "pro" })
 ).assertOk();
 
+// Bypass all middleware or specific named aliases/groups:
+(await client.withoutMiddleware().postJson("/api/internal", payload)).assertOk();
+(await client.withoutMiddleware("throttle", "verified").get("/dashboard")).assertOk();
+
+// Re-enable middleware or propagate uncaught exceptions directly to the test:
+const strict = client.withoutMiddleware().withMiddleware();
+await client.withoutExceptionHandling().get("/broken");
+
 // Open a second browser session with an empty cookie jar:
 const guest = client.newBrowser();
 (await guest.get("/dashboard")).assertRedirect("/login");
 ```
-:::
-
-:::note Middleware & Exception Bypass (Java)
-`withoutMiddleware(...)` (all, by class, or by alias/group name), `withMiddleware()`, `withoutExceptionHandling()`, and `withExceptionHandling()` are built into Tarva Java's `TestClient`.
 :::
 
 ## Database Isolation & Assertions
@@ -242,7 +246,8 @@ In Java, `TestHarness.of(app, clock)` bundles `app()`, `clock()`, `http()`, serv
 | `ProcessFake` | `ProcessFake.on(app)` / `harness.fakeProcesses()` | `new ProcessFake()` (`@tarva/async`) | Stub external OS commands, timeouts, and sequences ([Processes](../processes/)) |
 | `FeatureFake` | `FeatureFake.on(app)` / `harness.fakeFeatures()` | `new FeatureFake()` (`@tarva/async`) | Override feature flag states per test and assert evaluations ([Feature Flags](../features/)) |
 | `OidcFake` | `OidcFake.on(app)` / `harness.fakeOidc()` | `new OidcFake()` (`@tarva/security`) | Mint signed test ID tokens and JWKS without calling external IdPs |
-| `OAuthFake` | `OAuthFake.on(app)` / `harness.fakeOAuth()` | — | Stub OAuth 2.0 social/provider flows in Java |
+| `OAuthFake` | `OAuthFake.on(app)` / `harness.fakeOAuth()` | `new OAuthFake()` (`@tarva/security`) | Stub OAuth 2.0 social/provider flows without external HTTP calls |
+| `TestConsole` | `TestConsole.of(console)` (`tarva-testing`) | `TestConsole.of(console)` (`@tarva/console`) | Execute CLI commands in-memory and assert exit codes and output ([Console](../console/)) |
 
 ```java Java 27
 try (TestHarness test = TestHarness.of(buildTestApp(clock), clock)) {

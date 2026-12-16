@@ -5,7 +5,7 @@ lead: Protect API, authentication, and resource-intensive endpoints with token-b
 
 ## Configuring Rate Limiters
 
-Tarva Java uses a smooth **token-bucket** algorithm (`RateLimiter`) backed by `MemoryRateLimitStore`, `DatabaseRateLimitStore`, `RedisRateLimitStore`, or `DiscardRateLimitStore`, while Tarva TypeScript's `throttle` middleware uses any `CacheStore` (`MemoryCacheStore`, `DatabaseCacheStore`, or `RedisCacheStore`).
+Both Java 27 (`RateLimiter`) and TypeScript (`@tarva/async`) provide dedicated `MemoryRateLimitStore`, `DatabaseRateLimitStore`, and `RedisRateLimitStore` backends (plus `DiscardRateLimitStore` in Java, and any `CacheStore` in TypeScript's `throttle` middleware).
 
 :::tabs
 ```java Java 27
@@ -31,13 +31,21 @@ Application redisApp = Application.configure(env)
     .build();
 ```
 ```ts TypeScript
-import { DatabaseCacheStore, MemoryCacheStore, RedisCacheStore, RedisClient } from "@tarva/async";
+import {
+  DatabaseRateLimitStore,
+  MemoryRateLimitStore,
+  RedisClient,
+  RedisRateLimitStore,
+} from "@tarva/async";
 
-// Pass any CacheStore to throttle() — memory for single-node/tests, database or Redis for clusters:
-const memoryCache = new MemoryCacheStore();
+// Dedicated rate-limit stores (memory, database, or Redis) — throttle() also accepts any CacheStore:
+const memoryStore = new MemoryRateLimitStore();
+
+const dbStore = new DatabaseRateLimitStore(db);
+await dbStore.ensureTable();
 
 const redis = new RedisClient(process.env.REDIS_URL ?? "redis://127.0.0.1:6379/1");
-const redisCache = new RedisCacheStore(redis, "ratelimit:");
+const redisStore = new RedisRateLimitStore(redis, "ratelimit:");
 ```
 :::
 
@@ -184,11 +192,11 @@ int left = RateLimit.remaining("sms:" + userId, Limit.perDay(10));
 
 When passing multiple `Limit` windows to `RateLimit.attempt(...)`, Tarva checks every secondary window first so a blocked secondary limit never burns tokens from a passing primary window.
 
-## Concurrency Limiting (`ConcurrencyLimit`)
+## Concurrency Limiting (`ConcurrencyLimit` / `concurrencyLimit`)
 
 Rate limits cap requests over time; **concurrency limits** cap how many slow requests or jobs may run *simultaneously*.
 
-Tarva Java provides `ConcurrencyLimit` middleware (and `RateLimit.concurrency(...)`) backed by `CacheSemaphore` across `memory`, `database`, and `redis` stores. Each permit holds a safety-net lease TTL (default `60s`) so a crashed node never permanently leaks capacity. Excess requests receive HTTP `429 Too Many Requests`; allowed responses carry an `X-Concurrency-Limit` header.
+Both Java (`ConcurrencyLimit` / `RateLimit.concurrency(...)`) and TypeScript (`concurrencyLimit(...)` in `@tarva/async`) provide distributed concurrency limiting backed by semaphores across `memory`, `database`, and `redis` stores. Each permit holds a safety-net lease TTL (default `60s`) so a crashed node never permanently leaks capacity. Excess requests receive HTTP `429 Too Many Requests`; allowed responses carry an `X-Concurrency-Limit` header.
 
 :::tabs
 ```java Java 27
@@ -215,27 +223,28 @@ RateLimit.concurrency("stripe:reconcile", 3, Duration.ofMinutes(5))
     .blockRun(Duration.ofSeconds(10), this::reconcileLedger);
 ```
 ```ts TypeScript
-import { HttpException, type Middleware } from "@tarva/core";
-import type { RedisCacheStore } from "@tarva/async";
+import { concurrencyLimit } from "@tarva/async";
 
-// Build a cluster-wide concurrency middleware using RedisCacheStore.acquireSemaphore:
-function concurrencyLimit(cache: RedisCacheStore, maxConcurrent: number, leaseSeconds = 60): Middleware {
-  return async (req, next) => {
-    const key = `concurrency:${req.path}:${req.remoteAddress ?? "anonymous"}`;
-    const permit = await cache.acquireSemaphore(key, maxConcurrent, leaseSeconds);
-    if (!permit) {
-      throw new HttpException(429, "Too Many Concurrent Requests", [
-        { name: "Retry-After", value: "1" },
-      ]);
-    }
-    try {
-      const res = await next(req);
-      return res.withHeader("X-Concurrency-Limit", String(maxConcurrent));
-    } finally {
-      await permit.release();
-    }
-  };
-}
+// Allow at most 2 simultaneous exports per caller, waiting up to 3s before returning 429:
+router.post("/api/exports", ExportHandlers.generate).middleware(
+  concurrencyLimit({
+    store: redisCache,
+    max: 2,
+    bucket: "exports",
+    leaseSeconds: 120,
+    waitUpToMs: 3000,
+  }),
+);
+
+// Global concurrency cap across all callers:
+router.post("/api/pdf/render", PdfHandlers.render).middleware(
+  concurrencyLimit({
+    store: redisCache,
+    max: 8,
+    bucket: "pdf-pool",
+    global: true,
+  }),
+);
 ```
 :::
 
@@ -246,7 +255,7 @@ function concurrencyLimit(cache: RedisCacheStore, maxConcurrent: number, leaseSe
 | `X-RateLimit-Limit` | Every throttled response (`2xx` and `429`) | Maximum burst/attempts allowed for the tightest active window |
 | `X-RateLimit-Remaining` | Every throttled response (`2xx` and `429`) | Remaining attempts in the window (`0` on `429`) |
 | `Retry-After` | `429 Too Many Requests` only | Whole seconds until the caller may retry |
-| `X-Concurrency-Limit` | Allowed `ConcurrencyLimit` responses (Java) | Configured maximum in-flight concurrency |
+| `X-Concurrency-Limit` | Allowed `ConcurrencyLimit` / `concurrencyLimit` responses | Configured maximum in-flight concurrency |
 
 ## Testing Rate Limits
 

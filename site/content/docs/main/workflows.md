@@ -117,13 +117,15 @@ const { id, output, state } = await engine.run<OrderInput, string>(
 Always give each `ctx.step(...)` a unique, stable name within the workflow, and place non-deterministic operations (API calls, random IDs, database mutations) inside `ctx.step(...)` rather than bare handler code. In Java, read timestamps via `ctx.now()` instead of `Instant.now()` so replay uses the workflow engine's injected clock.
 :::
 
-## Durable Timers (`sleep`) & External Signals (`awaitSignal`) (Java)
+## Durable Timers (`sleep`) & External Signals (`awaitSignal`)
 
-Tarva Java's `WorkflowContext` supports long-running durable suspension without holding threads or memory:
+Both Java and TypeScript `WorkflowContext` support long-running durable suspension without holding threads or memory:
 
-- **`ctx.sleep(timerName, Duration)`**: Records a persisted wake timestamp (`wakeAt`) on first execution and suspends the workflow in `WorkflowStatus.WAITING`. Once the clock reaches `wakeAt`, calling `Workflows.resumeDueTimers()` (for example from a scheduled task every minute) resumes every due workflow right past `sleep(...)`.
-- **`ctx.awaitSignal(signalName, payloadType)`**: Suspends the workflow in `WorkflowStatus.WAITING` with `waitingForSignal = signalName`. Delivering the signal via `Workflows.signal(workflowId, signalName, payload)` persists the payload and immediately resumes the workflow if it was waiting on that signal.
+- **`ctx.sleep(...)`**: Persists a wake timestamp (`wakeAt`) on first execution and suspends the workflow (`WAITING` in Java, `"waiting_timer"` in TypeScript). Once the clock reaches `wakeAt`, calling `Workflows.resumeDueTimers()` / `engine.resumeDueTimers()` resumes every due workflow right past `sleep(...)`.
+- **`ctx.awaitSignal(...)`**: Suspends the workflow waiting on a named external signal (`WAITING` in Java, `"waiting_signal"` in TypeScript). Delivering the signal via `Workflows.signal(workflowId, signalName, payload)` / `engine.signal(workflowId, signalName, payload)` persists (or buffers) the payload and resumes the workflow immediately.
+- **Per-step retries:** Both runtimes support inline per-step retry attempts (`ctx.step("name", Type.class, 3, ...)` in Java; `ctx.step("name", fn, { retries: 3, backoffMs: 100 })` in TypeScript).
 
+:::tabs
 ```java Java 27
 public record ApprovalDecision(boolean approved, String reviewer) {}
 
@@ -155,6 +157,39 @@ WorkflowInstance afterApproval = Workflows.signal(
 // Schedule periodic timer wakeup (e.g., every minute in Schedule):
 schedule.call("workflow-timers", Workflows::resumeDueTimers).everyMinute().onOneServer();
 ```
+```ts TypeScript
+interface ApprovalDecision {
+  readonly approved: boolean;
+  readonly reviewer: string;
+}
+
+engine.register<string, string>("expense-approval", async (ctx, expenseId) => {
+  await ctx.step("notify-manager", () => notifyManager(expenseId), { retries: 3 });
+
+  // Wait durably for an external signal:
+  const decision = await ctx.awaitSignal<ApprovalDecision>("manager-decision");
+  if (!decision.approved) {
+    await ctx.step("mark-rejected", () => expenses.reject(expenseId, decision.reviewer));
+    return "rejected";
+  }
+
+  // Wait 24 hours before issuing payout (persists wakeAt without holding memory):
+  await ctx.sleep(24 * 60 * 60 * 1000, "cooling-period");
+
+  await ctx.step("issue-payout", () => payouts.send(expenseId));
+  return "paid";
+});
+
+// Start workflow -> suspends waiting for signal:
+const wf = await engine.start("expense-approval", "exp_99");
+
+// Deliver signal from an HTTP handler:
+await engine.signal(wf.id, "manager-decision", { approved: true, reviewer: "alice@example.com" });
+
+// Resume due timers from a scheduled task:
+scheduler.task("workflow-timers", () => engine.resumeDueTimers()).everyMinute().onOneServer();
+```
+:::
 
 ## Error Handling, Resumption & Cancellation
 
@@ -193,7 +228,7 @@ const recovered = await engine.run("order-fulfillment", input, definition, workf
 | Status | Java `WorkflowStatus` | TypeScript `WorkflowStatus` | Meaning |
 | --- | --- | --- | --- |
 | Running | `RUNNING` | `"running"` | Actively executing steps |
-| Waiting | `WAITING` | — | Suspended on `sleep(...)` or `awaitSignal(...)` |
+| Waiting | `WAITING` | `"waiting_timer"` / `"waiting_signal"` | Suspended on `sleep(...)` or `awaitSignal(...)` |
 | Completed | `COMPLETED` | `"completed"` | Returned output persisted; further resumes are no-ops |
 | Failed | `FAILED` | `"failed"` | Step threw an error; completed steps kept for retry |
 | Cancelled | `CANCELLED` | — | Manually terminated via `Workflows.cancel(id)` |

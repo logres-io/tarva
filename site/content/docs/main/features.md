@@ -5,7 +5,7 @@ lead: Roll out features incrementally per user, team, or environment with boolea
 
 ## Configuring Feature Storage
 
-Tarva Java provides a Laravel Pennant-style `FeatureManager` (`Feature` static facade) backed by either `MemoryFeatureStore` (default) or `DatabaseFeatureStore` (SQL persistence across SQLite, PostgreSQL, and MySQL). Tarva TypeScript ships `FeatureManager` and `FeatureFake` in `@tarva/async`.
+Both Java 27 (`FeatureManager` / `Feature`) and TypeScript (`FeatureManager` in `@tarva/async`) provide Laravel Pennant-style feature flags backed by either in-memory storage or `DatabaseFeatureStore` (SQL persistence across SQLite, PostgreSQL, and MySQL), plus scoped interactions via `forScope(...)` and `FeatureFake` for tests.
 
 :::tabs
 ```java Java 27
@@ -29,9 +29,15 @@ Application dbApp = Application.configure(env)
     .build();
 ```
 ```ts TypeScript
-import { FeatureManager } from "@tarva/async";
+import { DatabaseFeatureStore, FeatureManager } from "@tarva/async";
 
-const features = new FeatureManager();
+// In-memory store (default):
+const memoryFeatures = new FeatureManager();
+
+// Persistent SQL store (creates "tarva_features" table if missing):
+const store = new DatabaseFeatureStore(db);
+await store.ensureTable();
+const features = new FeatureManager({ store });
 ```
 :::
 
@@ -132,8 +138,9 @@ if (await features.active("maintenance-banner")) {
   showBanner();
 }
 
-// Scoped check: pass scope object + optional explicit scopeKey for override matching
-if (await features.active("ai-copilot", currentUser, `user:${currentUser.id}`)) {
+// Scoped fluent helper (`forScope` avoids repeating the scope argument):
+const userFlags = features.forScope(currentUser, `user:${currentUser.id}`);
+if (await userFlags.active("ai-copilot")) {
   renderCopilot();
 }
 ```

@@ -22,7 +22,7 @@ public final class Web {
         router.match(Set.of(Method.GET, Method.POST), "/webhook", Webhooks::receive);
         router.any("/debug/echo", req -> Response.text(req.method() + " " + req.path()));
 
-        // Shorthand routes for static views and Inertia pages (Java):
+        // Shorthand routes for static views and Inertia pages:
         router.view("/about", "about", Map.of("team", "Tarva"));
         router.inertia("/pricing", "Pricing", Map.of("currency", "USD"));
     }
@@ -40,7 +40,9 @@ export function registerWebRoutes(router: Router): void {
   router.options("/orders", () => TarvaResponse.noContent());
   router.any("/debug/echo", (req) => TarvaResponse.text(`${req.method} ${req.path}`));
 
-  // Redirect shorthands (TypeScript):
+  // Shorthand routes for static views, Inertia pages, and redirects:
+  router.view("/about", "<h1>About {{team}}</h1>", { team: "Tarva" });
+  router.inertia("/pricing", "Pricing", { currency: "USD" });
   router.redirect("/old-docs", "/docs");            // 302 Found
   router.permanentRedirect("/legacy", "/v2");       // 301 Moved Permanently
 }
@@ -257,10 +259,23 @@ router.apiResource(
     names: { index: "comments.list" },
   },
 );
+
+// Singleton resource (no ID parameter: /profile, /profile/edit)
+router.singleton(
+  "profile",
+  { show: showProfile, edit: editProfile, update: updateProfile, destroy: destroyProfile },
+  { destroyable: true },
+);
+
+// API singleton (show & update; optionally creatable / destroyable)
+router.apiSingleton("billing.settings", {
+  show: showBillingSettings,
+  update: updateBillingSettings,
+});
 ```
 :::
 
-| Action | HTTP Method | Standard Resource URI | Singleton URI (Java) | Default Route Name |
+| Action | HTTP Method | Standard Resource URI | Singleton URI | Default Route Name |
 |---|---|---|---|---|
 | `index` | `GET` / `HEAD` | `/photos` | — | `photos.index` |
 | `create` | `GET` / `HEAD` | `/photos/create` | `/profile/create` (if `creatable()`) | `photos.create` |
@@ -277,7 +292,7 @@ Register a fallback handler with `router.fallback(...)` to handle unmatched `GET
 - **Longest prefix wins:** A fallback declared inside `router.prefix("/admin").group(...)` handles `/admin/*` before a root fallback.
 - **API safety by design:** A root fallback (`/` prefix) **never swallows `/api` or `/api/*`**, so unknown API endpoints always return a clean JSON `404` unless you explicitly declare a fallback inside `prefix("/api")`.
 - **Safe methods only:** Non-`GET`/`HEAD` requests (such as `POST` to a typo'd URL) bypass fallbacks and return `404`, avoiding confusing `419` CSRF errors on nonexistent routes.
-- **Public files first (Java):** Static files in `public/` are checked before any fallback runs.
+- **Public files first:** Static files served by `PublicFiles` / `publicFiles` are checked before any fallback runs.
 
 :::tabs
 ```java Java 27
@@ -326,7 +341,7 @@ if (!Urls.hasValidSignature(request)) {
 ```
 
 :::note Signed URLs in TypeScript
-`Urls.signedRoute(...)` and `ValidateSignature` are built into Tarva Java (`dev.tarva.routing.Urls` and `dev.tarva.http.ValidateSignature`). In TypeScript, use `@tarva/security`'s `Encrypter` / `WebhookSigner` or an HMAC helper over `APP_KEY` to sign and verify query parameters in a custom route middleware.
+In TypeScript, use `@tarva/security`'s `SignedUrl` helper (bound to `APP_KEY`) to sign permanent or expiring URLs and verify incoming requests with constant-time HMAC-SHA256 checks (`SignedUrl.sign(...)`, `SignedUrl.temporarySign(...)`, `SignedUrl.verify(...)`).
 :::
 
 ## Rate Limiting, Payload Limits & Timeouts
@@ -342,11 +357,14 @@ router.post("/api/exports", Exports::create)
     .timeout(Duration.ofSeconds(15)); // 15s cap -> 504 if exceeded
 ```
 ```ts TypeScript
-import { throttle } from "@tarva/async";
+import { concurrencyLimit, throttle } from "@tarva/async";
 
 router
   .post("/api/exports", createExport)
-  .middleware(throttle({ cache, maxAttempts: 10, decaySeconds: 60 }))
+  .middleware(
+    throttle({ cache, maxAttempts: 10, decaySeconds: 60 }),
+    concurrencyLimit({ store: cache, max: 2, bucket: "exports" }),
+  )
   .maxBodyBytes(512 * 1024); // 512 KB cap -> 413 if exceeded
 ```
 :::
@@ -390,7 +408,7 @@ router.get("/openapi.json", () => TarvaResponse.json(spec));
 
 ## Inspecting Registered Routes (`route:list`)
 
-Inspect every compiled route's HTTP methods, URI, name, and middleware stack:
+Inspect every compiled route's HTTP methods, URI, name, and middleware stack in both Java (`tarva-console`) and TypeScript (`@tarva/console`):
 
 ```sh
 ./tarva route:list

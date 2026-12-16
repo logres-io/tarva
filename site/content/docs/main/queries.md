@@ -177,8 +177,10 @@ const withComments = await DB.table<Post>("posts")
 ```
 :::
 
-:::note Java-Only Convenience Where Helpers
-Java's `Query` provides shorthand comparison methods (`whereEq`, `whereNe`, `whereLt`, `whereLe`, `whereGt`, `whereGe`, and `orWhere*` equivalents), conditional `.when(bool, consumer)`, case-sensitive `whereLike(col, pattern, true)` / `whereNotLike(...)` (using `ILIKE` on PostgreSQL, `LIKE BINARY` on MySQL/MariaDB, and `GLOB` on SQLite), JSON predicates (`whereJsonContains`, `whereJsonLength`), full-text search (`whereFullText`), and pgvector similarity helpers (`selectVectorDistance`, `orderByVectorDistance` with `VectorMetric.COSINE`, `L2`, `INNER_PRODUCT`).
+:::note Convenience Where Helpers, JSON, Full-Text & Vector Search
+Java's `Query` provides shorthand comparison methods (`whereEq`, `whereNe`, `whereLt`, `whereLe`, `whereGt`, `whereGe`, and `orWhere*` equivalents), conditional `.when(bool, consumer)`, and case-sensitive `whereLike(col, pattern, true)` / `whereNotLike(...)` (using `ILIKE` on PostgreSQL, `LIKE BINARY` on MySQL/MariaDB, and `GLOB` on SQLite).
+
+Both Java and TypeScript support JSON predicates (`whereJsonContains`, `whereJsonLength`), full-text search (`whereFullText`), and pgvector similarity helpers (`selectVectorDistance`, `orderByVectorDistance` with `"cosine"` / `"l2"` / `"inner_product"`).
 :::
 
 ## Joins & Unions
@@ -249,7 +251,7 @@ DB.table("posts").oldest("published_at").forPage(2, 25).get(Post.class);
 DB.table("posts").inOrderOf("status", List.of("urgent", "open", "closed")).get(Post.class);
 DB.table("posts").inRandomOrder().limit(5).get(Post.class);
 
-// Top-N per group via ROW_NUMBER() window function (Java):
+// Top-N per group via ROW_NUMBER() window function:
 List<Post> latestThreePerAuthor = DB.table("posts")
     .limitPer("author_id", 3, "published_at", true)
     .get(Post.class);
@@ -263,6 +265,11 @@ const topCategories = await DB.table("posts")
   .orderBy("category_id", "asc")
   .limit(10)
   .offset(0)
+  .get();
+
+// Top-N per group via ROW_NUMBER() window function:
+const latestThreePerAuthor = await DB.table<Post>("posts")
+  .limitPer("author_id", 3, "published_at", "desc")
   .get();
 ```
 :::
@@ -384,6 +391,12 @@ await DB.table("tags").insert({ slug: "ts", name: "TypeScript" });
 
 // Insert and return generated ID (uses RETURNING on Postgres, lastInsertRowid on SQLite/MySQL):
 const postId = await DB.table("posts").insertGetId({ title: "Hello Tarva", views: 0 });
+
+// Insert from a SELECT query:
+await DB.table("archived_posts").insertUsing(
+  ["id", "title"],
+  DB.table("posts").select("id", "title").where("published_at", "<", cutoff),
+);
 
 // Dialect-aware upsert (ON CONFLICT DO UPDATE on SQLite/Postgres; ON DUPLICATE KEY UPDATE on MySQL):
 await DB.table("subscribers").upsert(

@@ -205,9 +205,9 @@ async function update(req: TarvaRequest) {
 ```
 :::
 
-:::note ETag & `If-Match` Differences Between Java and TypeScript
+:::note ETag & `If-Match` Interop Between Java and TypeScript
 - **Java (`Models.etag` / `Models.withEtag` / `Models.checkIfMatch`):** Emits a weak ETag `W/"<id>-v<version>"`. `Models.checkIfMatch(model, request)` is a no-op if `If-Match` is absent or `*`, and throws `OptimisticLockException` (`409 Conflict`) if the header carries a stale or unparseable version.
-- **TypeScript (`OptimisticLock.etag` / `OptimisticLock.withEtag` / `OptimisticLock.checkIfMatch`):** Emits a strong ETag `"v<version>"`. `OptimisticLock.checkIfMatch(req, currentVersion, requireHeader = false)` supports comma-separated ETags and weak `W/` prefixes, throws HTTP `412 Precondition Failed` on mismatch, and throws HTTP `428 Precondition Required` when `requireHeader` is `true` and `If-Match` is missing.
+- **TypeScript (`OptimisticLock.etag` / `OptimisticLock.withEtag` / `OptimisticLock.checkIfMatch`):** Emits `"v<version>"` (or weak `W/"<id>-v<version>"` when an ID is supplied for cross-stack interop). `OptimisticLock.checkIfMatch(req, currentVersion, requireHeader = false)` accepts both strong `"v<n>"` and weak `W/"<id>-v<n>"` comma-separated ETags, throws HTTP `412 Precondition Failed` on mismatch, and throws HTTP `428 Precondition Required` when `requireHeader` is `true` and `If-Match` is missing.
 :::
 
 ## Testing Concurrent Conflicts

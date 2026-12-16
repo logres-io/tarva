@@ -9,12 +9,12 @@ Tarva supports multiple queue backends behind one unified API:
 
 | Driver | Java 27 | TypeScript | Notes |
 | --- | --- | --- | --- |
-| `sync` | `SyncQueueDriver` (built-in default) | Run handler directly / `drain()` | Executes immediately in-process |
+| `sync` | `SyncQueueDriver` (built-in default) | `SyncQueueDriver` | Executes immediately in-process |
 | `memory` | `MemoryQueueDriver` (built-in) | `MemoryQueueDriver` | In-memory FIFO + delayed queue for dev & tests |
 | `database` | `DatabaseQueueDriver` (`DatabaseQueue::driver`) | `DatabaseQueueDriver` | `SELECT ... FOR UPDATE SKIP LOCKED` atomic claim |
 | `redis` | `RedisQueueDriver` (`RedisQueue::driver`) | `RedisQueueDriver` | Hash-tagged `{queue}` keys + atomic Lua promotion & attempt fencing |
 | `sqs` | `SqsQueueDriver` (auto-wired via AWS/SQS config) | `SqsQueueDriver` | Pure Java/TS AWS SigV4 over SQS JSON protocol (`AmazonSQS.*`) |
-| `discard` / `null` | `DiscardQueueDriver` (built-in) | — | Silently drops dispatched jobs |
+| `discard` / `null` | `DiscardQueueDriver` (built-in) | `DiscardQueueDriver` | Silently drops dispatched jobs |
 
 :::tabs
 ```java Java 27
@@ -154,7 +154,7 @@ await queue.dispatch(
 When a job throws an uncaught exception and has attempts remaining, the worker releases it back to the queue after the configured backoff delay.
 
 - **Java 27** supports fixed delays (`Backoff.fixed(Duration)`), progressive steps (`Backoff.steps(Duration...)` or `.backoff(Duration.ofSeconds(10), Duration.ofSeconds(60), Duration.ofMinutes(5))`), exponential backoff (`Backoff.exponential(base, max)`), `tries(n)`, `maxExceptions(n)` (separate from rate-limit releases), and `retryUntil(Duration)` time windows. Inside a handler, `JobContext.current()` exposes `jobId()`, `name()`, `queue()`, `attempts()`, `exceptions()`, `maxAttempts()`, `createdAt()`, `retryUntil()`, plus manual `release()`, `release(Duration)`, and `fail(Throwable | String)`. When a handler throws `TooManyAttemptsException`, the worker automatically releases the job for the exception's `retryAfter()` duration without counting against `maxExceptions`.
-- **TypeScript** retries failed jobs up to `maxAttempts` (default `3`) using `backoffSeconds` (default `0`).
+- **TypeScript** supports `Backoff` strategies (`Backoff.fixed`, `Backoff.steps`, `Backoff.exponential`), `maxAttempts`, `retryUntil` deadlines, and automatic release on `TooManyAttemptsException` using its `retryAfterSeconds` delay.
 
 ```java Java 27
 public static void handle(SyncAccount job) {
@@ -209,10 +209,11 @@ await queue.dispatchChain(
 ```
 :::
 
-### Parallel Batches (Java)
+### Parallel Batches
 
-Dispatch a group of parallel jobs with progress tracking, completion callbacks (`then`, `onFailure`, `progress`, `finallyDo`), `allowFailures()`, and runtime cancellation via `Queue.batch(...)`:
+Dispatch a group of parallel jobs with progress tracking, completion callbacks (`then`, `catch`/`onFailure`, `progress`, `finally`/`finallyDo`), `allowFailures()`, and runtime cancellation in both Java (`Queue.batch(...)`) and TypeScript (`queue.batch(...)` backed by `MemoryBatchRepository` or `DatabaseBatchRepository`):
 
+:::tabs
 ```java Java 27
 import dev.tarva.queue.Batch;
 import dev.tarva.queue.Queue;
@@ -235,12 +236,39 @@ Batch batch = Queue.batch(
 Batch status = Queue.findBatch(batch.id()); // processedJobs(), progress(), finished(), hasFailures()
 Queue.cancelBatch(batch.id());
 ```
+```ts TypeScript
+import { DatabaseBatchRepository } from "@tarva/async";
+
+const batchRepo = new DatabaseBatchRepository(db);
+await batchRepo.ensureTable();
+queue.useBatchRepository(batchRepo);
+
+const batch = await queue
+  .batch([
+    { handler: ImportCsvChunk, payload: { importId, chunk: 1 } },
+    { handler: ImportCsvChunk, payload: { importId, chunk: 2 } },
+    { handler: ImportCsvChunk, payload: { importId, chunk: 3 } },
+  ])
+  .name(`csv-import-${importId}`)
+  .onQueue("imports")
+  .allowFailures()
+  .progress((b) => console.log(`Import progress: ${b.progress}%`))
+  .then(() => markImportComplete(importId))
+  .catch((b, err) => console.warn(`Chunk failed in batch ${b.id}`, err))
+  .finally(() => cleanupTempFiles(importId))
+  .dispatch();
+
+// Inspect or cancel a running batch:
+const status = await queue.findBatch(batch.id);
+await queue.cancelBatch(batch.id);
+```
+:::
 
 ## Running Workers & CLI Commands
 
-### Java CLI & Programmatic Worker
+### CLI Commands (`tarva-console` & `@tarva/console`)
 
-Run workers from the CLI with full priority queue, virtual-thread concurrency, visibility timeout, and drain controls:
+Run workers and manage failed jobs from the CLI in both Java and TypeScript (`@tarva/console`):
 
 ```bash
 # Consume queues in priority order ("high" before "default") with 8 virtual-thread workers

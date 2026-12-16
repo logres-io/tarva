@@ -39,8 +39,8 @@ In Java, `DatabaseConfig.from(config)` binds all pool, replica, and reliability 
 | `DB_IDLE_TIMEOUT` | `db.idle-timeout` | `60s` | Idle time before closing surplus connections (Java) |
 | `DB_STATEMENT_CACHE_SIZE` | `db.statement-cache-size` | `256` | Per-connection prepared statement cache (`0` disables, Java) |
 | `DB_TIME_PRECISION` | `db.time-precision` | `micros` | Model timestamp truncation: `seconds`, `millis`, or `micros` (Java) |
-| `DB_READ_URL` | `db.read-url` | *(none)* | Optional read-replica URL (Java) |
-| `DB_STICKY` | `db.sticky` | `true` | Pin reads to primary after a write in the same sticky scope (Java) |
+| `DB_READ_URL` | `db.read-url` | *(none)* | Optional read-replica URL |
+| `DB_STICKY` | `db.sticky` | `true` | Pin reads to primary after a write in the same sticky scope |
 | `DB_MAX_LIFETIME` | `db.max-lifetime` | `30m` | Connection rotation lifetime; `0s` disables (Java) |
 | `DB_KEEPALIVE` | `db.keepalive` | `0s` | Proactive idle connection validation interval (Java) |
 | `DB_LEAK_DETECTION` | `db.leak-detection` | `0s` | Warn when a borrowed connection is held longer than threshold (Java) |
@@ -172,25 +172,33 @@ DB.withStickyScope(() -> {
 });
 ```
 ```ts TypeScript
-import { Database } from "@tarva/database";
+import { DB, Database, stickyMiddleware, withStickyScope } from "@tarva/database";
 import { openSqlDriver } from "@tarva/runtime-node";
 
 const db = new Database({
   name: "default",
   primary: await openSqlDriver(process.env.DATABASE_URL!),
   readReplica: await openSqlDriver(process.env.DB_READ_URL!),
+  sticky: true, // honors DB_STICKY
 });
 
-// Regular reads hit readReplica; writes & transactions hit primary:
-const posts = await db.query("SELECT * FROM posts LIMIT 20");
+// Bind sticky read-after-write consistency per HTTP request:
+router.middleware(stickyMiddleware());
 
-// Force a read to hit primary (e.g., immediately after a write outside a transaction):
+// Or wrap background jobs / commands in an explicit sticky scope:
+await withStickyScope(async () => {
+  await db.table("orders").insert({ total: 4900 });
+  // Guaranteed to read from primary after the write above:
+  const count = await db.table("orders").count();
+});
+
+// Or force a single read to hit primary explicitly:
 const fresh = await db.queryPrimary("SELECT * FROM orders WHERE id = ?", [orderId]);
 ```
 :::
 
 :::note Sticky Read Scopes
-In Java, `DB.stickyMiddleware()` and `DB.withStickyScope(...)` automatically route reads to the primary after any write inside that scope (`DB_STICKY=true`). In TypeScript, `db.query(...)` routes to `readReplica` outside transactions, while `db.queryPrimary(...)` and all queries inside `db.transaction(...)` always hit `primary`.
+Both Java (`DB.stickyMiddleware()` / `DB.withStickyScope(...)`) and TypeScript (`stickyMiddleware()` / `withStickyScope(...)`) automatically route reads to the primary after any write inside that scope when `DB_STICKY=true`. All queries inside `transaction(...)` always hit the primary.
 :::
 
 ## Transactions, Savepoints & `afterCommit`
@@ -253,6 +261,11 @@ const orderId = await DB.transaction(async () => {
 
   await DB.afterCommit(() => queue.dispatch(SendReceipt, { orderId: id }));
   return id;
+});
+
+// Automatic deadlock / lock-timeout retry (up to 3 total attempts):
+await DB.transactionWithAttempts(3, async () => {
+  await DB.table("inventory").where("sku", sku).lockForUpdate().decrement("qty", 1);
 });
 
 // Nested savepoint with partial recovery:

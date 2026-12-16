@@ -34,10 +34,13 @@ Application app = Application.configure(env)
     .build();
 ```
 ```ts TypeScript
-import { LocalDisk, MemoryDisk, S3Disk } from "@tarva/async";
+import { LocalDisk, MemoryDisk, S3Disk, StorageManager } from "@tarva/async";
 
-// Local filesystem disk (atomic writes + traversal protection):
-const local = new LocalDisk("./storage/app");
+// Local filesystem disk (atomic writes, traversal protection, visibility & signed temporaryUrl):
+const local = new LocalDisk("./storage/app", {
+  baseUrl: "/storage",
+  signingSecret: process.env.APP_KEY,
+});
 
 // S3 / Cloudflare R2 / MinIO disk (pathStyle defaults to true when endpoint is set):
 const s3 = new S3Disk({
@@ -52,8 +55,11 @@ const s3 = new S3Disk({
   prefix: "uploads",                   // optional key prefix
 });
 
-// In-memory disk:
-const mem = new MemoryDisk();
+// Multi-disk StorageManager registry:
+const storage = new StorageManager({
+  defaultDisk: "local",
+  disks: { local, s3, memory: new MemoryDisk() },
+});
 ```
 :::
 
@@ -118,7 +124,7 @@ const deleted = await s3.delete("archive/inv-42.pdf");
 
 ### Streams & Directories
 
-In Java, use `putStream(...)` and `readStream(...)` to avoid buffering large uploads or downloads in memory. Both runtimes expose directory listing, creation, and recursive deletion helpers.
+Both Java and TypeScript support streaming reads and writes (`putStream(...)` / `readStream(...)`) to avoid buffering large uploads or downloads in memory, along with `visibility` / `setVisibility` and directory listing, creation, and recursive deletion helpers.
 
 :::tabs
 ```java Java 27
@@ -143,6 +149,12 @@ List<String> recursiveDirs = Storage.allDirectories("exports");
 Storage.deleteDirectory("exports/tmp");
 ```
 ```ts TypeScript
+// Stream large files directly without loading full bytes into memory:
+await local.putStream("exports/ledger.csv", webReadableStream);
+const stream = await local.readStream("exports/ledger.csv");
+
+// Visibility & directory operations:
+await local.setVisibility("avatars/42.png", "public");
 await local.makeDirectory("exports/2026");
 const files = await local.files("exports");
 const dirs = await local.directories("exports");
@@ -171,20 +183,22 @@ String uploadUrl = Storage.disk("s3")
     .temporaryUploadUrl("uploads/user-42/video.mp4", Duration.ofMinutes(10), "video/mp4");
 ```
 ```ts TypeScript
-// Time-limited presigned GET URL (expiresSeconds defaults to 900)
+// Time-limited presigned GET URL (S3Disk or HMAC-signed LocalDisk):
 const downloadUrl = s3.temporaryUrl("invoices/2026/inv-42.pdf", 900);
+const localSignedUrl = local.temporaryUrl("invoices/2026/inv-42.pdf", 900);
 
-// Time-limited presigned PUT URL for direct browser uploads
+// Time-limited presigned PUT URL for direct browser uploads:
 const uploadUrl = s3.temporaryUploadUrl("uploads/user-42/video.mp4", 600);
 ```
 :::
 
 Both runtimes also expose the underlying pure SigV4 helpers directly (`dev.tarva.aws.AwsSigV4` in Java; `signAwsRequest(...)` and `presignAwsUrl(...)` from `@tarva/async` in TypeScript) for signing custom AWS API requests.
 
-## Handling Uploaded Files (Java)
+## Handling Uploaded Files
 
-In Java, `request.file(name)` returns an `UploadedFile` that sniffs MIME types from magic bytes (rather than trusting the client's `Content-Type` header) and stores directly onto any configured `StorageDisk`:
+In both Java and TypeScript, `req.file(name)` returns an `UploadedFile` that sniffs MIME types from magic bytes (rather than trusting the client's `Content-Type` header) and stores directly onto a `StorageDisk`:
 
+:::tabs
 ```java Java 27
 import dev.tarva.http.Request;
 import dev.tarva.http.Response;
@@ -209,10 +223,31 @@ public Response uploadAvatar(Request req) {
     ));
 }
 ```
+```ts TypeScript
+import { TarvaResponse, type TarvaRequest } from "@tarva/core";
+
+export async function uploadAvatar(req: TarvaRequest) {
+  const file = req.file("avatar");
+  if (!file || !file.isImage()) {
+    throw ValidationException.withMessages({ avatar: "Please upload a valid PNG, JPEG, or WebP image." });
+  }
+
+  // Store with a collision-resistant hashName() or explicit name:
+  const savedPath = await file.store(storage.disk("s3"), "avatars");
+  // const custom = await file.storeAs(storage.disk("s3"), "avatars", `${userId}.png`);
+
+  return TarvaResponse.json({
+    path: savedPath,
+    mime: file.detectedMimeType(),
+    size: file.size,
+  });
+}
+```
+:::
 
 ## Testing with `StorageFake` & `MemoryDisk`
 
-Swap out `local` or `s3` disks with an isolated in-memory `StorageFake` to test uploads, exports, and cleanup with zero filesystem or network I/O. In Java, `UploadedFile.fake(...)` and `UploadedFile.fakeImage(...)` generate valid synthetic multipart payloads (including magic bytes for PNG/PDF validation).
+Swap out `local` or `s3` disks with an isolated in-memory `StorageFake` to test uploads, exports, and cleanup with zero filesystem or network I/O. Both Java and TypeScript ship `UploadedFile.fake(...)` and `UploadedFile.fakeImage(...)` to generate valid synthetic multipart payloads (including real PNG/PDF magic bytes).
 
 :::tabs
 ```java Java 27

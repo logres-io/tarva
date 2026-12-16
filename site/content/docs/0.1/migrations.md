@@ -126,14 +126,16 @@ import { Schema } from "@tarva/database";
 
 const schema = new Schema(db);
 
-// Alter an existing table (add columns, drop columns, add indexes):
+// Alter an existing table (add, modify with SQLite table rebuilds, drop columns, add indexes):
 await schema.table("posts", (t) => {
   t.string("subtitle", 180).nullable();
+  t.string("title", 300).change();
   t.dropColumn("legacy_flag");
   t.index("published_at");
 });
 
-// Drop and inspect tables:
+// Dump current DDL and drop/inspect tables:
+const ddl = await schema.dumpSql();
 await schema.dropIfExists("temp_imports");
 const exists = await schema.hasTable("posts");
 ```
@@ -161,7 +163,7 @@ Columns are **`NOT NULL` by default** in both languages; call `.nullable()` when
 ### Column Modifiers
 
 - **Java (`ColumnDefinition`):** `.nullable()`, `.defaultValue(value)` (accepts literals or `DB.raw("current_timestamp")`), `.useCurrent()`, `.unsigned()` (MySQL/MariaDB), `.length(int)`, `.comment(text)`, `.primary()`, `.unique()`, `.index()`, `.change()`, `.storedAs(expr)`, `.virtualAs(expr)`, `.constrained()` / `.constrained(table)` / `.references(table, column)`.
-- **TypeScript (`ColumnBuilder`):** `.nullable()`, `.default(value)`, `.primary()`, `.unique()`, `.index()`, `.references(table, column = "id", onDelete?: "CASCADE" | "SET NULL" | "RESTRICT")`.
+- **TypeScript (`ColumnBuilder`):** `.nullable()`, `.default(value)`, `.primary()`, `.unique()`, `.index()`, `.change()` (with automatic SQLite table rebuilds), `.references(table, column = "id", onDelete?: "CASCADE" | "SET NULL" | "RESTRICT")`.
 
 ### Indexes, Foreign Keys & Check Constraints
 
@@ -234,21 +236,29 @@ const pending = await migrator.pending(); // Migration[] not yet applied
 ```
 :::
 
-### CLI Commands (Java)
+### CLI Commands
 
-Register migration (and optional seeder) commands on your `Console` via `DatabaseCommands.register(...)`:
+Both Java (`tarva-console` via `DatabaseCommands.register(...)`) and TypeScript (`@tarva/console` via `ConsoleApplication`) include built-in migration commands:
 
+:::tabs
 ```java Java 27
 DatabaseCommands.register(console, () -> Migrations.ALL, () -> AppSeeders.all());
 ```
+```ts TypeScript
+import { ConsoleApplication } from "@tarva/console";
+
+const consoleApp = new ConsoleApplication({ db, migrations: ALL_MIGRATIONS, seeders });
+await consoleApp.run(process.argv.slice(2));
+```
+:::
 
 | Command | Description |
 | --- | --- |
-| `tarva make:migration create_invoices_table` | Scaffolds a timestamped migration class and registers it in `Migrations.java` (supports `--create=table`, `--table=table`, `--force`) |
+| `tarva make:migration create_invoices_table` | Scaffolds a timestamped migration class and registers it in `Migrations.java` (Java; supports `--create=table`, `--table=table`, `--force`) |
 | `tarva migrate [--database=name] [--seed] [--force]` | Runs all pending migrations in name order as one batch |
 | `tarva migrate:fresh [--database=name] [--seed] [--force]` | Drops all tables and runs every migration from scratch |
-| `tarva migrate:status [--database=name]` | Prints each migration, its batch, and its state (`ran`, `pending`, `pending, out of order`, `ran, not registered`) |
-| `tarva schema:dump [--database=name] [--path=file.sql]` | Dumps current DDL to `database/schema/<dialect>-schema.sql` (usable with `@SqlQueries(schema = "...")`) |
+| `tarva migrate:status [--database=name] [--json]` | Prints each migration, its batch, and its state (`ran`, `pending`, `pending, out of order`, `ran, not registered`) |
+| `tarva schema:dump [--database=name] [--path=file.sql]` | Dumps current DDL to `database/schema/<dialect>-schema.sql` (Java CLI; programmatic `schema.dumpSql()` in both Java & TS) |
 
 :::note Production Safety Guard
 When `APP_ENV` is `production` or unset, `migrate` and `migrate:fresh` (as well as `db:seed`) refuse to run without `--force` and exit with status `1`—there is never an interactive stdin prompt that could hang CI/CD pipelines.

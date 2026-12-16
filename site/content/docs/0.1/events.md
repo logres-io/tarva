@@ -9,7 +9,7 @@ Tarva provides an in-process event dispatcher in both Java 27 (`EventDispatcher`
 
 In Java, events are plain immutable records or classes, and listeners are registered on `EventDispatcher.builder()` during application boot. Listeners can target concrete classes, shared interfaces (such as `DomainEvent`), or `Object.class` to observe every dispatched event.
 
-In TypeScript, events are identified by string event names with typed payloads via `EventBus#listen<T>(eventName, listener, opts?)`.
+In TypeScript, events are identified by string event names (including wildcard patterns like `"order.*"` or `"*"`) with typed payloads via `EventBus#listen<T>(eventName, listener, opts?)`.
 
 :::tabs
 ```java Java 27
@@ -48,6 +48,10 @@ events
   })
   .listen<OrderPlaced>("order.placed", async (event) => {
     await updateAnalytics(event.userId, event.totalCents);
+  })
+  // Wildcard listener matching any "order.*" event (or "*" for all events):
+  .listen("order.*", async (payload, eventName) => {
+    await auditLog.record(eventName, payload);
   });
 ```
 :::
@@ -165,7 +169,7 @@ Replace real listener execution with `EventFake` to assert which events were dis
 
 In Java, `EventFake` is scoped per `Application` instance and implements `AutoCloseable` (restoring real listeners automatically when closed), supports partial faking via `EventFake.only(...)` and `EventFake.except(...)`, and honors `AfterCommit` so rolled-back transactions do not record fake events.
 
-In TypeScript, `EventFake` extends `EventBus` and optionally accepts an array of event names to fake selectively (`new EventFake(["order.placed"])`) while letting all other events invoke their real listeners.
+In TypeScript, `EventFake` extends `EventBus` and supports full or partial faking via `new EventFake()`, `EventFake.only("order.placed")`, and `EventFake.except("audit.logged")`.
 
 :::tabs
 ```java Java 27
@@ -223,8 +227,9 @@ const placed = events.dispatchedFor<OrderPlaced>("order.placed");
 events.reset();
 events.assertNothingDispatched();
 
-// Partial faking — fake only "order.placed", let other events run real listeners:
-const partial = new EventFake(["order.placed"]);
+// Partial faking — fake only "order.placed", or everything except "audit.logged":
+const partial = EventFake.only("order.placed");
+const most = EventFake.except("audit.logged");
 partial.listen("audit.logged", (p) => recordAudit(p));
 ```
 :::

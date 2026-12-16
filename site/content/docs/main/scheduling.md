@@ -39,24 +39,26 @@ import { Scheduler } from "@tarva/async";
 
 const scheduler = new Scheduler(cache);
 
+// 1. In-process callback with overlap + single-server lock
 scheduler
   .task("sync-ledger", async () => {
     await Ledger.sync();
   })
   .everyFiveMinutes()
-  .withoutOverlapping(300);
+  .withoutOverlapping(300)
+  .onOneServer();
 
+// 2. Dispatch a queued job on a schedule
 scheduler
-  .task("nightly-cleanup", async () => {
-    await Cleanup.run();
-  })
-  .dailyAt(2, 30);
+  .job("nightly-digest", queue, SendDailyDigest, {})
+  .dailyAt("08:00")
+  .timezone("America/New_York");
 
+// 3. Execute an external command
 scheduler
-  .task("weekly-report", async () => {
-    await queue.dispatch(BuildWeeklyReport, {});
-  })
-  .cron("0 9 * * 1");
+  .exec("db-vacuum", "pg_repack", ["--all"])
+  .weeklyOn(0, "03:00")
+  .environments("production");
 ```
 :::
 
@@ -68,23 +70,24 @@ Both runtimes evaluate standard 5-field cron expressions (`minute hour day-of-mo
 | --- | --- | --- | --- |
 | `.cron(expr)` | Custom 5-field expression | Yes | Yes |
 | `.everyMinute()` | `* * * * *` | Yes | Yes |
-| `.everyTwoMinutes()` / `Three` / `Four` | `*/2`, `*/3`, `*/4 * * * *` | Yes | `.cron(...)` |
+| `.everyTwoMinutes()` / `Three` / `Four` | `*/2`, `*/3`, `*/4 * * * *` | Yes | Yes |
 | `.everyFiveMinutes()` | `*/5 * * * *` | Yes | Yes |
-| `.everyTenMinutes()` / `Fifteen` / `Thirty` | `*/10`, `*/15`, `0,30 * * * *` | Yes | `.cron(...)` |
-| `.hourly()` / `.hourlyAt(min)` | `0 * * * *` / `<min> * * * *` | Yes | `.hourly()` |
-| `.everyTwoHours()` / `Three` / `Four` / `Six` | `0 */2..6 * * *` | Yes | `.cron(...)` |
-| `.daily()` / `.dailyAt(h, m)` / `.dailyAt("HH:mm")` | `0 0 * * *` / `<m> <h> * * *` | Yes | `.dailyAt(h, m?)` |
-| `.twiceDaily(h1, h2)` | `0 <h1>,<h2> * * *` | Yes | `.cron(...)` |
-| `.weekly()` / `.weeklyOn(DayOfWeek, h, m)` | `0 0 * * 0` / `<m> <h> * * <dow>` | Yes | `.cron(...)` |
-| `.monthly()` / `.monthlyOn(dom, h, m)` | `0 0 1 * *` / `<m> <h> <dom> * *` | Yes | `.cron(...)` |
-| `.quarterly()` / `.yearly()` | `0 0 1 1-12/3 *` / `0 0 1 1 *` | Yes | `.cron(...)` |
+| `.everyTenMinutes()` / `Fifteen` / `Thirty` | `*/10`, `*/15`, `0,30 * * * *` | Yes | Yes |
+| `.hourly()` / `.hourlyAt(min)` | `0 * * * *` / `<min> * * * *` | Yes | Yes |
+| `.everyTwoHours()` / `Three` / `Four` / `Six` | `0 */2..6 * * *` | Yes | Yes |
+| `.daily()` / `.dailyAt(h, m)` / `.dailyAt("HH:mm")` | `0 0 * * *` / `<m> <h> * * *` | Yes | Yes |
+| `.twiceDaily(h1, h2)` | `0 <h1>,<h2> * * *` | Yes | Yes |
+| `.weekly()` / `.weeklyOn(dow, ...)` | `0 0 * * 0` / `<m> <h> * * <dow>` | Yes | Yes |
+| `.monthly()` / `.monthlyOn(dom, ...)` | `0 0 1 * *` / `<m> <h> <dom> * *` | Yes | Yes |
+| `.quarterly()` / `.yearly()` | `0 0 1 1-12/3 *` / `0 0 1 1 *` | Yes | Yes |
 
-Java's `ScheduledTask` also provides composable day-of-week modifiers (`.weekdays()`, `.weekends()`, `.mondays()`..`.sundays()`, `.days(DayOfWeek...)`) and `.nextRunAfter(Instant)` to compute the next firing timestamp.
+Both Java and TypeScript `ScheduledTask` also provide composable day-of-week modifiers (`.weekdays()`, `.weekends()`, `.mondays()`..`.sundays()`, `.days(...)`).
 
-## Timezones, Environments & Filters (Java)
+## Timezones, Environments & Filters
 
-In Java, `Schedule` defaults to `APP_TIMEZONE` (`app.timezone`, default `"UTC"`). Individual tasks can override their timezone and gate execution with environment, time-window, and predicate filters:
+Both runtimes evaluate schedules in UTC by default (or `APP_TIMEZONE` in Java) and let individual tasks override their IANA timezone and gate execution with environment, time-window, and predicate filters:
 
+:::tabs
 ```java Java 27
 import java.time.LocalTime;
 
@@ -102,17 +105,32 @@ schedule.call("batch-reindex", Search::reindex)
     .hourly()
     .unlessBetween(LocalTime.of(8, 0), LocalTime.of(20, 0));
 ```
+```ts TypeScript
+scheduler
+  .task("market-open-sync", () => Markets.sync())
+  .everyFiveMinutes()
+  .weekdays()
+  .timezone("America/New_York")
+  .between("09:30", "16:00")
+  .environments("production", "staging")
+  .when(() => features.active("live-market-sync"))
+  .skip(() => maintenance.isDown());
 
-TypeScript's `CronExpression` evaluates fields in UTC (`getUTCMinutes`, `getUTCHours`, `getUTCDate`, `getUTCMonth`, `getUTCDay`).
+// Overnight windows work seamlessly with between / unlessBetween:
+scheduler
+  .task("batch-reindex", () => Search.reindex())
+  .hourly()
+  .unlessBetween("08:00", "20:00");
+```
+:::
 
 ## Overlap Prevention & Multi-Server Coordination
 
 Running a cron tick on multiple application servers requires preventing both slow-task pileups and duplicate execution across nodes:
 
-- **`.withoutOverlapping(...)`**: Acquires a distributed `CacheLock` (`schedule:overlap:<mutex>` in Java, `schedule:<name>` in TypeScript) before running the task and releases it in a `finally` block. If a previous run is still holding the lock, the current tick is skipped (`SKIPPED_OVERLAP`). Java defaults the lock TTL to `24h` (`ScheduledTask.DEFAULT_OVERLAP_EXPIRES_AFTER`) or accepts an explicit `Duration`; TypeScript defaults to `300` seconds.
-- **`.onOneServer()` (Java)**: Claims a per-minute `CacheLock` (`schedule:one-server:<mutex>:<epochMinute>`, 2-minute TTL) so only the first server in a cluster executes the task for that minute; all other replicas record `SKIPPED_OTHER_SERVER`.
-- **`.lockStore(name)` (Java)**: Pins overlap and one-server locks to a specific named cache store (for example `"redis"` or `"database"`).
-- **`.runInBackground()` (Java)**: Dispatches the task on a virtual thread so long-running tasks do not block later tasks due in the same minute (await completion in tests or shutdown with `schedule.awaitBackground(Duration)`).
+- **`.withoutOverlapping(...)`**: Acquires a distributed `CacheLock` before running the task and releases it in a `finally` block. If a previous run is still holding the lock, the current tick is skipped.
+- **`.onOneServer()`**: Claims a per-minute distributed `CacheLock` so only the first server in a cluster executes the task for that minute in both Java and TypeScript.
+- **`.lockStore(name)` / `.runInBackground()` (Java)**: Pin locks to a named cache store or dispatch long-running tasks on virtual threads.
 
 :::tabs
 ```java Java 27
@@ -129,15 +147,17 @@ const scheduler = new Scheduler(redisCache);
 
 scheduler
   .task("reconcile-payouts", () => Payouts.reconcile())
-  .cron("*/10 * * * *")
-  .withoutOverlapping(1800);
+  .everyTenMinutes()
+  .withoutOverlapping(1800)
+  .onOneServer();
 ```
 :::
 
-## Lifecycle Hooks (Java)
+## Lifecycle Hooks
 
-Attach `before`, `onSuccess`, `onFailure`, and `after` hooks to instrument tasks, report heartbeats, or alert on failures. `after` hooks always run in a `finally` block before releasing the overlap lock:
+Attach `before`, `onSuccess`, `onFailure`, and `after` hooks in both Java and TypeScript to instrument tasks, report heartbeats, or alert on failures. `after` hooks always run in a `finally` block before releasing the overlap lock:
 
+:::tabs
 ```java Java 27
 schedule.call("billing-sync", Billing::sync)
     .hourly()
@@ -146,12 +166,22 @@ schedule.call("billing-sync", Billing::sync)
     .onFailure(err -> pagerDuty.alert("billing-sync failed", err))
     .after(() -> metrics.increment("cron.finished", "billing-sync"));
 ```
+```ts TypeScript
+scheduler
+  .task("billing-sync", () => Billing.sync())
+  .hourly()
+  .before(() => metrics.increment("cron.started", "billing-sync"))
+  .onSuccess(() => Http.get(heartbeatUrl))
+  .onFailure((err) => pagerDuty.alert("billing-sync failed", err))
+  .after(() => metrics.increment("cron.finished", "billing-sync"));
+```
+:::
 
 ## Running the Scheduler & CLI Commands
 
-### Java CLI (`schedule:run`, `schedule:work`, `schedule:list`)
+### CLI Commands (`schedule:run`, `schedule:work`, `schedule:list`)
 
-In production, add a single system cron entry calling `schedule:run` every minute, or run the built-in daemon `schedule:work` inside a container:
+Both Java (`tarva-console`) and TypeScript (`@tarva/console`) ship `schedule:run`, `schedule:work`, and `schedule:list`:
 
 ```bash
 # Single cron entry executed every minute:

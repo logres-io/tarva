@@ -107,7 +107,7 @@ Import Java rules statically via `import static dev.tarva.validation.Rule.*;` (p
 | Prohibited | `prohibited()` | `prohibited()` | Must be absent, null, or empty |
 | Accepted / Declined | `accepted()`, `declined()` | `accepted()`, `declined()` | `true`/`yes`/`on`/`1` or `false`/`no`/`off`/`0` |
 | Boolean | Record `boolean` / `Boolean` | `boolean()` | Coerces booleans, `0`/`1`, `"true"`/`"false"` |
-| Nullable / Optional | `@Nullable` / `@Sometimes` | `nullable(rule)`, `optional(rule)` | Permits `null` or absent/empty values |
+| Nullable / Optional | `@Nullable` / `@Sometimes` | `nullable(rule)`, `optional(rule)`, `sometimes(rule)` | Permits `null`, absent/empty values, or validates only when key is present |
 
 ### Conditional Presence & Exclusion
 
@@ -116,10 +116,10 @@ Import Java rules statically via `import static dev.tarva.validation.Rule.*;` (p
 | Required If | `requiredIf(cond)`, `requiredIf(field, values...)`, `requiredIf(Predicate<RuleContext>)` | `requiredIf(otherField, expectedValue, innerRule)` |
 | Required Unless | `requiredUnless(cond)`, `requiredUnless(field, values...)` | Custom rule |
 | Required With | `when(...)` / `requiredIf(ctx -> ...)` | `requiredWith(otherFields, innerRule)` |
-| Prohibited If / Unless | `prohibitedIf(...)`, `prohibitedUnless(...)` | Custom rule |
+| Prohibited If / Unless | `prohibitedIf(...)`, `prohibitedUnless(...)` | `prohibitedIf(...)`, `prohibitedUnless(...)` |
 | Accepted / Declined If | `acceptedIf(...)`, `declinedIf(...)` | Custom rule |
-| Exclude If / Unless | `excludeIf(...)`, `excludeUnless(...)` | `optional(...)` |
-| Conditional Block | `when(boolean, Rule...)`, `bail()` | `pipe(...)` |
+| Exclude If / Unless | `excludeIf(...)`, `excludeUnless(...)` | `excludeIf(...)`, `excludeUnless(...)` |
+| Conditional Block | `when(boolean, Rule...)`, `bail()` | `pipe(...)`, `sometimes(...)` |
 
 ### Sizes, Numbers & Comparisons
 
@@ -146,12 +146,12 @@ Import Java rules statically via `import static dev.tarva.validation.Rule.*;` (p
 
 | Rule | Java 27 (`Rule.*`) | TypeScript (`Rules.*`) |
 |---|---|---|
-| Email & URL | `email()`, `url()`, `urlSchemes("https")` | `email()`, `url(["https"])` |
+| Email & URL | `email()`, `url()`, `urlSchemes("https")` | `email()`, `url()`, `urlSchemes(["https"])` |
 | Identifiers | `uuid()`, `ulid()` | `uuid()`, `ulid()` |
 | Networking | `ip()`, `ipv4()`, `ipv6()`, `macAddress()` | `ip()`, `ipv4()`, `ipv6()`, `macAddress()` |
 | Encoding & Misc | `hexColor()`, `json()`, `base64()`, `timezone()` | `hexColor()`, `json()`, `base64()`, `timezone()` |
-| Dates | `after(...)`, `afterOrEqual(...)`, `before(...)`, `beforeOrEqual(...)`, `afterToday()`, `todayOrAfter()`, `beforeToday()`, `todayOrBefore()`, `dateFormat(pattern)` | `date({ after, before })` |
-| Object Keys | `requiredKeys(...)`, `allowedKeys(...)` | Schema keys |
+| Dates | `after(...)`, `afterOrEqual(...)`, `before(...)`, `beforeOrEqual(...)`, `afterToday()`, `todayOrAfter()`, `beforeToday()`, `todayOrBefore()`, `dateFormat(pattern)` | `date({ after, before })`, `dateFormat(pattern)` |
+| Object Keys | `requiredKeys(...)`, `allowedKeys(...)` | `requiredKeys([...])`, `allowedKeys([...])` |
 
 ### Database Rules (`unique` & `exists`)
 
@@ -219,9 +219,10 @@ const CreateOrder = defineFormRequest({
 
 ## File Upload Validation (`FileRules`)
 
-In Java, validate `UploadedFile` values with `FileRules`, which checks magic bytes (`image()`, `mimeTypes(...)`, `mimes(...)`) and size bounds (`minBytes`, `maxBytes`, `minKb`, `maxKb`) and throws a standard `422 ValidationException` on failure:
+Both Java and TypeScript validate `UploadedFile` values with `FileRules`, inspecting magic bytes (`image()`, `mimeTypes(...)`, `mimes(...)`) and size bounds (`minBytes`, `maxBytes`, `minKb`, `maxKb`) and throwing a standard `422 ValidationException` on failure:
 
-```java
+:::tabs
+```java Java 27
 UploadedFile avatar = FileRules.file()
     .required()
     .image()
@@ -229,6 +230,22 @@ UploadedFile avatar = FileRules.file()
     .maxKb(2048)
     .validateOrThrow("avatar", req.file("avatar"));
 ```
+```ts TypeScript
+import { FileRules, validate } from "@tarva/security";
+
+const { avatar } = validate(
+  { avatar: req.file("avatar") },
+  {
+    avatar: [
+      FileRules.file(),
+      FileRules.image(),
+      FileRules.mimes(["png", "jpg", "webp"]),
+      FileRules.maxBytes(2 * 1024 * 1024),
+    ],
+  },
+);
+```
+:::
 
 ## Custom Validation Rules
 

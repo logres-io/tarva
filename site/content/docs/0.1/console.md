@@ -1,6 +1,6 @@
 ---
 title: Console & CLI
-lead: Unified native Go CLI for Java 27 and TypeScript projects, picocli-backed built-in console commands, all 16 make:* code generators, custom commands, and TestConsole testing.
+lead: Unified native Go CLI for Java 27 and TypeScript projects, built-in console commands in both tarva-console and @tarva/console, all 16 Java make:* code generators, custom commands, and TestConsole testing.
 ---
 
 ## Unified `tarva` CLI
@@ -22,18 +22,23 @@ tarva <command> [options]               # Run any Java Console command directly
 
 Every Java project also includes `./tarva` and `./artisan` POSIX shims that delegate to `tarva` on `PATH` (or fall back to `./gradlew run --args=...`).
 
-## Built-In Console Commands (`tarva-console`)
+## Built-In Console Commands (`tarva-console` & `@tarva/console`)
 
-`Console.of(app)` registers built-in commands out of the box, and `DatabaseCommands.register(console, () -> Migrations.ALL)` adds the database suite. Commands execute inside `app.call(...)` so `ServiceKey` services (`Database`, `Cache`, `Queue`, `Mail`, etc.) are automatically bound.
+Both stacks ship a full operational CLI kernel:
 
-### Runtime, Inspection & Security
+- **Java 27 (`tarva-console`):** `Console.of(app)` registers built-in commands out of the box, and `DatabaseCommands.register(console, () -> Migrations.ALL)` adds the database suite.
+- **TypeScript (`@tarva/console`):** `ConsoleApplication` registers all 18 operational commands (`about`, `key:generate`, `route:list`, `wayfinder:generate`, `openapi:generate`, `down`, `up`, `migrate`, `migrate:status`, `migrate:fresh`, `db:seed`, `queue:work`, `queue:failed`, `queue:retry`, `queue:flush`, `schedule:run`, `schedule:list`, `schedule:work`) with zero external dependencies and full `TestConsole` support.
+
+### Runtime, Inspection, Maintenance & Security
 
 | Command | Options | Description |
 |---|---|---|
-| `serve` | `--host`, `--port` | Start the Vert.x 5 HTTP server with graceful SIGTERM shutdown |
-| `route:list` | — | Display every compiled route's HTTP verbs, URI, name, and middleware |
-| `about` | — | Print application environment, Java runtime, GC, and thread settings |
+| `serve` | `--host`, `--port` | Start the Vert.x 5 HTTP server with graceful SIGTERM shutdown (Java) |
+| `route:list` | `--method`, `--path`, `--name`, `--json` | Display every compiled route's HTTP verbs, URI, name, and middleware |
+| `about` | `--json` | Print application environment, runtime, and configuration details |
 | `key:generate` | `--show`, `--force` | Generate a 256-bit `base64:` `APP_KEY` and write it to `.env` |
+| `down` | `--retry`, `--secret`, `--except`, `--status`, `--redirect`, `--path` | Put the application into maintenance mode (shared file/cache store) |
+| `up` | `--path` | Bring the application out of maintenance mode |
 
 ### Queue & Scheduler Workers
 
@@ -66,8 +71,8 @@ Every Java project also includes `./tarva` and `./artisan` POSIX shims that dele
 | `docs [topic]` | `-s` / `--search <query>` | Browse or search Tarva's embedded reference docs offline |
 | `skills:install` | `--dir` | Install Tarva's coding-agent `SKILL.md` into `.agents/skills/tarva/SKILL.md` |
 
-:::note Wayfinder & OpenAPI in TypeScript
-In TypeScript projects, `@tarva/async` exposes `WayfinderGenerator.generate(app.routes())` and `OpenApiGenerator.generate(app.routes(), { title, version })` programmatically so you can emit typed route helpers or OpenAPI 3.1.0 specs from a build script or `bun run` task.
+:::note TypeScript CLI & Programmatic Codegen
+In TypeScript projects, `@tarva/console` runs `wayfinder:generate`, `openapi:generate`, `route:list`, `down`/`up`, `migrate*`, `db:seed`, `queue:*`, and `schedule:*` directly via `ConsoleApplication`. You can also invoke `WayfinderGenerator.generate(app.routes())` and `OpenApiGenerator.generate(app.routes(), { title, version })` from `@tarva/async` directly in build scripts.
 :::
 
 ## All 16 `make:*` Code Generators
@@ -104,10 +109,11 @@ tarva make:handler Invoices --resource --model=Invoice
 tarva make:command SendDigestCommand --command=billing:send-digest
 ```
 
-## Writing Custom Commands (Java)
+## Writing Custom Commands
 
-Custom commands are plain Java classes annotated with picocli's `@Command` implementing `Callable<Integer>`. Inject `@Spec CommandSpec spec` to write to the command's stdout/stderr (ensuring clean output capture in tests), and access bound services directly via their `ServiceKey` or static facades:
+Register custom operational commands in either Java (`@Command` + `Console.command(...)`) or TypeScript (`ConsoleApplication.command(...)`):
 
+:::tabs
 ```java Java 27
 package app.console;
 
@@ -146,8 +152,35 @@ public final class SendDigestCommand implements Callable<Integer> {
     }
 }
 ```
+```ts TypeScript
+import { ConsoleApplication } from "@tarva/console";
 
-Register your command on `Console` in `Main.java`:
+const consoleApp = ConsoleApplication.for(app, { db, migrations, seeders, queue, scheduler })
+  .command(
+    "billing:send-digest",
+    "Email daily invoice digests.",
+    async (ctx) => {
+      const tenant = ctx.argument(0) ?? "all";
+      const dryRun = ctx.flag("dry-run");
+      const count = await db.table("invoices").where("sent", 0).count();
+      if (dryRun) {
+        ctx.out.line(`[dry-run] Would send ${count} digest(s) for ${tenant}`);
+        return 0;
+      }
+      ctx.out.line(`Sent ${count} digest(s) for ${tenant}`);
+      return 0;
+    },
+    {
+      arguments: [{ name: "tenant", required: false }],
+      options: [{ name: "dry-run", alias: "d", type: "boolean", description: "Preview without sending" }],
+    },
+  );
+
+process.exitCode = await consoleApp.run(process.argv.slice(2));
+```
+:::
+
+In Java, register your command on `Console` in `Main.java`:
 
 ```java Java 27
 int code = DatabaseCommands.register(Console.of(app), () -> Migrations.ALL)
@@ -159,8 +192,9 @@ Because `Console` resolves a single named subcommand lazily instead of scanning 
 
 ## Testing Console Commands (`TestConsole`)
 
-Use `dev.tarva.console.TestConsole` to invoke built-in or custom commands inside JUnit 6 tests with captured stdout/stderr and Laravel-style `PendingCommand` assertions:
+Use `dev.tarva.console.TestConsole` (Java) or `TestConsole` from `@tarva/console` (TypeScript) to invoke built-in or custom commands in memory with captured stdout/stderr and Laravel-style `PendingCommand` assertions:
 
+:::tabs
 ```java Java 27
 import dev.tarva.console.TestConsole;
 import org.junit.jupiter.api.Test;
@@ -190,5 +224,19 @@ final class ConsoleTest {
     }
 }
 ```
+```ts TypeScript
+import { ConsoleApplication, TestConsole } from "@tarva/console";
+
+const cli = ConsoleApplication.for(app, { db, migrations });
+
+const result = await TestConsole.of(cli).artisan("route:list", "--json");
+result.assertSuccessful().expectsOutputToContain("/api/orders");
+
+(await TestConsole.of(cli).artisan("down", "--retry=60", "--secret=ops"))
+  .assertSuccessful();
+(await TestConsole.of(cli).artisan("up"))
+  .assertSuccessful();
+```
+:::
 
 `PendingCommand` provides `exitCode()`, `output()`, `errorOutput()`, `outputLines()`, `assertExitCode(int)`, `assertSuccessful()` / `assertOk()`, `assertFailed()`, `expectsOutput(line)`, `expectsOutputToContain(sub)`, `doesntExpectOutput(line)`, `doesntExpectOutputToContain(sub)`, `expectsErrorOutput(line)`, and `expectsErrorOutputToContain(sub)`.

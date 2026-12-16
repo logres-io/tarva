@@ -138,10 +138,11 @@ var appFromDir = Application.configure(env)
     .build();
 ```
 
-## HTML `<head>` Metadata (Java)
+## HTML `<head>` Metadata
 
-`dev.tarva.head.Head` manages document `<title>` templates, `<meta>` descriptions, canonical URLs, Open Graph, Twitter Cards, custom `<meta>`/`<link>` tags (`HeadTag`), and JSON-LD structured data. Bind application-wide defaults via `HeadConfig.KEY` and merge per-request overrides inside handlers or middleware:
+Both Java (`dev.tarva.head.Head` / `HeadConfig` / `HeadTag`) and TypeScript (`Head`, `HeadConfig`, `HeadTag` in `@tarva/ui`) manage document `<title>` templates, `<meta>` descriptions, canonical URLs, Open Graph, Twitter Cards, custom `<meta>`/`<link>` tags, and JSON-LD structured data with XSS escaping:
 
+:::tabs
 ```java Java 27
 import dev.tarva.head.Head;
 import dev.tarva.head.HeadConfig;
@@ -173,21 +174,37 @@ router.get("/articles/{slug}", req -> {
     return Views.of("articles.show", "article", article);
 });
 ```
+```ts TypeScript
+import { Head, HeadConfig, HeadTag } from "@tarva/ui";
 
-Call `${lv.head()}` in JTE templates to emit the escaped HTML block, or `Head.tags()` for Inertia pages (each tag receives a `data-inertia` key for client-side replacement).
+const headConfig = new HeadConfig({
+  titleTemplate: "%s · Acme Cloud",
+  siteName: "Acme Cloud",
+  twitterCard: { card: "summary_large_image" },
+});
 
-:::note Java-Only Helpers
-`JteViews`, `Head` / `HeadConfig`, `Vite`, and `PublicFiles` are part of Tarva Java (`tarva-core` / `tarva-views`). In Tarva TypeScript, render `<head>` tags directly in `Kit.document(...)`, custom `html` templates, or your Inertia root template.
+router.get("/articles/{slug}", async (req) => {
+  const article = await articles.findOrFail(req.param("slug"));
+  const head = headConfig.create().merge({
+    title: article.title,
+    description: article.summary,
+    openGraph: { type: "article", image: article.coverUrl },
+    tags: [HeadTag.meta("author", article.author)],
+    jsonLd: { "@context": "https://schema.org", "@type": "Article", headline: article.title },
+  });
+  const headHtml = head.tags(); // SafeHtml ready for <head>
+  return renderArticle(article, headHtml);
+});
+```
 :::
 
-## Vite Asset Integration & HMR (Java)
+In Java, call `${lv.head()}` in JTE templates to emit the escaped HTML block, or `Head.tags()` for Inertia pages. In TypeScript, interpolate `head.tags()` (a `SafeHtml`) directly inside `html` or your Inertia root template.
 
-`dev.tarva.vite.Vite` renders `<script type="module">`, `<link rel="stylesheet">`, and `<link rel="modulepreload">` tags from Vite's dev server during development and from the build manifest in production. Every `Application` automatically binds `Vite.KEY` via `Vite.boot(ctx)` (reading `APP_PUBLIC_DIR` or `public/`, with manifest caching enabled when `debug` is `false`).
+## Vite Asset Integration & HMR
 
-- **Development (HMR):** When Vite writes its dev server URL to `public/hot`, `Vite.current().tags(...)` emits `/@vite/client` and loads entry points straight from the hot server.
-- **Production:** Reads `public/build/.vite/manifest.json` (or `public/build/manifest.json`), recursively collects imported chunks and CSS in cascade order, and adds `integrity` attributes when present in the manifest.
-- **CSP Nonces:** Call `Vite.withCspNonce(nonce)` per request to attach `nonce="..."` to every emitted `<script>` and `<link>` tag.
+Both Java (`dev.tarva.vite.Vite`) and TypeScript (`Vite` in `@tarva/ui`) render `<script type="module">`, `<link rel="stylesheet">`, and `<link rel="modulepreload">` tags from Vite's dev server during development (`public/hot`) and from the build manifest in production (with SRI `integrity` attributes, CSP nonces, React Fast Refresh preamble, and deterministic `version()` manifest hashes for Inertia):
 
+:::tabs
 ```java Java 27
 // Customize public directory, build directory, or hot file:
 var app = Application.configure(env)
@@ -204,15 +221,35 @@ Html assets  = Vite.current().tags("resources/css/app.css", "resources/js/app.ts
 String logo  = Vite.current().asset("resources/images/logo.png");
 String hash  = Vite.current().version(); // Manifest SHA hash (default Inertia asset version)
 ```
+```ts TypeScript
+import { Vite } from "@tarva/ui";
 
-## Static Public Files (`PublicFiles`)
+const vite = new Vite({
+  publicDir: "public",
+  buildDir: "build",
+  hotFile: "public/hot",
+});
 
-In Tarva Java, `Application` automatically mounts `PublicFiles` against `APP_PUBLIC_DIR` (defaulting to `public/`) for `GET` and `HEAD` requests that do not match any route:
+const refresh = vite.reactRefresh();
+const assets  = vite.tags("resources/css/app.css", "resources/js/app.tsx");
+const hash    = vite.version(); // Manifest SHA-256 hash for Inertia versioning
+```
+:::
+
+## Static Public Files (`PublicFiles` / `publicFiles`)
+
+Both Java (`PublicFiles`, auto-mounted against `APP_PUBLIC_DIR` / `public/`) and TypeScript (`PublicFiles` / `publicFiles(...)` middleware in `@tarva/core`) serve static assets for `GET` and `HEAD` requests:
 
 - Serves directory indexes (`index.html`), HTTP byte-range requests (`ByteRanges`), weak `ETag` / `304 Not Modified`, and `X-Content-Type-Options: nosniff`.
 - Applies `Cache-Control: public, max-age=31536000, immutable` automatically to fingerprinted Vite bundles under `/build/assets/`.
-- Caches files up to 2 MiB in memory (32 MiB total cap), reloading automatically when mtime or size changes on disk.
 - Rejects `..` traversal, backslashes, control characters, and dot-prefixed segments so `public/build/.vite/manifest.json` is never exposed.
+
+```ts TypeScript
+import { publicFiles } from "@tarva/core";
+
+// Mount static file serving for public/ in TypeScript:
+appBuilder.withMiddleware((m) => m.append(publicFiles("public")));
+```
 
 ## Datastar 1.0.5 SSE Streaming
 

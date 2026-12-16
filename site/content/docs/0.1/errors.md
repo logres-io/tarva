@@ -162,7 +162,7 @@ Always ensure `APP_DEBUG=false` in staging and production environments so intern
 
 ## Testing Exceptions
 
-By default, `TestClient` runs through the full exception handler so you can assert HTTP error statuses and JSON/HTML bodies cleanly. In Java, call `.withoutExceptionHandling()` when you want the underlying exception to propagate directly to JUnit for stack-trace debugging or `assertThrows(...)`:
+By default, `TestClient` runs through the full exception handler so you can assert HTTP error statuses and JSON/HTML bodies cleanly. In both Java and TypeScript, call `.withoutExceptionHandling()` when you want the underlying exception to propagate directly to your test runner for stack-trace debugging (and `.withExceptionHandling()` to re-enable rendering):
 
 :::tabs
 ```java Java 27
@@ -189,8 +189,12 @@ const client = TestClient.of(app);
   .assertNotFound()
   .assertJsonPath("message", "Not Found");
 
-(await client.postJson("/api/exports", payload))
-  .assertStatus(402)
-  .assertJsonPath("upgrade_url", "/billing");
+// Disable exception rendering to assert the raw exception directly:
+await expect(client.withoutExceptionHandling().postJson("/api/exports", payload))
+  .rejects.toThrow(DomainQuotaException);
+
+// Re-enable exception handling on a derived client:
+(await client.withoutExceptionHandling().withExceptionHandling().getJson("/api/missing"))
+  .assertNotFound();
 ```
 :::

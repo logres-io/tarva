@@ -193,9 +193,23 @@ Java models also support rich column casts automatically at compile time:
 - **`@DbDefault`:** Omits the column from `INSERT` when not supplied in `Values`, then reloads the row so database defaults appear on the returned record.
 - **`Enum`:** Persisted by `Enum.name()` and mapped back automatically.
 
-### TypeScript Hydration & Queries
+### TypeScript Hydration, Column Casts & Queries
 
-In TypeScript, `repo.query()` returns a `QueryBuilder<T>` pre-filtered for soft deletes (if enabled). Provide a `hydrate` function in `defineModel` to coerce driver-specific values (such as SQLite `0`/`1` booleans or `JSON.parse(...)` columns) consistently across `all`, `find`, `findOrFail`, `create`, and `update`.
+In TypeScript, `repo.query()` returns a `ModelQuery<T>` (extending `QueryBuilder<T>`) pre-filtered for soft deletes (if enabled) with relationship existence filters (`has`, `doesntHave`, `whereHas`, `whereDoesntHave`, `whereRelation`).
+
+Declare declarative column casts via `casts` in `defineModel` (including `"encrypted"`, `"hashed"`, or custom `{ get, set }` casts paired with `castOptions: { encrypter, hasher }`), and provide an optional `hydrate` function for custom driver-specific coercion (such as SQLite `0`/`1` booleans):
+
+```ts TypeScript
+export const Users = defineModel<User>({
+  table: "users",
+  timestamps: true,
+  casts: {
+    api_token: "encrypted",
+    password: "hashed",
+  },
+  castOptions: { encrypter, hasher: Hasher },
+});
+```
 
 ## Timestamps & Soft Deletes
 

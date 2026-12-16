@@ -5,7 +5,7 @@ lead: Zero-XML structured key-value logging, ScopedValue/AsyncLocalStorage Conte
 
 ## Structured Logging
 
-Tarva Java replaces Logback XML with **`tarva-logging`**, a zero-XML SLF4J 2 backend (native-image ready) emitting structured `text` or `json` lines across `stderr`, `stdout`, `file`/`single`, `daily`, `stack`, and `null` channels. Tarva TypeScript ships an identical zero-dependency `Logger` attached to every `Application` (`Current.app().logger`).
+Tarva Java replaces Logback XML with **`tarva-logging`**, a zero-XML SLF4J 2 backend (native-image ready) emitting structured `text` or `json` lines across `stderr`, `stdout`, `file`/`single`, `daily`, `stack`, and `null` channels. Tarva TypeScript ships an identical zero-dependency `Logger` (`@tarva/core`) with `FileLogSink`, `DailyFileLogSink`, and `StackLogSink` attached to every `Application` (`Current.app().logger`).
 
 Every log entry automatically includes all **visible** fields from the active `Context` (such as `request_id`, `trace_id`, `span_id`, and `tenant_id`), while **hidden** context keys (`Context.addHidden(...)`) stay out of log output.
 
@@ -60,13 +60,13 @@ Configure logging via `LOG_*` environment variables (read automatically when the
 
 | Variable | Values | Default | Notes |
 | --- | --- | --- | --- |
-| `LOG_CHANNEL` | `stderr`, `stdout`, `file` (`single`), `daily`, `stack`, `null` | `stderr` | TypeScript supports `stderr`, `stdout`, `null` (or custom `LogSink`) |
+| `LOG_CHANNEL` | `stderr`, `stdout`, `file` (`single`), `daily`, `stack`, `null` | `stderr` | Supported in both Java and TypeScript (`FileLogSink`, `DailyFileLogSink`, `StackLogSink`) |
 | `LOG_FORMAT` | `text`, `json` | `text` | Use `json` in production log collectors |
 | `LOG_LEVEL` | `trace`, `debug`, `info`, `warn`, `error`, `off` | `info` | `trace` is Java-only |
 | `LOG_LEVELS` | `pkg=level,pkg2=level` | `io.netty=warn,io.vertx=warn` | Java per-prefix overrides |
-| `LOG_PATH` | File path | `storage/logs/tarva.log` | Java `file`/`single`/`daily` target |
-| `LOG_DAYS` | Positive integer | `14` | Java `daily` log retention days |
-| `LOG_STACK` | Comma-separated channels | `stderr` | Java `stack` fan-out (e.g. `stderr,daily`) |
+| `LOG_PATH` | File path | `storage/logs/tarva.log` | `file`/`single`/`daily` log file target |
+| `LOG_DAYS` | Positive integer | `14` | `daily` log retention days |
+| `LOG_STACK` | Comma-separated channels | `stderr` | `stack` fan-out (e.g. `stderr,daily`) |
 | `LOG_REQUESTS` | `true`, `false` | `true` (off in `testing`) | Request access logging toggle |
 
 ### Programmatic Configuration & Custom Sinks
@@ -85,7 +85,12 @@ ByteArrayOutputStream buffer = new ByteArrayOutputStream();
 Logging.configure(LogSettings.defaults().withJson(true), buffer, clock);
 ```
 ```ts TypeScript
-import { Logger, type LogSink } from "@tarva/core";
+import { DailyFileLogSink, FileLogSink, Logger, StackLogSink, type LogSink } from "@tarva/core";
+
+// Compose file/daily/stack sinks or capture output in tests:
+const daily = new DailyFileLogSink({ path: "storage/logs/tarva.log", days: 14 });
+const stack = new StackLogSink([new FileLogSink("storage/logs/app.log"), daily]);
+const fileLogger = new Logger("info", "json", clock, stack);
 
 const lines: string[] = [];
 const memorySink: LogSink = { write: (line) => lines.push(line) };
@@ -163,14 +168,18 @@ Application app = Application.configure(env)
     .build();
 ```
 ```ts TypeScript
-import { Tracer } from "@tarva/async";
+import { OtlpHttpSpanExporter, Tracer, tracingMiddleware } from "@tarva/async";
 import { Application, Env } from "@tarva/core";
 
-const tracer = new Tracer();
+const exporter = new OtlpHttpSpanExporter({
+  endpoint: process.env.OTEL_EXPORTER_OTLP_ENDPOINT ?? "http://127.0.0.1:4318/v1/traces",
+  serviceName: process.env.OTEL_SERVICE_NAME ?? "tarva-app",
+});
+const tracer = new Tracer({ exporter });
 
 const app = Application.configure(Env.system())
   .withMiddleware((m) => {
-    m.prepend(tracer.middleware());
+    m.prepend(tracingMiddleware(tracer));
   })
   .withRouting((r) => {
     r.get("/orders", OrderHandlers.index);
