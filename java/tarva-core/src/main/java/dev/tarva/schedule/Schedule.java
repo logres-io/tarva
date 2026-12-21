@@ -123,10 +123,41 @@ public final class Schedule {
   }
 
   /// Evaluates and executes all tasks due at `now`.
+  ///
+  /// Each due task gets its own virtual thread, so tasks run concurrently: one slow task (a
+  /// remote queue push, a long callback) never delays another, and the tick takes as long as its
+  /// slowest task rather than the sum of them all. The filters, overlap and one-server locks of a
+  /// task are evaluated on that task's thread too. Returns when every task has finished, except
+  /// `runInBackground()` tasks, which are only waited for until they have passed their filters
+  /// and locks and started; [#awaitBackground(Duration)] waits for those.
   public ScheduleRunResult runDue(Instant now) {
+    List<CompletableFuture<ScheduleTaskOutcome>> pending = new ArrayList<>(tasks.size());
+    for (ScheduledTask task : tasks) {
+      if (task.isDue(now)) {
+        pending.add(start(task, now));
+      } else {
+        pending.add(
+            CompletableFuture.completedFuture(
+                outcome(task, ScheduleTaskStatus.SKIPPED_NOT_DUE, Duration.ZERO, null)));
+      }
+    }
+    List<ScheduleTaskOutcome> outcomes = new ArrayList<>(pending.size());
+    for (CompletableFuture<ScheduleTaskOutcome> future : pending) {
+      outcomes.add(future.join());
+    }
+    return new ScheduleRunResult(now, outcomes);
+  }
+
+  /// The result of a tick another instance claimed: due tasks are `SKIPPED_OTHER_SERVER`, the
+  /// rest `SKIPPED_NOT_DUE`. Filters are not evaluated, since this instance runs nothing.
+  ScheduleRunResult claimedElsewhere(Instant now) {
     List<ScheduleTaskOutcome> outcomes = new ArrayList<>(tasks.size());
     for (ScheduledTask task : tasks) {
-      outcomes.add(evaluateAndRun(task, now));
+      ScheduleTaskStatus status =
+          task.isDue(now)
+              ? ScheduleTaskStatus.SKIPPED_OTHER_SERVER
+              : ScheduleTaskStatus.SKIPPED_NOT_DUE;
+      outcomes.add(outcome(task, status, Duration.ZERO, null));
     }
     return new ScheduleRunResult(now, outcomes);
   }
@@ -139,90 +170,127 @@ public final class Schedule {
     }
   }
 
-  private ScheduleTaskOutcome evaluateAndRun(ScheduledTask task, Instant now) {
-    if (!task.isDue(now)) {
-      return new ScheduleTaskOutcome(
-          task.name(), task.expression(), ScheduleTaskStatus.SKIPPED_NOT_DUE, Duration.ZERO, null);
+  /// Starts `task` on its own virtual thread. The returned future completes with the task's
+  /// outcome: once it finishes, or for a background task once it has started.
+  private CompletableFuture<ScheduleTaskOutcome> start(ScheduledTask task, Instant now) {
+    CompletableFuture<ScheduleTaskOutcome> result = new CompletableFuture<>();
+    Runnable work = () -> {
+      try {
+        evaluateAndRun(task, now, result);
+      } catch (Throwable t) {
+        // Filters and locks can throw too (a `when` callback, an unreachable cache store).
+        LOG.atError()
+            .setMessage("scheduled task failed")
+            .addKeyValue("task", task.name())
+            .addKeyValue("expression", task.expression())
+            .setCause(t)
+            .log();
+        result.complete(outcome(task, ScheduleTaskStatus.FAILED, Duration.ZERO, t));
+      }
+    };
+    if (Current.hasApp()) {
+      Application app = Current.app();
+      app.background(work);
+    } else {
+      Thread.startVirtualThread(work);
     }
+    return result;
+  }
+
+  private void evaluateAndRun(
+      ScheduledTask task, Instant now, CompletableFuture<ScheduleTaskOutcome> result) {
     if (!task.passesFilters(now, environment)) {
-      return new ScheduleTaskOutcome(
-          task.name(), task.expression(), ScheduleTaskStatus.SKIPPED_FILTER, Duration.ZERO, null);
+      result.complete(outcome(task, ScheduleTaskStatus.SKIPPED_FILTER, Duration.ZERO, null));
+      return;
     }
 
     CacheLock overlapLock = null;
     if (task.isWithoutOverlapping()) {
       CacheRepository cache = resolveCache(task);
       String key = "schedule:overlap:" + task.mutexKey();
-      overlapLock = cache.lock(key, task.overlapExpiresAfter());
-      if (!overlapLock.acquire()) {
+      CacheLock lock = cache.lock(key, task.overlapExpiresAfter());
+      if (!lock.acquire()) {
         LOG.atInfo()
             .setMessage("scheduled task skipped due to overlap")
             .addKeyValue("task", task.name())
             .addKeyValue("expression", task.expression())
             .log();
-        return new ScheduleTaskOutcome(
-            task.name(), task.expression(), ScheduleTaskStatus.SKIPPED_OVERLAP, Duration.ZERO, null);
+        result.complete(outcome(task, ScheduleTaskStatus.SKIPPED_OVERLAP, Duration.ZERO, null));
+        return;
       }
+      overlapLock = lock;
     }
 
-    if (task.isOnOneServer()) {
-      CacheRepository cache = resolveCache(task);
-      long epochMinute = now.getEpochSecond() / 60L;
-      String key = "schedule:one-server:" + task.mutexKey() + ":" + epochMinute;
-      CacheLock serverLock = cache.lock(key, ONE_SERVER_LOCK_TTL);
-      if (!serverLock.acquire()) {
-        if (overlapLock != null) {
-          overlapLock.release();
-        }
+    try {
+      if (task.isOnOneServer() && !claimMinute(task, now)) {
         LOG.atInfo()
             .setMessage("scheduled task skipped because another server claimed this minute")
             .addKeyValue("task", task.name())
             .addKeyValue("expression", task.expression())
             .log();
-        return new ScheduleTaskOutcome(
-            task.name(),
-            task.expression(),
-            ScheduleTaskStatus.SKIPPED_OTHER_SERVER,
-            Duration.ZERO,
-            null);
+        result.complete(
+            outcome(task, ScheduleTaskStatus.SKIPPED_OTHER_SERVER, Duration.ZERO, null));
+        releaseQuietly(task, overlapLock);
+        return;
       }
+    } catch (RuntimeException e) {
+      releaseQuietly(task, overlapLock);
+      throw e;
     }
 
     if (task.isRunInBackground()) {
-      CacheLock lockToRelease = overlapLock;
-      CompletableFuture<Void> future = new CompletableFuture<>();
-      backgroundTasks.add(future);
-      Runnable bg = () -> {
-        try {
-          executeWithHooks(task, lockToRelease);
-        } finally {
-          future.complete(null);
-          backgroundTasks.remove(future);
-        }
-      };
-      if (Current.hasApp()) {
-        Application app = Current.app();
-        app.background(bg);
-      } else {
-        Thread.startVirtualThread(bg);
+      CompletableFuture<Void> done = new CompletableFuture<>();
+      backgroundTasks.add(done);
+      result.complete(
+          outcome(task, ScheduleTaskStatus.RUNNING_IN_BACKGROUND, Duration.ZERO, null));
+      try {
+        executeWithHooks(task, overlapLock);
+      } finally {
+        done.complete(null);
+        backgroundTasks.remove(done);
       }
-      return new ScheduleTaskOutcome(
-          task.name(),
-          task.expression(),
-          ScheduleTaskStatus.RUNNING_IN_BACKGROUND,
-          Duration.ZERO,
-          null);
+      return;
     }
 
     long started = System.nanoTime();
-    Throwable error = executeWithHooks(task, overlapLock);
-    Duration elapsed = Duration.ofNanos(System.nanoTime() - started);
-    if (error != null) {
-      return new ScheduleTaskOutcome(
-          task.name(), task.expression(), ScheduleTaskStatus.FAILED, elapsed, error);
+    Throwable error;
+    try {
+      error = executeWithHooks(task, overlapLock);
+    } catch (Throwable t) {
+      error = t;
     }
-    return new ScheduleTaskOutcome(
-        task.name(), task.expression(), ScheduleTaskStatus.RAN, elapsed, null);
+    Duration elapsed = Duration.ofNanos(System.nanoTime() - started);
+    result.complete(
+        error == null
+            ? outcome(task, ScheduleTaskStatus.RAN, elapsed, null)
+            : outcome(task, ScheduleTaskStatus.FAILED, elapsed, error));
+  }
+
+  private static boolean claimMinute(ScheduledTask task, Instant now) {
+    CacheRepository cache = resolveCache(task);
+    long epochMinute = now.getEpochSecond() / 60L;
+    String key = "schedule:one-server:" + task.mutexKey() + ":" + epochMinute;
+    return cache.lock(key, ONE_SERVER_LOCK_TTL).acquire();
+  }
+
+  private static void releaseQuietly(ScheduledTask task, @Nullable CacheLock lock) {
+    if (lock == null) {
+      return;
+    }
+    try {
+      lock.release();
+    } catch (RuntimeException e) {
+      LOG.atWarn()
+          .setMessage("scheduled task overlap lock release failed")
+          .addKeyValue("task", task.name())
+          .setCause(e)
+          .log();
+    }
+  }
+
+  private static ScheduleTaskOutcome outcome(
+      ScheduledTask task, ScheduleTaskStatus status, Duration elapsed, @Nullable Throwable error) {
+    return new ScheduleTaskOutcome(task.name(), task.expression(), status, elapsed, error);
   }
 
   private @Nullable Throwable executeWithHooks(ScheduledTask task, @Nullable CacheLock overlapLock) {

@@ -78,6 +78,29 @@ class ScheduleAndQueueCommandsTest {
   }
 
   @Test
+  void scheduleWorkWithLockRunsEachMinuteOnOneInstanceOnly() {
+    AtomicInteger ran = new AtomicInteger();
+    InstantSource clock = InstantSource.fixed(Instant.parse("2026-12-12T08:00:00Z"));
+    Application app = Application.configure(Env.of(Map.of()))
+        .withClock(clock)
+        .withServices(
+            Schedule.KEY, Schedule.define(s -> s.call("sweep", ran::incrementAndGet).everyMinute()))
+        .build();
+
+    try (app) {
+      // Two workers in the same minute, sharing the app's cache as instances share Redis.
+      StringWriter first = new StringWriter();
+      StringWriter second = new StringWriter();
+      Console.of(app).out(new PrintWriter(first)).run("schedule:work", "--max-ticks=1", "--lock");
+      Console.of(app).out(new PrintWriter(second)).run("schedule:work", "--max-ticks=1", "--lock");
+
+      assertThat(first.toString()).contains("ran=1 failed=0");
+      assertThat(second.toString()).contains("ran=0 failed=0");
+      assertThat(ran.get()).isEqualTo(1);
+    }
+  }
+
+  @Test
   void scheduleRunReportsWhenNoCommandsAreDue() {
     InstantSource clock = InstantSource.fixed(Instant.parse("2026-12-12T08:15:00Z"));
     Application app = Application.configure(Env.of(Map.of()))

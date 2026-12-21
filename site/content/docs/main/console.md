@@ -50,7 +50,7 @@ Both stacks ship a full operational CLI kernel:
 | `queue:flush` | `--connection` | Permanently delete all failed queue jobs |
 | `schedule:run` | — | Run all scheduled tasks due right now |
 | `schedule:list` | — | Display all registered scheduled tasks and cron expressions |
-| `schedule:work` | `--max-ticks=0` | Run the minute-tick scheduler loop |
+| `schedule:work` | `--max-ticks=0`, `--lock`, `--lock-store=` (Java) | Run the minute-tick scheduler loop; `--lock` runs each minute on one instance only |
 
 ### Database Commands (`DatabaseCommands.register`)
 

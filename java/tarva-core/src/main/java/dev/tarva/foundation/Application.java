@@ -25,6 +25,7 @@ import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
@@ -83,7 +84,7 @@ public final class Application implements RequestDispatcher, AutoCloseable {
     this.threads = threads;
     this.routes = routes;
     this.boundary = boundary;
-    this.closers = closers;
+    this.closers = new CopyOnWriteArrayList<>(closers);
     this.serverFactory = serverFactory;
     this.debug = config.debug();
     this.logRequests = config.bool("log.requests", false);
@@ -383,7 +384,14 @@ public final class Application implements RequestDispatcher, AutoCloseable {
     return debug;
   }
 
-  /// Runs the services' close hooks, newest first, then stops the thread pools.
+  /// Registers work to run when the application closes, after it is built: for workers started
+  /// against a running app, such as an in-process `ScheduleWorker`. Hooks run newest first,
+  /// before the services' own close hooks and before the thread pools stop.
+  public void onClose(Runnable hook) {
+    closers.add(hook);
+  }
+
+  /// Runs the close hooks, newest first, then stops the thread pools.
   @Override
   public void close() {
     for (int i = closers.size() - 1; i >= 0; i--) {

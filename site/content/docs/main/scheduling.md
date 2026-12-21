@@ -130,7 +130,9 @@ Running a cron tick on multiple application servers requires preventing both slo
 
 - **`.withoutOverlapping(...)`**: Acquires a distributed `CacheLock` before running the task and releases it in a `finally` block. If a previous run is still holding the lock, the current tick is skipped.
 - **`.onOneServer()`**: Claims a per-minute distributed `CacheLock` so only the first server in a cluster executes the task for that minute in both Java and TypeScript.
-- **`.lockStore(name)` / `.runInBackground()` (Java)**: Pin locks to a named cache store or dispatch long-running tasks on virtual threads.
+- **`.lockStore(name)` / `.runInBackground()` (Java)**: Pin locks to a named cache store, or let the tick report a long-running task as started instead of waiting for it.
+
+In Java every due task already runs on its own virtual thread, so tasks in the same minute run side by side and one slow task never delays another. To lock the *whole* schedule to one instance rather than individual tasks, see [the in-process scheduler](#in-process-scheduler-java).
 
 :::tabs
 ```java Java 27
@@ -196,6 +198,35 @@ tarva schedule:list
 ```
 
 `schedule:run` exits with code `0` when all due tasks succeed (or none are due) and `1` if any task fails.
+
+In Java, `schedule:work --lock` (or `--lock-store=redis`) runs each minute on one instance only, so you can run the worker on every node; see below.
+
+### In-Process Scheduler (Java)
+
+You don't need a separate scheduler process, and a second JVM's memory, just to fire the schedule. `ScheduleWorker` runs the minute loop inside the application you already run, on its own virtual thread. Each minute's tick runs on a virtual thread too, and each due task on another, so the clock loop never waits for a task:
+
+```java Java 27
+import dev.tarva.schedule.ScheduleWorker;
+
+var app = Application.configure(env)
+    .withServices(Schedule.KEY, Schedule.define(Tasks::schedule))
+    .withServer(VertxHttpServer.factory())
+    .build();
+
+app.serve();
+
+// Every instance runs a worker; each minute runs on whichever claims it first.
+var scheduler = ScheduleWorker.of(app)
+    .lockAcrossInstances("redis")
+    .start();
+```
+
+- **`lockAcrossInstances()` / `lockAcrossInstances(store)`**: At each minute the worker claims `schedule:tick:<minute>` in the cache. The instance that wins runs every task due that minute. The others report those tasks as `SKIPPED_OTHER_SERVER`. Use a store every instance shares (Redis or database): an in-memory store only coordinates workers inside one process. Omit the call when only one instance runs.
+- **Failover without leases**: The claim is per minute, not a standing leader lock, so there is nothing to renew. If an instance dies, another simply claims the next minute. If the cache can't be reached, the minute is skipped (and logged) rather than run on every instance.
+- **Spreading the load**: The lock decides *where the schedule fires*, not where the work happens. For heavy work, schedule a job (`schedule.job(...)`) so the task only dispatches it, and the queue workers on every instance share the work.
+- **Shutdown**: `app.close()` stops a started worker and waits for ticks still running. `scheduler.close()` does the same on its own; `onTick(result -> ...)` observes each minute's `ScheduleRunResult`.
+
+Per-task `.withoutOverlapping()` and `.onOneServer()` still apply inside a claimed minute; with the worker lock on, `.onOneServer()` is redundant but harmless.
 
 ### TypeScript Daemon & Multi-Worker Coordination
 

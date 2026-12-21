@@ -5,6 +5,12 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
+### In-Process Scheduler with Cross-Instance Lock (Java, v0.5.0)
+- `ScheduleWorker.of(app).start()` runs the schedule inside the running application on a virtual thread, so there is no separate scheduler process or second JVM to pay for.
+- `lockAcrossInstances()` / `lockAcrossInstances(store)` claims each minute in a shared cache, so every instance can run the worker and each minute fires on one of them; `schedule:work` gains `--lock` and `--lock-store`.
+- Due tasks now run concurrently, each on its own virtual thread: one slow task no longer delays the others in the same minute, and hook order is kept within each task only.
+- `Application.onClose(Runnable)` registers shutdown work after the app is built.
+
 ### TypeScript Multi-Worker Scaling (`HTTP_WORKERS`)
 - Multi-core HTTP clustering (`HTTP_WORKERS=auto|N`) across both Bun (`Bun.spawn` with `reusePort: true`) and Node.js (`node:cluster` with `SO_REUSEPORT`), saturating 4+ CPU containers alongside Tarva Java, Laravel Go, and Laravel Rust.
 

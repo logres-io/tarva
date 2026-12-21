@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -26,7 +27,8 @@ class ScheduleTest {
   void runsDueTasksWithTimezoneFiltersHooksAndFailureIsolation() {
     // 2026-12-14 is Monday; 13:30 UTC == 08:30 America/New_York
     MutableClock clock = new MutableClock(Instant.parse("2026-12-14T13:30:00Z"));
-    List<String> trace = new ArrayList<>();
+    // Due tasks run concurrently, each on its own virtual thread.
+    List<String> trace = Collections.synchronizedList(new ArrayList<>());
 
     Application app = Application.configure(Env.of(Map.of("APP_ENV", "production")))
         .withClock(clock)
@@ -85,7 +87,8 @@ class ScheduleTest {
       assertThat(result.outcome("not-due").status())
           .isEqualTo(ScheduleTaskStatus.SKIPPED_NOT_DUE);
 
-      assertThat(trace).containsExactly(
+      // Hooks keep their order within a task; tasks interleave freely.
+      assertThat(trace).containsExactlyInAnyOrder(
           "before:ny",
           "run:ny-report",
           "success:ny",
@@ -94,6 +97,11 @@ class ScheduleTest {
           "failure:task exploded",
           "after:boom",
           "run:after-boom");
+      assertThat(trace.stream().filter(e -> e.endsWith("ny") || e.endsWith("ny-report")))
+          .containsExactly("before:ny", "run:ny-report", "success:ny", "after:ny");
+      assertThat(trace.stream().filter(e -> e.endsWith("boom") && !e.contains("after-boom")
+              || e.startsWith("failure:")))
+          .containsExactly("run:boom", "failure:task exploded", "after:boom");
     }
   }
 
