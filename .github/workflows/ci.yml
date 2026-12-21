@@ -38,6 +38,24 @@ jobs:
           test -f dist/install.sh
           test -f dist/install.ps1
 
+  java:
+    name: Tarva Java
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "27"
+          cache: gradle
+          cache-dependency-path: |
+            java/**/*.gradle.kts
+            java/gradle/libs.versions.toml
+            java/gradle/wrapper/gradle-wrapper.properties
+      - name: Test
+        working-directory: java
+        run: ./gradlew test --console=plain
+
   typescript:
     name: Tarva TypeScript (Bun & Node)
     runs-on: ubuntu-latest

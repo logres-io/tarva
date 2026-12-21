@@ -3,6 +3,8 @@ package dev.tarva.database.vertx;
 import java.io.IOException;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.nio.file.Files;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
@@ -95,13 +97,21 @@ final class EphemeralPostgres implements AutoCloseable {
     throw new IllegalStateException("PostgreSQL container did not become ready within 30s");
   }
 
+  /// Runs `cmd` and returns its stdout. Stderr is kept apart: `docker run` reports an image pull
+  /// there ("Unable to find image ... locally"), which must not end up in the container id.
   private static String exec(List<String> cmd) throws IOException, InterruptedException {
-    Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
-    String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-    if (!p.waitFor(30, TimeUnit.SECONDS) || p.exitValue() != 0) {
-      throw new IllegalStateException("Command failed " + cmd + ": " + out);
+    Path stderr = Files.createTempFile("tarva-docker", ".err");
+    try {
+      Process p = new ProcessBuilder(cmd).redirectError(stderr.toFile()).start();
+      String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+      if (!p.waitFor(120, TimeUnit.SECONDS) || p.exitValue() != 0) {
+        throw new IllegalStateException(
+            "Command failed " + cmd + ": " + out + Files.readString(stderr));
+      }
+      return out;
+    } finally {
+      Files.deleteIfExists(stderr);
     }
-    return out;
   }
 
   @Override
