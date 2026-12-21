@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import type { Config } from "../env.js";
 import { Current } from "../scope.js";
 import { Str } from "../support.js";
 import { Cookie } from "./cookies.js";
@@ -8,8 +9,20 @@ import { HttpException, TarvaResponse } from "./types.js";
 
 // ---- CORS -------------------------------------------------------------------
 
+const DEFAULT_CORS_METHODS: readonly string[] = [
+  "GET",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "OPTIONS",
+  "HEAD",
+];
+
 export interface CorsConfig {
   allowedOrigins: readonly string[];
+  allowedOriginPatterns?: readonly string[];
+  paths?: readonly string[];
   allowedMethods: readonly string[];
   allowedHeaders: readonly string[];
   exposedHeaders: readonly string[];
@@ -17,10 +30,25 @@ export interface CorsConfig {
   maxAgeSeconds: number;
 }
 
+export function corsPermissive(): CorsConfig {
+  return {
+    allowedOrigins: ["*"],
+    allowedOriginPatterns: [],
+    paths: ["*"],
+    allowedMethods: DEFAULT_CORS_METHODS,
+    allowedHeaders: ["*"],
+    exposedHeaders: [],
+    supportsCredentials: false,
+    maxAgeSeconds: 86400,
+  };
+}
+
 export function corsForOrigins(...origins: string[]): CorsConfig {
   return {
     allowedOrigins: origins,
-    allowedMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
+    allowedOriginPatterns: [],
+    paths: ["*"],
+    allowedMethods: DEFAULT_CORS_METHODS,
     allowedHeaders: [
       "Authorization",
       "Content-Type",
@@ -35,15 +63,60 @@ export function corsForOrigins(...origins: string[]): CorsConfig {
   };
 }
 
+export function corsFromConfig(config: Config): CorsConfig {
+  const parseCsv = (key: string): string[] => {
+    const raw = config.string(key, "");
+    if (!raw.trim()) return [];
+    return raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+  };
+  const origins = parseCsv("CORS_ALLOWED_ORIGINS");
+  const patterns = [
+    ...parseCsv("CORS_ALLOWED_PATTERNS"),
+    ...parseCsv("CORS_ALLOWED_ORIGIN_PATTERNS"),
+  ];
+  const paths = parseCsv("CORS_PATHS");
+  const methods = parseCsv("CORS_ALLOWED_METHODS");
+  const headers = parseCsv("CORS_ALLOWED_HEADERS");
+  const exposed = parseCsv("CORS_EXPOSED_HEADERS");
+  const maxAgeRaw = config.string("CORS_MAX_AGE", "");
+  const maxAgeParsed = maxAgeRaw ? Number.parseInt(maxAgeRaw, 10) : 0;
+  return {
+    allowedOrigins: origins,
+    allowedOriginPatterns: patterns,
+    paths: paths.length > 0 ? paths : ["*"],
+    allowedMethods: methods.length > 0 ? methods : DEFAULT_CORS_METHODS,
+    allowedHeaders: headers.length > 0 ? headers : ["*"],
+    exposedHeaders: exposed,
+    supportsCredentials: config.bool("CORS_SUPPORTS_CREDENTIALS", false),
+    maxAgeSeconds: Number.isNaN(maxAgeParsed) ? 0 : Math.max(0, maxAgeParsed),
+  };
+}
+
 export function handleCors(config: CorsConfig): Middleware {
+  const rawPaths = config.paths ?? [];
+  const matchAllPaths = rawPaths.length === 0 || rawPaths.some((p) => p.trim() === "*");
+  const pathMatchers = matchAllPaths ? [] : rawPaths.map(compileCorsGlob);
+  const allOriginPatterns = [
+    ...config.allowedOrigins,
+    ...(config.allowedOriginPatterns ?? []),
+  ];
+  const originMatchers = allOriginPatterns.map(compileCorsOriginPattern);
+  const wildcardOrigin = allOriginPatterns.some((p) => p.trim() === "*");
+
   return async (req, next) => {
-    const origin = req.header("origin");
-    if (!origin || !originAllowed(origin, config.allowedOrigins)) {
+    const origin = req.header("origin")?.trim();
+    if (
+      !origin ||
+      !corsPathMatches(req.path, matchAllPaths, pathMatchers) ||
+      !originMatchers.some((re) => re.test(origin))
+    ) {
       return next(req);
     }
     const apply = (res: TarvaResponse): TarvaResponse => {
-      const allowOrigin =
-        !config.supportsCredentials && config.allowedOrigins.includes("*") ? "*" : origin;
+      const allowOrigin = !config.supportsCredentials && wildcardOrigin ? "*" : origin;
       let out = res.withHeader("Access-Control-Allow-Origin", allowOrigin);
       if (config.supportsCredentials) {
         out = out.withHeader("Access-Control-Allow-Credentials", "true");
@@ -55,12 +128,16 @@ export function handleCors(config: CorsConfig): Middleware {
     };
 
     if (req.method === "OPTIONS" && req.header("access-control-request-method")) {
+      const allowMethods = config.allowedMethods.includes("*")
+        ? DEFAULT_CORS_METHODS.join(", ")
+        : config.allowedMethods.join(", ");
       let preflight = apply(TarvaResponse.noContent()).withHeader(
         "Access-Control-Allow-Methods",
-        config.allowedMethods.join(", "),
+        allowMethods,
       );
+      const reqHeaders = req.header("access-control-request-headers");
       const allowHeaders = config.allowedHeaders.includes("*")
-        ? (req.header("access-control-request-headers") ?? "*")
+        ? (reqHeaders && reqHeaders.trim().length > 0 ? reqHeaders : "*")
         : config.allowedHeaders.join(", ");
       preflight = preflight.withHeader("Access-Control-Allow-Headers", allowHeaders);
       if (config.maxAgeSeconds > 0) {
@@ -77,13 +154,33 @@ export function handleCors(config: CorsConfig): Middleware {
   };
 }
 
-function originAllowed(origin: string, patterns: readonly string[]): boolean {
-  const lower = origin.toLowerCase();
-  for (const p of patterns) {
-    if (p === "*" || p.toLowerCase() === lower) return true;
-    if (p.startsWith("*.") && lower.endsWith(p.slice(1).toLowerCase())) return true;
+function corsPathMatches(
+  rawPath: string,
+  matchAll: boolean,
+  matchers: readonly RegExp[],
+): boolean {
+  if (matchAll) return true;
+  const normalized = rawPath.trim().replace(/^\/+/, "");
+  return matchers.some((re) => re.test(normalized));
+}
+
+function compileCorsOriginPattern(raw: string): RegExp {
+  const s = raw.trim();
+  if (s === "*") return /.*/;
+  if (s.startsWith("^")) return new RegExp(s, "i");
+  if (s.length >= 2 && ((s.startsWith("/") && s.endsWith("/")) || (s.startsWith("#") && s.endsWith("#")))) {
+    return new RegExp(s.slice(1, -1), "i");
   }
-  return false;
+  return compileCorsGlob(s);
+}
+
+function compileCorsGlob(raw: string): RegExp {
+  const s = raw.trim().replace(/^\/+/, "");
+  const escaped = s
+    .split("*")
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join(".*");
+  return new RegExp(`^${escaped}$`, "i");
 }
 
 // ---- TrustProxies & TrustHosts ----------------------------------------------

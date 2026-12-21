@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   Application,
+  Config,
   Context,
   corsForOrigins,
+  corsFromConfig,
   Current,
   Datastar,
   Env,
@@ -77,6 +79,66 @@ describe("@tarva/core HTTP, scope, middleware, and Datastar 1.0.5", () => {
 
     // Named URL generation
     assert.equal(app.routes().url("greet.show", { name: "ada lovelace" }), "/greet/ada%20lovelace");
+
+    await app.close();
+  });
+
+  it("supports CORS glob/regex origin patterns, path scoping, and corsFromConfig", async () => {
+    const env = Env.of({
+      APP_ENV: "testing",
+      CORS_ALLOWED_PATTERNS: "*localhost*,*inhanceapps.com*,^https?://127\\.0\\.0\\.1(:\\d+)?$",
+      CORS_ALLOWED_ORIGINS: "/^https:\\/\\/.*\\.example\\.org$/",
+      CORS_PATHS: "api/*,sanctum/csrf-cookie",
+      CORS_ALLOWED_METHODS: "*",
+      CORS_SUPPORTS_CREDENTIALS: "true",
+      CORS_MAX_AGE: "600",
+    });
+    const app = Application.configure(env)
+      .withMiddleware((m) => {
+        m.prepend(handleCors(corsFromConfig(new Config(env))));
+      })
+      .withRouting((r) => {
+        r.get("/api/ping", () => TarvaResponse.text("pong"));
+        r.get("/up", () => TarvaResponse.text("ok"));
+      })
+      .build();
+
+    const client = TestClient.of(app);
+
+    const preflight = await client
+      .withHeaders({
+        Origin: "http://localhost:5173",
+        "Access-Control-Request-Method": "PATCH",
+        "Access-Control-Request-Headers": "Authorization, Content-Type",
+      })
+      .options("/api/ping");
+    preflight
+      .assertStatus(204)
+      .assertHeader("Access-Control-Allow-Origin", "http://localhost:5173")
+      .assertHeader("Access-Control-Allow-Credentials", "true")
+      .assertHeader("Access-Control-Allow-Headers", "Authorization, Content-Type")
+      .assertHeader("Access-Control-Max-Age", "600");
+    assert.match(preflight.header("access-control-allow-methods") ?? "", /PATCH/);
+
+    (await client.withHeader("Origin", "https://portal.inhanceapps.com").get("/api/ping"))
+      .assertOk()
+      .assertHeader("Access-Control-Allow-Origin", "https://portal.inhanceapps.com");
+
+    (await client.withHeader("Origin", "http://127.0.0.1:8080").get("/api/ping"))
+      .assertOk()
+      .assertHeader("Access-Control-Allow-Origin", "http://127.0.0.1:8080");
+
+    (await client.withHeader("Origin", "https://app.example.org").get("/api/ping"))
+      .assertOk()
+      .assertHeader("Access-Control-Allow-Origin", "https://app.example.org");
+
+    const excluded = await client.withHeader("Origin", "http://localhost:5173").get("/up");
+    excluded.assertOk();
+    assert.equal(excluded.header("access-control-allow-origin"), undefined);
+
+    const blocked = await client.withHeader("Origin", "https://evil.example").get("/api/ping");
+    blocked.assertOk();
+    assert.equal(blocked.header("access-control-allow-origin"), undefined);
 
     await app.close();
   });

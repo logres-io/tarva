@@ -3,6 +3,7 @@ package dev.tarva.http;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.tarva.auth.Totp;
+import dev.tarva.config.Config;
 import dev.tarva.config.Env;
 import dev.tarva.foundation.Application;
 import dev.tarva.testing.TestClient;
@@ -41,6 +42,65 @@ final class ProductionHttpAndTotpTest {
       var blocked = client.withHeader("Origin", "https://evil.example").get("/api/ping");
       blocked.assertOk();
       assertThat(blocked.header("Access-Control-Allow-Origin")).isNull();
+    }
+  }
+
+  @Test
+  void corsSupportsGlobRegexPatternsPathScopingAndFromConfig() {
+    Env env = Env.of(Map.of(
+        "APP_ENV", "testing",
+        "CORS_ALLOWED_PATTERNS", "*localhost*,*inhanceapps.com*,^https?://127\\.0\\.0\\.1(:\\d+)?$",
+        "CORS_ALLOWED_ORIGINS", "/^https:\\/\\/.*\\.example\\.org$/",
+        "CORS_PATHS", "api/*,sanctum/csrf-cookie",
+        "CORS_ALLOWED_METHODS", "*",
+        "CORS_SUPPORTS_CREDENTIALS", "true",
+        "CORS_MAX_AGE", "600"));
+    try (Application app = Application.configure(env)
+        .withMiddleware(m -> m.prepend(HandleCors.fromConfig(new Config(env))))
+        .withRouting(r -> {
+          r.get("/api/ping", req -> Response.text("pong"));
+          r.get("/up", req -> Response.text("ok"));
+        })
+        .build()) {
+      TestClient client = TestClient.of(app);
+
+      // Glob match + preflight with wildcard methods & headers
+      var preflight = client
+          .withHeader("Origin", "http://localhost:5173")
+          .withHeader("Access-Control-Request-Method", "PATCH")
+          .withHeader("Access-Control-Request-Headers", "Authorization, Content-Type")
+          .options("/api/ping");
+      preflight.assertStatus(204);
+      assertThat(preflight.header("Access-Control-Allow-Origin")).isEqualTo("http://localhost:5173");
+      assertThat(preflight.header("Access-Control-Allow-Credentials")).isEqualTo("true");
+      assertThat(preflight.header("Access-Control-Allow-Methods")).contains("PATCH", "OPTIONS");
+      assertThat(preflight.header("Access-Control-Allow-Headers")).isEqualTo("Authorization, Content-Type");
+      assertThat(preflight.header("Access-Control-Max-Age")).isEqualTo("600");
+      assertThat(preflight.header("Vary")).contains("Origin");
+
+      // Substring glob
+      var apps = client.withHeader("Origin", "https://portal.inhanceapps.com").get("/api/ping");
+      apps.assertOk();
+      assertThat(apps.header("Access-Control-Allow-Origin")).isEqualTo("https://portal.inhanceapps.com");
+
+      // Anchored regex (^) and delimited regex (/.../)
+      var loopback = client.withHeader("Origin", "http://127.0.0.1:8080").get("/api/ping");
+      loopback.assertOk();
+      assertThat(loopback.header("Access-Control-Allow-Origin")).isEqualTo("http://127.0.0.1:8080");
+
+      var delimited = client.withHeader("Origin", "https://app.example.org").get("/api/ping");
+      delimited.assertOk();
+      assertThat(delimited.header("Access-Control-Allow-Origin")).isEqualTo("https://app.example.org");
+
+      // Non-CORS path excluded
+      var excluded = client.withHeader("Origin", "http://localhost:5173").get("/up");
+      excluded.assertOk();
+      assertThat(excluded.header("Access-Control-Allow-Origin")).isNull();
+
+      // Disallowed origin excluded
+      var evil = client.withHeader("Origin", "https://evil.example").get("/api/ping");
+      evil.assertOk();
+      assertThat(evil.header("Access-Control-Allow-Origin")).isNull();
     }
   }
 

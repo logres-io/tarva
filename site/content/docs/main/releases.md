@@ -5,6 +5,10 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
+### Laravel-Compatible CORS Patterns, Path Scoping & Env Config (v0.6.1)
+- Both **Tarva Java** (`CorsConfig` / `HandleCors`) and **Tarva TypeScript** (`CorsConfig` / `handleCors` / `corsFromConfig` / `corsPermissive`) now support glob origin patterns (e.g. `*localhost*`, `*.preview.tarva.dev`), regex origin patterns (`^...$`, `/.../`, `#...#`), Laravel-style `paths` scoping (e.g. `api/*`, `sanctum/csrf-cookie`), wildcard `allowedMethods: ["*"]`, and `CORS_*` environment loading via `CorsConfig.fromConfig(Config)` / `HandleCors.fromConfig(Config)` (Java) and `corsFromConfig(config)` (TypeScript).
+- Patterns are pre-compiled once when middleware is constructed, keeping existing `CorsConfig.forOrigins(...)` and `CorsConfig.permissive()` callers backwards compatible.
+
 ### Tarva Java on Maven Central (v0.6.0)
 - The `tarva-*` modules and `tarva-bom` are published to Maven Central: add `mavenCentral()` and `platform("io.logres.tarva:tarva-bom:0.6.0")`, with no credentials. See [Installation](/docs/installation).
 - **The Maven group changed from `dev.tarva` to `io.logres.tarva`**; update dependency coordinates. Java package names (`dev.tarva.*`) are unchanged.
