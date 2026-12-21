@@ -93,7 +93,7 @@ func TestCreateScaffoldsTheInertiaReactStarter(t *testing.T) {
 	contains("resources/css/app.css", "@import 'tailwindcss';")
 	contains("public/robots.txt", "User-agent: *")
 	contains(".gitignore", "node_modules/", "public/build/", "public/hot")
-	contains("build.gradle.kts", "dev.tarva:tarva-bom:", "dev.tarva:tarva-views")
+	contains("build.gradle.kts", "io.logres.tarva:tarva-bom:0.1.0-SNAPSHOT", "io.logres.tarva:tarva-views")
 	contains("src/main/java/app/bootstrap/App.java",
 		`InertiaMiddleware.builder().errorPage("Error").build()`, `.appendToGroup("web", "inertia")`,
 		`JteViews.directory(Path.of("resources/views"))`)
@@ -194,7 +194,7 @@ func TestCreateScaffoldsTheDatastarUiStarter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(buildBytes), "dev.tarva:tarva-ui") {
+	if !strings.Contains(string(buildBytes), "io.logres.tarva:tarva-ui") {
 		t.Fatalf("build.gradle.kts missing tarva-ui:\n%s", buildBytes)
 	}
 	webBytes, err := os.ReadFile(filepath.Join(dir, "src/main/java/app/routes/Web.java"))

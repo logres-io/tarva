@@ -21,7 +21,7 @@ import (
 	"tarva.dev/cli/internal/scaffold"
 )
 
-var version = "0.1.0"
+var version = "dev"
 
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -108,7 +108,7 @@ func cmdNew(args []string, stdout, stderr io.Writer) int {
 			Database:   *db,
 			TypeScript: true,
 			Runtime:    *tsRuntime,
-			TarvaDir:  *tarvaDir,
+			TarvaDir:   *tarvaDir,
 			Force:      *force,
 		})
 		if err != nil {
@@ -147,7 +147,8 @@ func cmdNew(args []string, stdout, stderr io.Writer) int {
 		Database:    *db,
 		Frontend:    selectedFrontend,
 		Auth:        *auth,
-		TarvaDir: *tarvaDir,
+		TarvaDir:    *tarvaDir,
+		CLIVersion:  version,
 		Force:       *force,
 	})
 	if err != nil {
@@ -312,15 +313,15 @@ func cmdBuild(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 	useJlink := *jlinkFlag && !*noJlink
 
 	res, err := buildpkg.Run(ctx, proj, j, buildpkg.Options{
-		Mode:           mode,
-		OutDir:         *outDir,
-		Jlink:          useJlink,
+		Mode:            mode,
+		OutDir:          *outDir,
+		Jlink:           useJlink,
 		AOT:             *aot,
 		FixedAOTAddress: *fixedAOT,
 		PGO:             *pgo,
-		ExerciseScript: *exercise,
-		Port:           *port,
-		GraalVMHome:    *graalHome,
+		ExerciseScript:  *exercise,
+		Port:            *port,
+		GraalVMHome:     *graalHome,
 	}, stdin, stdout, stderr)
 	if err != nil {
 		fmt.Fprintf(stderr, "Error: %v\n", err)

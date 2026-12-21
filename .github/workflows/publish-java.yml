@@ -1,7 +1,12 @@
 name: Publish Tarva Java
 
-# Publishes every `tarva-*` module and the BOM to GitHub Packages
-# (https://maven.pkg.github.com/logres-io/tarva) as the tag's version: `v0.5.0` -> `0.5.0`.
+# Publishes every `tarva-*` module and the BOM, as the tag's version (`v0.6.0` -> `0.6.0`), to
+# Maven Central (group `io.logres.tarva`, signed, released automatically once Central validates it)
+# and to GitHub Packages (https://maven.pkg.github.com/logres-io/tarva).
+#
+# Secrets (organization-level, so Seroni can share them):
+#   MAVEN_CENTRAL_USERNAME / MAVEN_CENTRAL_PASSWORD  Central Portal user token
+#   GPG_SIGNING_KEY / GPG_SIGNING_PASSWORD           ASCII-armored private key and its passphrase
 
 on:
   push:
@@ -62,9 +67,31 @@ jobs:
         working-directory: java
         run: ./gradlew test --console=plain -Ptarva.version=${{ steps.meta.outputs.version }}
 
-      - name: Publish ${{ steps.meta.outputs.version }}
+      - name: Check publishing secrets
+        env:
+          CENTRAL_USER: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          CENTRAL_PASS: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          SIGNING_KEY: ${{ secrets.GPG_SIGNING_KEY }}
+        run: |
+          missing=""
+          [ -n "${CENTRAL_USER}" ] || missing="${missing} MAVEN_CENTRAL_USERNAME"
+          [ -n "${CENTRAL_PASS}" ] || missing="${missing} MAVEN_CENTRAL_PASSWORD"
+          [ -n "${SIGNING_KEY}" ] || missing="${missing} GPG_SIGNING_KEY"
+          if [ -n "${missing}" ]; then
+            echo "::error::missing secrets:${missing}"
+            exit 1
+          fi
+
+      - name: Publish ${{ steps.meta.outputs.version }} to Maven Central and GitHub Packages
         working-directory: java
         env:
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.GPG_SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.GPG_SIGNING_PASSWORD }}
           ORG_GRADLE_PROJECT_GitHubPackagesUsername: ${{ github.actor }}
           ORG_GRADLE_PROJECT_GitHubPackagesPassword: ${{ secrets.GITHUB_TOKEN }}
-        run: ./gradlew publish --console=plain -Ptarva.version=${{ steps.meta.outputs.version }}
+        run: >-
+          ./gradlew --console=plain --no-configuration-cache
+          -Ptarva.version=${{ steps.meta.outputs.version }}
+          publishToMavenCentral publishAllPublicationsToGitHubPackagesRepository

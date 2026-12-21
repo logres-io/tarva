@@ -9,11 +9,11 @@ Tarva borrows Laravel's clear separation of HTTP, domain, and bootstrap concerns
 
 ## Java 27 Application Layout
 
-Scaffolding a Java project with `tarva new myapp` produces a standard Gradle project using `dev.tarva:tarva-bom` and Java 27:
+Scaffolding a Java project with `tarva new myapp` produces a standard Gradle project using `io.logres.tarva:tarva-bom` and Java 27:
 
 ```text
 myapp/
-├── build.gradle.kts                 # Dependencies via dev.tarva:tarva-bom + tarva-processor
+├── build.gradle.kts                 # Dependencies via io.logres.tarva:tarva-bom + tarva-processor
 ├── settings.gradle.kts
 ├── .env / .env.example              # Local secrets (gitignored) and committed template
 ├── tarva                            # POSIX shim invoking the tarva CLI
@@ -63,7 +63,7 @@ myapp/
 
 ### Java Framework Modules
 
-Tarva Java is split into focused Gradle artifacts aligned by `dev.tarva:tarva-bom`:
+Tarva Java is split into focused Gradle artifacts aligned by `io.logres.tarva:tarva-bom`:
 
 | Module | Responsibility |
 |---|---|

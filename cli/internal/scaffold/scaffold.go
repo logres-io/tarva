@@ -22,8 +22,11 @@ type Options struct {
 	Auth        bool   // include pre-built auth starter pages & handlers
 	TypeScript  bool   // scaffold a Tarva TypeScript project instead of Java
 	Runtime     string // "bun" (default) or "node" when TypeScript is true
-	TarvaDir   string // optional local Tarva checkout for includeBuild / local TS package links
-	Force       bool
+	TarvaDir    string // optional local Tarva checkout for includeBuild / local TS package links
+	// Version of the CLI. A release build (x.y.z) pins new Java projects to the Tarva release of
+	// the same tag on Maven Central; any other build pins the snapshot a local checkout builds.
+	CLIVersion string
+	Force      bool
 }
 
 // Result summarizes what `tarva new` created.
@@ -166,14 +169,14 @@ func Create(opts Options) (*Result, error) {
 
 	files := map[string]string{
 		"settings.gradle.kts":       settingsGradle(name, tarvaAbs),
-		"build.gradle.kts":          buildGradle(pkg, db, frontend),
+		"build.gradle.kts":          buildGradle(pkg, db, frontend, javaTarvaVersion(opts.CLIVersion)),
 		"gradle.properties":         gradleProperties(),
 		"gradle/libs.versions.toml": libsVersionsToml(),
 		"mise.toml":                 "[tools]\njava = \"temurin-27\"\n",
 		".gitignore":                gitignore(),
 		".env":                      envFile(appTitle, appKey, db, name),
 		".env.example":              envFile(appTitle, "", db, name),
-		"tarva":                    ArtisanShim,
+		"tarva":                     ArtisanShim,
 		"artisan":                   ArtisanShim,
 		"database/.gitkeep":         "",
 		filepath.Join("src/main/java", pkgDir, "package-info.java"):                            packageInfo(pkg),
@@ -303,16 +306,27 @@ func settingsGradle(name, tarvaAbs string) string {
 	return b.String()
 }
 
-func buildGradle(pkg, db, frontend string) string {
+var releaseVersionRe = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
+
+// javaTarvaVersion is the io.logres.tarva version a new Java project depends on: the CLI's own
+// version for a release build, since one tag publishes both, otherwise the local snapshot.
+func javaTarvaVersion(cliVersion string) string {
+	if releaseVersionRe.MatchString(cliVersion) {
+		return cliVersion
+	}
+	return "0.1.0-SNAPSHOT"
+}
+
+func buildGradle(pkg, db, frontend, tarvaVersion string) string {
 	driver := "libs.sqlite.jdbc"
 	if db == "postgres" {
 		driver = "libs.postgresql"
 	}
 	uiDep := ""
 	if frontend == "datastar" {
-		uiDep = "\n    implementation(\"dev.tarva:tarva-ui\")"
+		uiDep = "\n    implementation(\"io.logres.tarva:tarva-ui\")"
 	}
-	return fmt.Sprintf(`plugins {
+	return strings.ReplaceAll(fmt.Sprintf(`plugins {
     application
 }
 
@@ -327,23 +341,23 @@ repositories {
 }
 
 dependencies {
-    implementation(platform("dev.tarva:tarva-bom:0.1.0-SNAPSHOT"))
-    implementation("dev.tarva:tarva-core")
-    implementation("dev.tarva:tarva-http-vertx")
-    implementation("dev.tarva:tarva-console")
-    implementation("dev.tarva:tarva-database")
-    implementation("dev.tarva:tarva-views")%s
-    annotationProcessor(platform("dev.tarva:tarva-bom:0.1.0-SNAPSHOT"))
-    annotationProcessor("dev.tarva:tarva-processor")
+    implementation(platform("io.logres.tarva:tarva-bom:@TARVA_VERSION@"))
+    implementation("io.logres.tarva:tarva-core")
+    implementation("io.logres.tarva:tarva-http-vertx")
+    implementation("io.logres.tarva:tarva-console")
+    implementation("io.logres.tarva:tarva-database")
+    implementation("io.logres.tarva:tarva-views")%s
+    annotationProcessor(platform("io.logres.tarva:tarva-bom:@TARVA_VERSION@"))
+    annotationProcessor("io.logres.tarva:tarva-processor")
     runtimeOnly(%s)
-    runtimeOnly("dev.tarva:tarva-logging")
+    runtimeOnly("io.logres.tarva:tarva-logging")
 
-    testImplementation("dev.tarva:tarva-testing")
+    testImplementation("io.logres.tarva:tarva-testing")
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.assertj.core)
     testRuntimeOnly(libs.junit.platform.launcher)
-    testAnnotationProcessor(platform("dev.tarva:tarva-bom:0.1.0-SNAPSHOT"))
-    testAnnotationProcessor("dev.tarva:tarva-processor")
+    testAnnotationProcessor(platform("io.logres.tarva:tarva-bom:@TARVA_VERSION@"))
+    testAnnotationProcessor("io.logres.tarva:tarva-processor")
 }
 
 application {
@@ -380,7 +394,7 @@ tasks.named<JavaExec>("run") {
     workingDir = projectDir
     args = listOf("serve")
 }
-`, uiDep, driver, pkg)
+`, uiDep, driver, pkg), "@TARVA_VERSION@", tarvaVersion)
 }
 
 func gradleProperties() string {

@@ -5,8 +5,11 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
-### Tarva Java on GitHub Packages (v0.5.2)
-- Every `v*` tag now publishes the `tarva-*` modules and `tarva-bom` to GitHub Packages (`https://maven.pkg.github.com/logres-io/tarva`) as the tag's version; see [Installation](/docs/installation) for the repository block. Local builds and `publishToMavenLocal` stay on `0.1.0-SNAPSHOT`.
+### Tarva Java on Maven Central (v0.6.0)
+- The `tarva-*` modules and `tarva-bom` are published to Maven Central: add `mavenCentral()` and `platform("io.logres.tarva:tarva-bom:0.6.0")`, with no credentials. See [Installation](/docs/installation).
+- **The Maven group changed from `dev.tarva` to `io.logres.tarva`**; update dependency coordinates. Java package names (`dev.tarva.*`) are unchanged.
+- `tarva new` pins new Java projects to the CLI's own release on Maven Central.
+- Every jar ships with sources and Javadoc, signed. GitHub Packages keeps receiving each release (0.5.2 was the first there, as `dev.tarva`).
 
 ### In-Process Scheduler with Cross-Instance Lock (Java, v0.5.0)
 - `ScheduleWorker.of(app).start()` runs the schedule inside the running application on a virtual thread, so there is no separate scheduler process or second JVM to pay for.

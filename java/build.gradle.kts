@@ -3,8 +3,14 @@
 // Planned: move to Java 28 when it ships (March 2027). Value classes (JEP 401) stay out of the
 // shipped jars until they leave preview; see docs/threads-and-memory.md.
 
+import com.vanniktech.maven.publish.JavaLibrary
+import com.vanniktech.maven.publish.JavaPlatform
+import com.vanniktech.maven.publish.JavadocJar
+import com.vanniktech.maven.publish.MavenPublishBaseExtension
+
 plugins {
     base
+    id("com.vanniktech.maven.publish.base") version "0.37.0" apply false
 }
 
 val javaVersion = 27
@@ -16,21 +22,70 @@ val javaVersion = 27
 val javaRelease = providers.gradleProperty("tarva.release").map(String::toInt).getOrElse(javaVersion)
 
 // The version the modules are built and published as. The release workflow passes the tag
-// (`-Ptarva.version=0.5.0` for `v0.5.0`); everything else, `publishToMavenLocal` included, stays
+// (`-Ptarva.version=0.6.0` for `v0.6.0`); everything else, `publishToMavenLocal` included, stays
 // on the snapshot that local consumers depend on.
 val tarvaVersion = providers.gradleProperty("tarva.version").getOrElse("0.1.0-SNAPSHOT")
 
 subprojects {
-    group = "dev.tarva"
+    group = "io.logres.tarva"
     version = tarvaVersion
 
     // Only the framework modules are published; examples stay local.
     val published = name.startsWith("tarva-")
+
+    if (name == "tarva-bom") {
+        apply(plugin = "java-platform")
+    } else {
+        apply(plugin = "java-library")
+    }
+
     if (published) {
-        apply(plugin = "maven-publish")
-        // `./gradlew publish` pushes to GitHub Packages. Credentials come from the Gradle
-        // properties `GitHubPackagesUsername` / `GitHubPackagesPassword`, which CI sets as
-        // `ORG_GRADLE_PROJECT_*` environment variables.
+        // Maven Central (`publishToMavenCentral`) and GitHub Packages (`publish`). Central needs
+        // `mavenCentralUsername` / `mavenCentralPassword` (a Central Portal user token) and
+        // `signingInMemoryKey` / `signingInMemoryKeyPassword`; GitHub Packages needs
+        // `GitHubPackagesUsername` / `GitHubPackagesPassword`. CI sets all of them as
+        // `ORG_GRADLE_PROJECT_*` environment variables. Builds without a signing key (local,
+        // `publishToMavenLocal`) publish unsigned.
+        apply(plugin = "com.vanniktech.maven.publish.base")
+        val module = this
+        extensions.configure<MavenPublishBaseExtension> {
+            configure(
+                if (module.name == "tarva-bom") {
+                    JavaPlatform()
+                } else {
+                    JavaLibrary(javadocJar = JavadocJar.Javadoc(), sourcesJar = true)
+                },
+            )
+            publishToMavenCentral(automaticRelease = true)
+            if (providers.gradleProperty("signingInMemoryKey").isPresent) {
+                signAllPublications()
+            }
+            pom {
+                name.set(module.name)
+                description.set(provider { module.description ?: module.name })
+                url.set("https://tarva.logres.io")
+                inceptionYear.set("2026")
+                licenses {
+                    license {
+                        name.set("Apache-2.0")
+                        url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
+                        distribution.set("repo")
+                    }
+                }
+                developers {
+                    developer {
+                        id.set("logres-io")
+                        name.set("Logres")
+                        url.set("https://github.com/logres-io")
+                    }
+                }
+                scm {
+                    url.set("https://github.com/logres-io/tarva")
+                    connection.set("scm:git:https://github.com/logres-io/tarva.git")
+                    developerConnection.set("scm:git:ssh://git@github.com/logres-io/tarva.git")
+                }
+            }
+        }
         extensions.configure<PublishingExtension> {
             repositories {
                 maven {
@@ -43,20 +98,18 @@ subprojects {
     }
 
     if (name == "tarva-bom") {
-        apply(plugin = "java-platform")
-        extensions.configure<PublishingExtension> {
-            publications.create<MavenPublication>("maven") { from(components["javaPlatform"]) }
-        }
         return@subprojects
     }
 
-    apply(plugin = "java-library")
-
-    if (published) {
-        extensions.configure<JavaPluginExtension> { withSourcesJar() }
-        extensions.configure<PublishingExtension> {
-            publications.create<MavenPublication>("maven") { from(components["java"]) }
+    // Javadoc is published for Maven Central. Markdown `///` comments are read as they are;
+    // doclint stays off so a missing `@param` never fails a release.
+    tasks.withType<Javadoc>().configureEach {
+        (options as StandardJavadocDocletOptions).apply {
+            addBooleanOption("Xdoclint:none", true)
+            addStringOption("-release", javaRelease.toString())
+            quiet()
         }
+        isFailOnError = true
     }
 
     if (javaRelease != javaVersion) {

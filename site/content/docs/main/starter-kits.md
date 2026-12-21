@@ -35,7 +35,7 @@ tarva dev
 ```
 
 What you get:
-- `dev.tarva:tarva-ui` added to `build.gradle.kts` with all 118 precompiled JTE components (`Kit.*`), `UiAssets`, `UiViews`, `kit.css`, `datastar.js` 1.0.5, and `lucide-sprite.svg`
+- `io.logres.tarva:tarva-ui` added to `build.gradle.kts` with all 118 precompiled JTE components (`Kit.*`), `UiAssets`, `UiViews`, `kit.css`, `datastar.js` 1.0.5, and `lucide-sprite.svg`
 - `Web.java` mounting `UiViews.builder(UiAssets.bundled())` and `/` + `POST /ping`
 - `Home.java` demonstrating full-page rendering and live Datastar SSE DOM patching (`views.stream(...)`)
 - `Api.java` with `GET /api/health`
