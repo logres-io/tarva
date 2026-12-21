@@ -5,7 +5,7 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
-### Tarva Java on GitHub Packages (v0.5.1)
+### Tarva Java on GitHub Packages (v0.5.2)
 - Every `v*` tag now publishes the `tarva-*` modules and `tarva-bom` to GitHub Packages (`https://maven.pkg.github.com/logres-io/tarva`) as the tag's version; see [Installation](/docs/installation) for the repository block. Local builds and `publishToMavenLocal` stay on `0.1.0-SNAPSHOT`.
 
 ### In-Process Scheduler with Cross-Instance Lock (Java, v0.5.0)
