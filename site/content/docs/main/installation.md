@@ -61,6 +61,42 @@ go build -o /usr/local/bin/tarva ./cmd/tarva
 tarva doctor
 ```
 
+## Adding Tarva Java to an Existing Gradle Project
+
+Every release tag publishes the Java modules and the `tarva-bom` platform to GitHub Packages as the tag's version (`v0.5.1` -> `0.5.1`). GitHub Packages asks for a token even for public packages: create a classic personal access token with the `read:packages` scope and put it in `~/.gradle/gradle.properties`:
+
+```properties
+GitHubPackagesUsername=<your GitHub username>
+GitHubPackagesPassword=<token with read:packages>
+```
+
+Then add the repository and import the BOM, which pins every Tarva module to one version:
+
+```kotlin
+// build.gradle.kts
+repositories {
+    mavenCentral()
+    maven("https://maven.pkg.github.com/logres-io/tarva") {
+        name = "GitHubPackages"
+        credentials(PasswordCredentials::class)
+    }
+}
+
+dependencies {
+    implementation(platform("dev.tarva:tarva-bom:0.5.1"))
+    implementation("dev.tarva:tarva-core")
+    implementation("dev.tarva:tarva-http-vertx")
+    implementation("dev.tarva:tarva-console")
+    annotationProcessor(platform("dev.tarva:tarva-bom:0.5.1"))
+    annotationProcessor("dev.tarva:tarva-processor")
+    testImplementation("dev.tarva:tarva-testing")
+}
+```
+
+In CI, set `ORG_GRADLE_PROJECT_GitHubPackagesUsername` and `ORG_GRADLE_PROJECT_GitHubPackagesPassword` instead; in GitHub Actions the workflow's `GITHUB_TOKEN` with `packages: read` works when the repository has been granted access to the package.
+
+To work against a local checkout instead, add `includeBuild("../tarva/java")` to `settings.gradle.kts`: Gradle builds Tarva from source in place of the published modules.
+
 ## Creating Your First Project
 
 Use `tarva new` to scaffold either a **Java 27** application or a **TypeScript** application:

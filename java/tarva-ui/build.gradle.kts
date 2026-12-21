@@ -89,8 +89,8 @@ val generateUiNativeMetadata by tasks.registering {
 }
 
 sourceSets.named("main") {
-    java.srcDir(jteGeneratedDir)
-    resources.srcDir(nativeMetaGeneratedDir)
+    java.srcDir(generateJte)
+    resources.srcDir(generateUiNativeMetadata)
 }
 
 tasks.named<JavaCompile>("compileJava") {

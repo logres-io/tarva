@@ -5,6 +5,9 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
+### Tarva Java on GitHub Packages (v0.5.1)
+- Every `v*` tag now publishes the `tarva-*` modules and `tarva-bom` to GitHub Packages (`https://maven.pkg.github.com/logres-io/tarva`) as the tag's version; see [Installation](/docs/installation) for the repository block. Local builds and `publishToMavenLocal` stay on `0.1.0-SNAPSHOT`.
+
 ### In-Process Scheduler with Cross-Instance Lock (Java, v0.5.0)
 - `ScheduleWorker.of(app).start()` runs the schedule inside the running application on a virtual thread, so there is no separate scheduler process or second JVM to pay for.
 - `lockAcrossInstances()` / `lockAcrossInstances(store)` claims each minute in a shared cache, so every instance can run the worker and each minute fires on one of them; `schedule:work` gains `--lock` and `--lock-store`.

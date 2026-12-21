@@ -15,16 +15,49 @@ val javaVersion = 27
 // normal build outputs alone. The compiler is still the JDK 27 one.
 val javaRelease = providers.gradleProperty("tarva.release").map(String::toInt).getOrElse(javaVersion)
 
+// The version the modules are built and published as. The release workflow passes the tag
+// (`-Ptarva.version=0.5.0` for `v0.5.0`); everything else, `publishToMavenLocal` included, stays
+// on the snapshot that local consumers depend on.
+val tarvaVersion = providers.gradleProperty("tarva.version").getOrElse("0.1.0-SNAPSHOT")
+
 subprojects {
     group = "dev.tarva"
-    version = "0.1.0-SNAPSHOT"
+    version = tarvaVersion
+
+    // Only the framework modules are published; examples stay local.
+    val published = name.startsWith("tarva-")
+    if (published) {
+        apply(plugin = "maven-publish")
+        // `./gradlew publish` pushes to GitHub Packages. Credentials come from the Gradle
+        // properties `GitHubPackagesUsername` / `GitHubPackagesPassword`, which CI sets as
+        // `ORG_GRADLE_PROJECT_*` environment variables.
+        extensions.configure<PublishingExtension> {
+            repositories {
+                maven {
+                    name = "GitHubPackages"
+                    url = uri("https://maven.pkg.github.com/logres-io/tarva")
+                    credentials(PasswordCredentials::class)
+                }
+            }
+        }
+    }
 
     if (name == "tarva-bom") {
         apply(plugin = "java-platform")
+        extensions.configure<PublishingExtension> {
+            publications.create<MavenPublication>("maven") { from(components["javaPlatform"]) }
+        }
         return@subprojects
     }
 
     apply(plugin = "java-library")
+
+    if (published) {
+        extensions.configure<JavaPluginExtension> { withSourcesJar() }
+        extensions.configure<PublishingExtension> {
+            publications.create<MavenPublication>("maven") { from(components["java"]) }
+        }
+    }
 
     if (javaRelease != javaVersion) {
         layout.buildDirectory.set(layout.projectDirectory.dir("build/release$javaRelease"))
