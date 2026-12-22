@@ -7,3 +7,8 @@ build/
 .env
 !.env.example
 cli/tarva
+.seroni/
+cli/seroni
+bench/apps/*/node_modules/
+bench/apps/*/out/
+bench/apps/*/vendor-seroni/
