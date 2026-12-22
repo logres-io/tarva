@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
@@ -66,6 +67,7 @@ public final class Application implements RequestDispatcher, AutoCloseable {
   private final Path publicPath;
   private final @Nullable PublicFiles publicFiles;
   private final List<ServiceBinding<?>> serviceBindings;
+  private final AtomicBoolean closed = new AtomicBoolean();
   private final ReentrantLock swapLock = new ReentrantLock();
   private volatile ScopedValue.Carrier carrier;
 
@@ -391,9 +393,13 @@ public final class Application implements RequestDispatcher, AutoCloseable {
     closers.add(hook);
   }
 
-  /// Runs the close hooks, newest first, then stops the thread pools.
+  /// Runs the close hooks, newest first, then stops the thread pools. Only the first call does
+  /// anything, so an app that `serve` closed at shutdown can also be in a try-with-resources block.
   @Override
   public void close() {
+    if (!closed.compareAndSet(false, true)) {
+      return;
+    }
     for (int i = closers.size() - 1; i >= 0; i--) {
       try {
         closers.get(i).run();
