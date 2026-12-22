@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.LongAdder;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -63,6 +64,7 @@ final class ConnectionPool {
   private final long keepaliveNanos;
   private final long leakDetectionNanos;
   private final Semaphore permits;
+  private final SharedConnectionLimit.@Nullable Member shared;
   private final ConcurrentLinkedDeque<PooledConnection> idle = new ConcurrentLinkedDeque<>();
   private final AtomicInteger open = new AtomicInteger();
   private final AtomicInteger active = new AtomicInteger();
@@ -100,10 +102,11 @@ final class ConnectionPool {
         DEFAULT_MAX_LIFETIME,
         Duration.ZERO,
         Duration.ZERO,
-        threads);
+        threads,
+        null);
   }
 
-  /// Full constructor with configurable `maxLifetime`, `keepaliveTime`, and `leakDetectionThreshold`.
+  /// Adds `maxLifetime`, `keepaliveTime`, and `leakDetectionThreshold`.
   ConnectionPool(
       String url,
       Properties properties,
@@ -116,6 +119,35 @@ final class ConnectionPool {
       Duration leakDetectionThreshold,
       Threads threads)
       throws SQLException {
+    this(
+        url,
+        properties,
+        max,
+        minIdle,
+        timeout,
+        idleTimeout,
+        maxLifetime,
+        keepaliveTime,
+        leakDetectionThreshold,
+        threads,
+        null);
+  }
+
+  /// Full constructor with configurable `maxLifetime`, `keepaliveTime`, and `leakDetectionThreshold`,
+  /// and optionally a limit shared with other pools.
+  ConnectionPool(
+      String url,
+      Properties properties,
+      int max,
+      int minIdle,
+      Duration timeout,
+      Duration idleTimeout,
+      Duration maxLifetime,
+      Duration keepaliveTime,
+      Duration leakDetectionThreshold,
+      Threads threads,
+      @Nullable SharedConnectionLimit limit)
+      throws SQLException {
     this.driver = DriverManager.getDriver(url);
     this.url = url;
     this.properties = properties;
@@ -127,6 +159,7 @@ final class ConnectionPool {
     this.keepaliveNanos = keepaliveTime.toNanos();
     this.leakDetectionNanos = leakDetectionThreshold.toNanos();
     this.permits = new Semaphore(max);
+    this.shared = limit == null ? null : limit.join(this);
     this.scheduler = threads.scheduler();
     long seconds = tendIntervalSeconds(idleTimeout, keepaliveTime, maxLifetime);
     this.housekeeping =
@@ -155,6 +188,7 @@ final class ConnectionPool {
     if (closed) {
       throw new SQLNonTransientConnectionException("the connection pool is closed");
     }
+    long deadline = shared == null ? 0L : System.nanoTime() + timeoutNanos;
     try {
       if (!permits.tryAcquire(timeoutNanos, TimeUnit.NANOSECONDS)) {
         totalTimeouts.increment();
@@ -171,21 +205,51 @@ final class ConnectionPool {
           "interrupted while waiting for a database connection", e);
     }
     try {
-      long now = System.nanoTime();
-      PooledConnection pooled;
-      while ((pooled = idle.pollFirst()) != null) {
-        if (usable(pooled, now)) {
-          pooled.lastUsedNanos = now;
-          pooled.lastValidatedNanos = now;
-          return markBorrowed(pooled);
+      while (true) {
+        long now = System.nanoTime();
+        PooledConnection pooled;
+        while ((pooled = idle.pollFirst()) != null) {
+          if (usable(pooled, now)) {
+            pooled.lastUsedNanos = now;
+            pooled.lastValidatedNanos = now;
+            return markBorrowed(pooled);
+          }
+          retire(pooled);
         }
-        retire(pooled);
+        if (shared == null || takeSharedSlot(shared, deadline)) {
+          return markBorrowed(connect(now));
+        }
       }
-      return markBorrowed(connect(now));
     } catch (SQLException | RuntimeException | Error e) {
       permits.release();
       throw e;
     }
+  }
+
+  /// False when a connection of this pool may have come back meanwhile.
+  private boolean takeSharedSlot(SharedConnectionLimit.Member member, long deadline)
+      throws SQLException {
+    try {
+      if (member.takeOrWait(deadline)) {
+        return true;
+      }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new SQLTransientConnectionException(
+          "interrupted while waiting for a database connection", e);
+    }
+    if (closed) {
+      throw new SQLNonTransientConnectionException("the connection pool is closed");
+    }
+    if (idle.isEmpty() && System.nanoTime() - deadline >= 0) {
+      totalTimeouts.increment();
+      throw new SQLTransientConnectionException(
+          "no database connection became free within "
+              + TimeUnit.NANOSECONDS.toMillis(timeoutNanos)
+              + " ms (DB_CONNECTION_TIMEOUT); this database uses its guaranteed connections and"
+              + " the rest of the shared connection limit is in use");
+    }
+    return false;
   }
 
   private PooledConnection markBorrowed(PooledConnection pooled) {
@@ -224,10 +288,15 @@ final class ConnectionPool {
     active.decrementAndGet();
     if (closed) {
       retire(pooled);
+    } else if (shared != null && shared.shouldYield()) {
+      closePhysical(pooled);
+      shared.yieldSlot();
     } else {
       idle.addFirst(pooled);
       if (closed && idle.remove(pooled)) {
         retire(pooled); // close() drained the stack before this one arrived
+      } else if (shared != null) {
+        shared.idleArrived();
       }
     }
     permits.release();
@@ -287,6 +356,23 @@ final class ConnectionPool {
     closed = true;
     housekeeping.cancel(false);
     drain();
+    if (shared != null) {
+      shared.leave();
+    }
+  }
+
+  boolean hasIdle() {
+    return !idle.isEmpty();
+  }
+
+  /// For [SharedConnectionLimit]: takes the idle connection unused for longest out of the pool.
+  @Nullable PooledConnection takeOldestIdle() {
+    return idle.pollLast();
+  }
+
+  /// Closes a connection from [#takeOldestIdle()], whose slot already belongs to another pool.
+  void closeReclaimed(PooledConnection pooled) {
+    closePhysical(pooled);
   }
 
   private void drain() {
@@ -310,10 +396,19 @@ final class ConnectionPool {
     }
   }
 
+  /// Opens a connection. With a shared limit the caller has taken a slot, which goes back if
+  /// this fails.
   private PooledConnection connect(long now) throws SQLException {
-    Connection connection = driver.connect(url, properties);
-    if (connection == null) {
-      throw new SQLNonTransientConnectionException("the JDBC driver refused the database URL");
+    Connection connection = null;
+    try {
+      connection = driver.connect(url, properties);
+      if (connection == null) {
+        throw new SQLNonTransientConnectionException("the JDBC driver refused the database URL");
+      }
+    } finally {
+      if (connection == null && shared != null) {
+        shared.give();
+      }
     }
     open.incrementAndGet();
     totalCreated.increment();
@@ -327,6 +422,13 @@ final class ConnectionPool {
   }
 
   private void retire(PooledConnection pooled) {
+    closePhysical(pooled);
+    if (shared != null) {
+      shared.give();
+    }
+  }
+
+  private void closePhysical(PooledConnection pooled) {
     open.decrementAndGet();
     totalRetired.increment();
     try {
@@ -393,7 +495,7 @@ final class ConnectionPool {
             idle.addLast(keep.get(i));
           }
         }
-        while (!closed && open.get() < minIdle) {
+        while (!closed && open.get() < minIdle && (shared == null || shared.tryTake())) {
           idle.addLast(connect(now));
         }
         if (closed) {

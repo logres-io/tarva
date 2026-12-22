@@ -28,6 +28,11 @@ final class JdbcExecutor implements SqlExecutor {
   }
 
   static JdbcExecutor open(DatabaseConfig config, Threads threads) {
+    return open(config, threads, null);
+  }
+
+  static JdbcExecutor open(
+      DatabaseConfig config, Threads threads, @Nullable SharedConnectionLimit limit) {
     DatabaseUrl url = config.url();
     Dialect dialect = url.dialect();
     Properties driver = new Properties();
@@ -81,7 +86,8 @@ final class JdbcExecutor implements SqlExecutor {
               config.maxLifetime(),
               config.keepaliveTime(),
               config.leakDetectionThreshold(),
-              threads);
+              threads,
+              limit);
     } catch (SQLException e) {
       throw new IllegalStateException(
           "no JDBC driver for " + dialect.name().toLowerCase(Locale.ROOT) + " is on the class path",

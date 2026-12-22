@@ -47,6 +47,26 @@ In Java, `DatabaseConfig.from(config)` binds all pool, replica, and reliability 
 
 In TypeScript multi-worker HTTP servers (`@tarva/runtime-node` and `@tarva/runtime-bun`), `openDatabase(url)` automatically splits `DB_MAX_CONNECTIONS` evenly across HTTP workers unless `TARVA_DB_POOL_SPLIT=false` or an explicit `{ maxConnections }` option is passed.
 
+### One Limit for Many Databases (Java)
+
+With one pool per tenant, `DB_MAX_CONNECTIONS` limits each tenant but not their sum. Give the pools a `SharedConnectionLimit` to cap them together. Every database can always open its guaranteed connections; the rest of the total is overflow that busy databases share:
+
+```java
+import dev.tarva.database.Database;
+import dev.tarva.database.SharedConnectionLimit;
+
+// 10 tenants: 4 guaranteed each (40), and 60 for whoever is busy
+var limit = new SharedConnectionLimit(100, 4, 10);
+Database acme = Database.open(acmeConfig, threads, clock, limit);
+Database globex = Database.open(globexConfig, threads, clock, limit);
+```
+
+- The guarantee is reserved room, not open connections: quiet databases still close their idle connections.
+- When the overflow is used up, an idle overflow connection of another database is closed to make room; if there is none, the borrower waits up to `DB_CONNECTION_TIMEOUT`.
+- Each pool's own `maxConnections` still applies, so set it high enough to use the overflow.
+- `limit.resize(total, databases)` adjusts the limit while pools are open, for example when a tenant is added.
+- The limit is per application instance, and read-replica pools are not counted.
+
 ### Registering the Database Service
 
 Register the database once at application boot so every request, job, and command can use the static `DB` facade:

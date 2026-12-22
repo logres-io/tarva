@@ -5,6 +5,9 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
+### Shared Connection Limit for Many Databases (Java)
+- `SharedConnectionLimit` caps the open connections of many pools together, such as one pool per tenant. Each database keeps a guaranteed number and busy ones share the rest. Pass it to `Database.open(config, threads, clock, limit)`; pools opened without one are unchanged. See [Database](/docs/database).
+
 ### Laravel-Compatible CORS Patterns, Path Scoping & Env Config (v0.6.1)
 - Both **Tarva Java** (`CorsConfig` / `HandleCors`) and **Tarva TypeScript** (`CorsConfig` / `handleCors` / `corsFromConfig` / `corsPermissive`) now support glob origin patterns (e.g. `*localhost*`, `*.preview.tarva.dev`), regex origin patterns (`^...$`, `/.../`, `#...#`), Laravel-style `paths` scoping (e.g. `api/*`, `sanctum/csrf-cookie`), wildcard `allowedMethods: ["*"]`, and `CORS_*` environment loading via `CorsConfig.fromConfig(Config)` / `HandleCors.fromConfig(Config)` (Java) and `corsFromConfig(config)` (TypeScript).
 - Patterns are pre-compiled once when middleware is constructed, keeping existing `CorsConfig.forOrigins(...)` and `CorsConfig.permissive()` callers backwards compatible.

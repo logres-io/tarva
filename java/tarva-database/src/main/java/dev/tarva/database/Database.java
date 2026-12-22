@@ -69,7 +69,21 @@ public final class Database implements AutoCloseable {
   /// and its housekeeping runs on `threads.scheduler()`. Installs [ModelJsonModule] in the
   /// application's [Json] mapper, so models are written as Laravel writes them.
   public static Database open(DatabaseConfig config, Threads threads, InstantSource clock) {
-    SqlExecutor primary = JdbcExecutor.open(config, threads);
+    return openPool(config, threads, clock, null);
+  }
+
+  /// Opens a pool that shares `limit` with other pools, such as one pool per tenant.
+  public static Database open(
+      DatabaseConfig config, Threads threads, InstantSource clock, SharedConnectionLimit limit) {
+    return openPool(config, threads, clock, limit);
+  }
+
+  private static Database openPool(
+      DatabaseConfig config,
+      Threads threads,
+      InstantSource clock,
+      @Nullable SharedConnectionLimit limit) {
+    SqlExecutor primary = JdbcExecutor.open(config, threads, limit);
     SqlExecutor executor = primary;
     if (config.readUrl() != null) {
       SqlExecutor replica = JdbcExecutor.open(config.forReadReplica(), threads);
