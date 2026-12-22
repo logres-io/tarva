@@ -38,6 +38,31 @@ class ConfigTest {
   }
 
   @Test
+  void aQuotedValueMayRunOverSeveralLines() {
+    String file =
+        """
+        KEY="-----BEGIN KEY-----
+        abc=#1
+
+          def\\n${NAME}
+        -----END KEY-----" # comment
+        SINGLE='one
+        ${NAME}'
+        LAST=1
+        """;
+    Map<String, String> env = DotEnv.parse(file.replace("\n", "\r\n"), Map.of("NAME", "Ada"));
+
+    assertThat(env)
+        .containsEntry("KEY", "-----BEGIN KEY-----\nabc=#1\n\n  def\nAda\n-----END KEY-----")
+        .containsEntry("SINGLE", "one\n${NAME}")
+        .containsEntry("LAST", "1")
+        .hasSize(3);
+    assertThatThrownBy(() -> DotEnv.parse("A=1\nB=\"open\nC=2\n", Map.of()))
+        .hasMessageContaining("line 2")
+        .hasMessageContaining("unclosed double quote");
+  }
+
+  @Test
   void rejectsLinesThatAreNotAssignments() {
     assertThatThrownBy(() -> DotEnv.parse("JUST_A_WORD\n", Map.of()))
         .isInstanceOf(ConfigException.class)

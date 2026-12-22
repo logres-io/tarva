@@ -5,6 +5,9 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
+### Multi-Line `.env` Values (v0.7.1)
+- A quoted `.env` value may run over several lines, such as a PEM key in a Laravel `.env`. Before, **Tarva Java** refused the file, and the logger then silently ignored every `LOG_*` setting; **Tarva TypeScript** (`Env.parseDotEnv`) kept only the first line. See [Configuration](/docs/configuration).
+
 ### Shared Connection Limit for Many Databases (Java, v0.7.0)
 - `SharedConnectionLimit` caps the open connections of many pools together, such as one pool per tenant. Each database keeps a guaranteed number and busy ones share the rest. Pass it to `Database.open(config, threads, clock, limit)`; pools opened without one are unchanged. See [Database](/docs/database).
 

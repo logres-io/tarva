@@ -40,6 +40,15 @@ function assertNoRawXss(htmlStr: string, componentName: string): void {
 
 describe("@tarva/core & @tarva/ui — HTTP, Config, Logging, Datastar & Kit XSS Edge Cases", () => {
   describe("Config & Env.parseDotEnv", () => {
+    it("lets a quoted value run over several lines", () => {
+      const env = Env.parseDotEnv(
+        'KEY="-----BEGIN KEY-----\r\nabc=#1\r\n\r\n-----END KEY-----"\r\nONE=\'a\r\nb\'\r\nLAST=1\r\n',
+      );
+      assert.equal(env.get("KEY"), "-----BEGIN KEY-----\nabc=#1\n\n-----END KEY-----");
+      assert.equal(env.get("ONE"), "a\nb");
+      assert.equal(env.get("LAST"), "1");
+    });
+
     it("parses comments, blank lines, export prefix, quotes, and embedded '=' signs", () => {
       const env = Env.parseDotEnv(`
         # Comment line

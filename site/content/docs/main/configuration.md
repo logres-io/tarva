@@ -65,7 +65,7 @@ const app = Application.configure(testEnv).build();
 ```
 :::
 
-Java's built-in `.env` parser (`DotEnv`) supports `KEY=value`, optional `export ` prefixes, `#` full-line and ` #` inline comments, literal `'single quotes'`, `"double quotes"` with `\n`, `\t`, `\r`, `\"`, `\\`, and `${VAR}` interpolation referencing earlier keys or process environment variables. Invalid syntax throws `ConfigException` immediately at startup.
+Java's built-in `.env` parser (`DotEnv`) supports `KEY=value`, optional `export ` prefixes, `#` full-line and ` #` inline comments, literal `'single quotes'`, `"double quotes"` with `\n`, `\t`, `\r`, `\"`, `\\`, and `${VAR}` interpolation referencing earlier keys or process environment variables. A quoted value may run over several lines, such as a PEM key. Invalid syntax throws `ConfigException` immediately at startup.
 
 ## Typed Configuration (`Config`)
 

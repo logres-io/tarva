@@ -28,14 +28,26 @@ export class Env {
 
   static parseDotEnv(content: string): Env {
     const map = new Map<string, string>();
-    for (const rawLine of content.split(/\r?\n/)) {
-      const line = rawLine.trim();
+    const lines = content.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = (lines[i] ?? "").trim();
       if (!line || line.startsWith("#")) continue;
       const cleaned = line.startsWith("export ") ? line.slice(7).trim() : line;
       const eq = cleaned.indexOf("=");
       if (eq <= 0) continue;
       const key = cleaned.slice(0, eq).trim();
       let val = cleaned.slice(eq + 1).trim();
+      // A quoted value may run over several lines, such as a PEM key.
+      const quote = val[0];
+      if ((quote === '"' || quote === "'") && !val.includes(quote, 1)) {
+        const end = lines.findIndex((next, at) => at > i && next.includes(quote));
+        if (end > 0) {
+          const last = lines[end] ?? "";
+          const middle = lines.slice(i + 1, end);
+          val = [val, ...middle, last.slice(0, last.indexOf(quote) + 1)].join("\n");
+          i = end;
+        }
+      }
       if (
         (val.startsWith('"') && val.endsWith('"')) ||
         (val.startsWith("'") && val.endsWith("'"))

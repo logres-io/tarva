@@ -6,11 +6,12 @@ import org.jspecify.annotations.Nullable;
 
 /// Parses a `.env` file.
 ///
-/// Supported, line by line:
+/// Supported:
 /// - `KEY=value`, with an optional `export ` prefix; blank lines and `#` comments are skipped.
 /// - Unquoted values are trimmed, and ` #` starts an inline comment.
 /// - `'single quoted'` values are taken literally.
 /// - `"double quoted"` values understand `\n`, `\t`, `\"`, `\\` and `\$`.
+/// - A quoted value may run over several lines, such as a PEM key.
 /// - `${NAME}` in unquoted and double-quoted values expands to an earlier key in the file, or
 ///   to the process environment, or to nothing.
 final class DotEnv {
@@ -36,8 +37,18 @@ final class DotEnv {
       if (!validKey(key)) {
         throw new ConfigException(".env line " + (i + 1) + " has an invalid key: " + key);
       }
+      int first = i + 1;
       String raw = line.substring(eq + 1).stripLeading();
-      out.put(key, value(raw, i + 1, out, processEnv));
+      if (isUnclosed(raw)) {
+        StringBuilder joined = new StringBuilder(raw);
+        // The end of the first line counts too: it is inside the quotes.
+        joined.append(trailingSpace(lines[i]));
+        while (isUnclosed(joined.toString()) && i + 1 < lines.length) {
+          joined.append('\n').append(lines[++i]);
+        }
+        raw = joined.toString();
+      }
+      out.put(key, value(raw, first, out, processEnv));
     }
     return out;
   }
@@ -61,6 +72,15 @@ final class DotEnv {
     int comment = raw.indexOf(" #");
     String text = comment >= 0 ? raw.substring(0, comment) : raw;
     return expand(text.strip(), false, seen, processEnv);
+  }
+
+  private static boolean isUnclosed(String raw) {
+    return raw.startsWith("'") ? raw.indexOf('\'', 1) < 0
+        : raw.startsWith("\"") && closingDoubleQuote(raw) < 0;
+  }
+
+  private static String trailingSpace(String line) {
+    return line.substring(line.stripTrailing().length());
   }
 
   private static int closingDoubleQuote(String raw) {
