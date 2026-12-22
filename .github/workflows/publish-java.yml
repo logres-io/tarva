@@ -1,10 +1,18 @@
 name: Publish Tarva Java
 
 # Publishes every `tarva-*` module and the BOM, as the tag's version (`v0.6.0` -> `0.6.0`), to
-# Maven Central (group `io.logres.tarva`, signed, released automatically once Central validates it)
-# and to GitHub Packages (https://maven.pkg.github.com/logres-io/tarva).
+# our own Maven repository (static files in a bucket with the S3 API) and to GitHub Packages
+# (https://maven.pkg.github.com/logres-io/tarva).
+#
+# Maven Central limits how much an organization publishes per month, so a release goes there only
+# when this workflow is run by hand with "central" checked.
+#
+# Variables (organization-level):
+#   MAVEN_S3_BUCKET                                  Name of the bucket
+#   MAVEN_S3_ENDPOINT                                Address of its S3 API; empty for AWS itself
 #
 # Secrets (organization-level, so Seroni can share them):
+#   MAVEN_S3_ACCESS_KEY / MAVEN_S3_SECRET_KEY        Key that may read and write the bucket
 #   MAVEN_CENTRAL_USERNAME / MAVEN_CENTRAL_PASSWORD  Central Portal user token
 #   GPG_SIGNING_KEY / GPG_SIGNING_PASSWORD           ASCII-armored private key and its passphrase
 
@@ -17,6 +25,10 @@ on:
       tag:
         description: "Existing release tag to publish (e.g. v0.5.0)"
         required: true
+      central:
+        description: "Publish to Maven Central instead (counts towards the monthly limits)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,7 +40,7 @@ concurrency:
 
 jobs:
   publish:
-    name: Test & publish to GitHub Packages
+    name: Test & publish
     runs-on: ubuntu-latest
     steps:
       - name: Resolve release version
@@ -69,24 +81,45 @@ jobs:
 
       - name: Check publishing secrets
         env:
+          CENTRAL: ${{ inputs.central }}
           CENTRAL_USER: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           CENTRAL_PASS: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          BUCKET: ${{ vars.MAVEN_S3_BUCKET }}
+          ACCESS_KEY: ${{ secrets.MAVEN_S3_ACCESS_KEY }}
+          SECRET_KEY: ${{ secrets.MAVEN_S3_SECRET_KEY }}
           SIGNING_KEY: ${{ secrets.GPG_SIGNING_KEY }}
         run: |
           missing=""
-          [ -n "${CENTRAL_USER}" ] || missing="${missing} MAVEN_CENTRAL_USERNAME"
-          [ -n "${CENTRAL_PASS}" ] || missing="${missing} MAVEN_CENTRAL_PASSWORD"
           [ -n "${SIGNING_KEY}" ] || missing="${missing} GPG_SIGNING_KEY"
+          if [ "${CENTRAL}" = "true" ]; then
+            [ -n "${CENTRAL_USER}" ] || missing="${missing} MAVEN_CENTRAL_USERNAME"
+            [ -n "${CENTRAL_PASS}" ] || missing="${missing} MAVEN_CENTRAL_PASSWORD"
+          else
+            [ -n "${BUCKET}" ] || missing="${missing} MAVEN_S3_BUCKET"
+            [ -n "${ACCESS_KEY}" ] || missing="${missing} MAVEN_S3_ACCESS_KEY"
+            [ -n "${SECRET_KEY}" ] || missing="${missing} MAVEN_S3_SECRET_KEY"
+          fi
           if [ -n "${missing}" ]; then
-            echo "::error::missing secrets:${missing}"
+            echo "::error::missing secrets or variables:${missing}"
             exit 1
           fi
 
-      - name: Publish ${{ steps.meta.outputs.version }} to Maven Central and GitHub Packages
+      # The script is in the tag that is checked out, so this works for tags after v0.7.1.
+      - name: Publish ${{ steps.meta.outputs.version }} to our repository
+        if: ${{ !inputs.central }}
+        env:
+          MAVEN_S3_BUCKET: ${{ vars.MAVEN_S3_BUCKET }}
+          MAVEN_S3_ENDPOINT: ${{ vars.MAVEN_S3_ENDPOINT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.MAVEN_S3_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.MAVEN_S3_SECRET_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.GPG_SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.GPG_SIGNING_PASSWORD }}
+        run: scripts/publish-maven.sh "${{ steps.meta.outputs.version }}"
+
+      - name: Publish ${{ steps.meta.outputs.version }} to GitHub Packages
+        if: ${{ !inputs.central }}
         working-directory: java
         env:
-          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
-          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
           ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.GPG_SIGNING_KEY }}
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.GPG_SIGNING_PASSWORD }}
           ORG_GRADLE_PROJECT_GitHubPackagesUsername: ${{ github.actor }}
@@ -94,4 +127,17 @@ jobs:
         run: >-
           ./gradlew --console=plain --no-configuration-cache
           -Ptarva.version=${{ steps.meta.outputs.version }}
-          publishToMavenCentral publishAllPublicationsToGitHubPackagesRepository
+          publishAllPublicationsToGitHubPackagesRepository
+
+      - name: Publish ${{ steps.meta.outputs.version }} to Maven Central
+        if: ${{ inputs.central }}
+        working-directory: java
+        env:
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.GPG_SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.GPG_SIGNING_PASSWORD }}
+        run: >-
+          ./gradlew --console=plain --no-configuration-cache
+          -Ptarva.version=${{ steps.meta.outputs.version }}
+          publishToMavenCentral

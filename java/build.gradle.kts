@@ -40,7 +40,8 @@ subprojects {
     }
 
     if (published) {
-        // Maven Central (`publishToMavenCentral`) and GitHub Packages (`publish`). Central needs
+        // Our own repository (`scripts/publish-maven.sh`, which passes `logresMavenFolder`), Maven
+        // Central (`publishToMavenCentral`) and GitHub Packages. Central needs
         // `mavenCentralUsername` / `mavenCentralPassword` (a Central Portal user token) and
         // `signingInMemoryKey` / `signingInMemoryKeyPassword`; GitHub Packages needs
         // `GitHubPackagesUsername` / `GitHubPackagesPassword`. CI sets all of them as
@@ -88,6 +89,12 @@ subprojects {
         }
         extensions.configure<PublishingExtension> {
             repositories {
+                providers.gradleProperty("logresMavenFolder").orNull?.let { folder ->
+                    maven {
+                        name = "Logres"
+                        url = file(folder).toURI()
+                    }
+                }
                 maven {
                     name = "GitHubPackages"
                     url = uri("https://maven.pkg.github.com/logres-io/tarva")
@@ -101,11 +108,13 @@ subprojects {
         return@subprojects
     }
 
-    // Javadoc is published for Maven Central. Markdown `///` comments are read as they are;
+    // Javadoc is published with every module, which Maven Central requires. Markdown `///` comments are read as they are;
     // doclint stays off so a missing `@param` never fails a release.
     tasks.withType<Javadoc>().configureEach {
         (options as StandardJavadocDocletOptions).apply {
             addBooleanOption("Xdoclint:none", true)
+            // The fonts are 4 MB, and every module would carry its own copy.
+            addBooleanOption("-no-fonts", true)
             addStringOption("-release", javaRelease.toString())
             quiet()
         }
