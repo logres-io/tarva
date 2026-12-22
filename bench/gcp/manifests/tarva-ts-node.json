@@ -1,0 +1,20 @@
+{
+  "name": "tarva-ts-node",
+  "versions": "Tarva TS 0.2.0, Node.js 24, uWebSockets.js 20.72, HTTP_WORKERS=auto (SO_REUSEPORT), postgres.js 3.4",
+  "port": 8111,
+  "database": "bench_tarva_ts_node",
+  "image": "tarva-ts-bench:node",
+  "start": ["node", "/app/main.js"],
+  "env": {
+    "APP_ENV": "production",
+    "APP_DEBUG": "false",
+    "LOG_REQUESTS": "false",
+    "HTTP_HOST": "0.0.0.0",
+    "HTTP_PORT": "8111",
+    "HTTP_WORKERS": "auto",
+    "DATABASE_URL": "postgres://postgres@${PG_HOST}:${PG_PORT}/bench_tarva_ts_node",
+    "DB_MAX_CONNECTIONS": "16"
+  },
+  "artifacts": ["../../apps/tarva-ts/out/docker-node"],
+  "notes": "Tarva TypeScript on Node.js 24 with uWebSockets.js + postgres.js (16-connection pool)."
+}

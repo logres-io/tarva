@@ -1,0 +1,21 @@
+{
+  "name": "seroni-go-heap",
+  "versions": "seroni.logres.io/go v0.15.0 (httpfw + pgxpool, GOGC=400 GOMEMLIMIT=256MiB), Go 1.27.4",
+  "port": 8118,
+  "database": "bench_seroni_go",
+  "image": "seroni-go-bench",
+  "start": ["/app/app"],
+  "env": {
+    "APP_ENV": "prod",
+    "APP_LOG_LEVEL": "warn",
+    "GOGC": "400",
+    "GOMEMLIMIT": "256MiB",
+    "HTTP_HOST": "0.0.0.0",
+    "HTTP_PORT": "8118",
+    "DATABASE_INSTANCES_MAIN_URL": "postgres://postgres@${PG_HOST}:${PG_PORT}/bench_seroni_go",
+    "DATABASE_INSTANCES_MAIN_POOL_MAX": "16",
+    "DATABASE_INSTANCES_MAIN_MIGRATE": "false"
+  },
+  "artifacts": ["../../apps/seroni-go/.docker"],
+  "notes": "Seroni Go with tuned Go heap (GOGC=400, GOMEMLIMIT=256MiB) and full production middleware."
+}

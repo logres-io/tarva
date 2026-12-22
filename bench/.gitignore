@@ -1,5 +1,6 @@
 results/logs/
 harness/bench-harness
-apps/seroni/out/
+apps/tarva/out/
 apps/*/.docker/
-results/*/logs/
+results/**/logs/
+results/trial/

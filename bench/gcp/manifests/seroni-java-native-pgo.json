@@ -1,0 +1,24 @@
+{
+  "name": "seroni-java-native-pgo",
+  "versions": "io.logres:seroni-* 0.15.0, Oracle GraalVM 25 native-image (PGO + -march=native), Vert.x 5",
+  "port": 8117,
+  "database": "bench_seroni_java_native",
+  "image": "seroni-java-bench:native-pgo",
+  "start": [
+    "/app/seroni-java-bench",
+    "-Xmx64m"
+  ],
+  "env": {
+    "APP_ENV": "prod",
+    "APP_LOG_LEVEL": "warn",
+    "HTTP_HOST": "0.0.0.0",
+    "HTTP_PORT": "8117",
+    "DATABASE_INSTANCES_MAIN_URL": "jdbc:postgresql://${PG_HOST}:${PG_PORT}/bench_seroni_java_native",
+    "DATABASE_INSTANCES_MAIN_USERNAME": "postgres",
+    "DATABASE_INSTANCES_MAIN_PASSWORD": "",
+    "DATABASE_INSTANCES_MAIN_POOL_MAX": "16",
+    "DATABASE_INSTANCES_MAIN_MIGRATE": "false"
+  },
+  "artifacts": ["../../apps/seroni-java/out/linux-native-pgo"],
+  "notes": "Seroni Java compiled with Oracle GraalVM 25 native-image PGO + -march=native, -Xmx64m, full production middleware."
+}

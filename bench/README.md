@@ -1,6 +1,6 @@
 # Cross-framework benchmark
 
-The same posts API on Seroni, Laravel Go, Laravel Rust and Laravel PHP, measured by one
+The same posts API on Tarva, Seroni, Laravel Go, Laravel Rust and Laravel PHP, measured by one
 harness on one machine. The contract — endpoints, settings, what is measured and its limits — is
 [docs/design/benchmarks.md](../docs/design/benchmarks.md). The results are summarised in
 [docs/performance.md](../docs/performance.md). There are two ways to run it:
@@ -29,11 +29,11 @@ bench/docker/build.sh base
 #    up in every figure.
 go build -C bench/harness -o bench-harness .
 mise exec -- bench/harness/bench-harness -out bench/results/linux-4cpu \
-  bench/docker/seroni.json \
-  bench/docker/seroni-vertx-sql.json \
-  bench/docker/seroni-default-jvm.json \
-  bench/docker/seroni-native.json \
-  bench/docker/seroni-native-pgo.json \
+  bench/docker/tarva.json \
+  bench/docker/tarva-vertx-sql.json \
+  bench/docker/tarva-default-jvm.json \
+  bench/docker/tarva-native.json \
+  bench/docker/tarva-native-pgo.json \
   bench/docker/laravel-go.json \
   bench/docker/laravel-rust.json \
   bench/docker/laravel-php.json
@@ -77,10 +77,10 @@ docker exec -i seroni-bench-pg psql -U postgres -d bench_template < bench/db/see
 go build -C bench/harness -o bench-harness .
 GRAALVM_HOME=~/.local/share/mise/installs/java/oracle-graalvm-25.0.4.1 \
 mise exec -- bench/harness/bench-harness \
-  bench/apps/seroni/bench.json \
-  bench/apps/seroni/bench.vertx.json \
-  bench/apps/seroni/bench.default-jvm.json \
-  bench/apps/seroni/bench.native.json \
+  bench/apps/tarva/bench.json \
+  bench/apps/tarva/bench.vertx.json \
+  bench/apps/tarva/bench.default-jvm.json \
+  bench/apps/tarva/bench.native.json \
   bench/apps/laravel-go/bench.json \
   bench/apps/laravel-rust/bench.json \
   bench/apps/laravel-php/bench.json
@@ -99,9 +99,11 @@ does not.
 |---|---|
 | `db/` | `schema.sql` and `seed.sql` |
 | `apps/<app>/bench.json` | How to build, start and size the app, and every setting it runs with |
-| `apps/seroni` | The Seroni app and `bench-build.sh`, which builds each variant into `out/<variant>/`: `bench.json` (JDBC, lean JVM settings, AOT cache), `bench.vertx.json` (the Vert.x SQL client), `bench.default-jvm.json` (no JVM flags), `bench.native.json` (GraalVM native image, metadata in `native/`) |
+| `apps/tarva` | The Tarva app and `bench-build.sh`, which builds each variant into `out/<variant>/`: `bench.json` (JDBC, lean JVM settings, AOT cache), `bench.vertx.json` (the Vert.x SQL client), `bench.default-jvm.json` (no JVM flags), `bench.native.json` (GraalVM native image, metadata in `native/`) |
+| `apps/seroni-go`, `apps/seroni-java`, `apps/seroni-rust`, `apps/seroni-ts` | The same routes on [Seroni](https://seroni.logres.io) |
+| `gcp/` | The same run on a Google Cloud VM with local NVMe storage: `GCP_PROJECT=... ./run-gcp-bench.sh`; results in `results/gcp-*` |
 | `apps/laravel-go`, `apps/laravel-rust`, `apps/laravel-php` | `laravel new` apps plus the six routes |
-| `docker/` | The pinned run: one manifest per app, the Dockerfiles for the Rust and PHP images and the helper image, and `build.sh`, which builds the three stock apps' images (`apps/seroni/bench-build.sh` builds Seroni's) |
+| `docker/` | The pinned run: one manifest per app, the Dockerfiles for the Rust and PHP images and the helper image, and `build.sh`, which builds the three stock apps' images (`apps/tarva/bench-build.sh` builds Tarva's; `build.sh seroni` and the `apps/seroni-*` scripts build Seroni's from a checkout beside this one) |
 | `harness/` | The harness (Go, no dependencies) and its `wrk` scripts |
 | `results/` | The Mac run: `results.json` (every round), `results.md` (medians), `logs/` (server output, not committed) |
 | `results/linux-4cpu/` | The same for the pinned run |

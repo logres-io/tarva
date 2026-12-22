@@ -1,0 +1,33 @@
+{
+  "name": "tarva-ts-bench",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "tarva": {
+    "runtime": "bun"
+  },
+  "scripts": {
+    "build:node": "tsc",
+    "build:bun": "bun build src/main.ts --target=bun --outdir out/bun",
+    "build:bun-aot": "bun build src/main.ts --compile --bytecode --outfile out/bun-aot/tarva-ts-bench"
+  },
+  "dependencies": {
+    "@tarva/core": "file:../../../typescript/packages/core",
+    "@tarva/database": "file:../../../typescript/packages/database",
+    "@tarva/runtime": "file:../../../typescript/packages/runtime",
+    "@tarva/security": "file:../../../typescript/packages/security"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.8.3"
+  },
+  "overrides": {
+    "@tarva/core": "file:../../../typescript/packages/core",
+    "@tarva/database": "file:../../../typescript/packages/database",
+    "@tarva/runtime": "file:../../../typescript/packages/runtime",
+    "@tarva/runtime-bun": "file:../../../typescript/packages/runtime-bun",
+    "@tarva/runtime-node": "file:../../../typescript/packages/runtime-node",
+    "@tarva/security": "file:../../../typescript/packages/security",
+    "@tarva/testing": "file:../../../typescript/packages/testing"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "seroni-ts-node",
+  "versions": "@seroni/* 0.1.0, Node.js 24, uWebSockets.js 20.72, HTTP_WORKERS=auto (SO_REUSEPORT), postgres.js 3.4",
+  "port": 8120,
+  "database": "bench_seroni_ts_node",
+  "image": "seroni-ts-bench:node",
+  "start": ["node", "/app/main.js"],
+  "env": {
+    "APP_ENV": "production",
+    "APP_LOG_LEVEL": "warn",
+    "HTTP_HOST": "0.0.0.0",
+    "HTTP_PORT": "8120",
+    "HTTP_WORKERS": "auto",
+    "DATABASE_URL": "postgres://postgres@${PG_HOST}:${PG_PORT}/bench_seroni_ts_node",
+    "DB_MAX_CONNECTIONS": "16"
+  },
+  "artifacts": ["../../apps/seroni-ts/out/docker-node"],
+  "notes": "Seroni TypeScript on Node.js 24 (uWebSockets.js + postgres.js) with full production middleware."
+}

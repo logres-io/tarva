@@ -3,31 +3,30 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "tarva": {
-    "runtime": "bun"
-  },
-  "scripts": {
-    "build:node": "tsc",
-    "build:bun": "bun build src/main.ts --target=bun --outdir out/bun",
-    "build:bun-aot": "bun build src/main.ts --compile --bytecode --outfile out/bun-aot/seroni-ts-bench"
-  },
   "dependencies": {
-    "@tarva/core": "file:../../../typescript/packages/core",
-    "@tarva/database": "file:../../../typescript/packages/database",
-    "@tarva/runtime": "file:../../../typescript/packages/runtime",
-    "@tarva/security": "file:../../../typescript/packages/security"
+    "@seroni/core": "file:../../../../seroni/ts/packages/core",
+    "@seroni/db": "file:../../../../seroni/ts/packages/db",
+    "@seroni/http": "file:../../../../seroni/ts/packages/http",
+    "@seroni/runtime": "file:../../../../seroni/ts/packages/runtime",
+    "@seroni/schema": "file:../../../../seroni/ts/packages/schema",
+    "kysely": "^0.28.11"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
     "typescript": "^5.8.3"
   },
   "overrides": {
-    "@tarva/core": "file:../../../typescript/packages/core",
-    "@tarva/database": "file:../../../typescript/packages/database",
-    "@tarva/runtime": "file:../../../typescript/packages/runtime",
-    "@tarva/runtime-bun": "file:../../../typescript/packages/runtime-bun",
-    "@tarva/runtime-node": "file:../../../typescript/packages/runtime-node",
-    "@tarva/security": "file:../../../typescript/packages/security",
-    "@tarva/testing": "file:../../../typescript/packages/testing"
+    "@seroni/core": "file:../../../../seroni/ts/packages/core",
+    "@seroni/db": "file:../../../../seroni/ts/packages/db",
+    "@seroni/http": "file:../../../../seroni/ts/packages/http",
+    "@seroni/locks": "file:../../../../seroni/ts/packages/locks",
+    "@seroni/ratelimit": "file:../../../../seroni/ts/packages/ratelimit",
+    "@seroni/redis": "file:../../../../seroni/ts/packages/redis",
+    "@seroni/runtime": "file:../../../../seroni/ts/packages/runtime",
+    "@seroni/runtime-bun": "file:../../../../seroni/ts/packages/runtime-bun",
+    "@seroni/runtime-node": "file:../../../../seroni/ts/packages/runtime-node",
+    "@seroni/schema": "file:../../../../seroni/ts/packages/schema",
+    "@seroni/testing": "file:../../../../seroni/ts/packages/testing",
+    "@seroni/usecase": "file:../../../../seroni/ts/packages/usecase"
   }
 }

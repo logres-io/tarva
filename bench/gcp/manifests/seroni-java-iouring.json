@@ -1,0 +1,29 @@
+{
+  "name": "seroni-java-iouring",
+  "versions": "io.logres:seroni-* 0.15.0, Temurin 27.0.1, Vert.x 5 (io_uring, min(cores,4) loops)",
+  "port": 8117,
+  "database": "bench_seroni_java",
+  "image": "seroni-java-bench",
+  "start": [
+    "java",
+    "--enable-native-access=ALL-UNNAMED",
+    "-cp",
+    "/app/lib/*",
+    "seronibench.Main"
+  ],
+  "docker_args": ["--security-opt", "seccomp=unconfined"],
+  "env": {
+    "APP_ENV": "prod",
+    "APP_LOG_LEVEL": "warn",
+    "HTTP_HOST": "0.0.0.0",
+    "HTTP_PORT": "8117",
+    "HTTP_IO_TRANSPORT": "io_uring",
+    "DATABASE_INSTANCES_MAIN_URL": "jdbc:postgresql://${PG_HOST}:${PG_PORT}/bench_seroni_java",
+    "DATABASE_INSTANCES_MAIN_USERNAME": "postgres",
+    "DATABASE_INSTANCES_MAIN_PASSWORD": "",
+    "DATABASE_INSTANCES_MAIN_POOL_MAX": "16",
+    "DATABASE_INSTANCES_MAIN_MIGRATE": "false"
+  },
+  "artifacts": ["../../apps/seroni-java/.docker"],
+  "notes": "Seroni Java on Vert.x 5 io_uring + VirtualConnectionPool with full production middleware."
+}

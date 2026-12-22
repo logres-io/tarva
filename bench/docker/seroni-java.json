@@ -1,0 +1,41 @@
+{
+  "name": "seroni-java",
+  "versions": "io.logres:seroni-http/data 0.1.0-SNAPSHOT, Temurin 27.0.1, Vert.x 5",
+  "port": 8116,
+  "database": "bench_seroni_java",
+  "clean": [
+    [
+      "sh",
+      "-c",
+      "rm -rf ../apps/seroni-java/.docker ../apps/seroni-java/build"
+    ]
+  ],
+  "build": [
+    [
+      "../apps/seroni-java/bench-build.sh"
+    ]
+  ],
+  "start": [
+    "java",
+    "--enable-native-access=ALL-UNNAMED",
+    "-cp",
+    "/app/lib/*",
+    "seronibench.Main"
+  ],
+  "env": {
+    "APP_ENV": "prod",
+    "APP_LOG_LEVEL": "warn",
+    "HTTP_HOST": "0.0.0.0",
+    "HTTP_PORT": "8116",
+    "DATABASE_INSTANCES_MAIN_URL": "jdbc:postgresql://${PG_HOST}:${PG_PORT}/bench_seroni_java",
+    "DATABASE_INSTANCES_MAIN_USERNAME": "postgres",
+    "DATABASE_INSTANCES_MAIN_PASSWORD": "",
+    "DATABASE_INSTANCES_MAIN_POOL_MAX": "16",
+    "DATABASE_INSTANCES_MAIN_MIGRATE": "false"
+  },
+  "artifacts": [
+    "../apps/seroni-java/.docker"
+  ],
+  "notes": "Stock Seroni Java (`io.logres:seroni-core`, `seroni-http` on Vert.x 5, `seroni-data` on HikariCP + pgjdbc) on default Temurin 27 JVM (`--enable-native-access=ALL-UNNAMED`).",
+  "image": "seroni-java-bench"
+}

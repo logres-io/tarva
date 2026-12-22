@@ -1,0 +1,796 @@
+{
+  "apps": [
+    {
+      "name": "tarva-default-jvm",
+      "rounds": [
+        {
+          "startup_ms": 722,
+          "idle_footprint_bytes": 159383552,
+          "peak_footprint_bytes": 376438784,
+          "endpoints": {
+            "text": {
+              "requests_per_sec": 108705,
+              "cold_requests_per_sec": 0,
+              "p50_us": 589.0,
+              "p99_us": 1590.0,
+              "peak_footprint_bytes": 339738624,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "json": {
+              "requests_per_sec": 104109,
+              "cold_requests_per_sec": 0,
+              "p50_us": 643.0,
+              "p99_us": 1230.0,
+              "peak_footprint_bytes": 325058560,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "echo": {
+              "requests_per_sec": 105665,
+              "cold_requests_per_sec": 0,
+              "p50_us": 630.0,
+              "p99_us": 1140.0,
+              "peak_footprint_bytes": 325058560,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "post": {
+              "requests_per_sec": 45467,
+              "cold_requests_per_sec": 0,
+              "p50_us": 1390.0,
+              "p99_us": 3060.0,
+              "peak_footprint_bytes": 363855872,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "posts": {
+              "requests_per_sec": 11218,
+              "cold_requests_per_sec": 0,
+              "p50_us": 6120.0,
+              "p99_us": 12680.0,
+              "peak_footprint_bytes": 373293056,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "comment": {
+              "requests_per_sec": 13672,
+              "cold_requests_per_sec": 0,
+              "p50_us": 5120.0,
+              "p99_us": 9340.0,
+              "peak_footprint_bytes": 376438784,
+              "cpu_cores": 2.0,
+              "errors": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "tarva-native-pgo",
+      "rounds": [
+        {
+          "startup_ms": 54,
+          "idle_footprint_bytes": 7340032,
+          "peak_footprint_bytes": 29360128,
+          "endpoints": {
+            "text": {
+              "requests_per_sec": 106638,
+              "cold_requests_per_sec": 0,
+              "p50_us": 590.0,
+              "p99_us": 1490.0,
+              "peak_footprint_bytes": 15728640,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "json": {
+              "requests_per_sec": 102060,
+              "cold_requests_per_sec": 0,
+              "p50_us": 616.0,
+              "p99_us": 1830.0,
+              "peak_footprint_bytes": 15728640,
+              "cpu_cores": 1.9,
+              "errors": 0
+            },
+            "echo": {
+              "requests_per_sec": 104740,
+              "cold_requests_per_sec": 0,
+              "p50_us": 598.0,
+              "p99_us": 1740.0,
+              "peak_footprint_bytes": 15728640,
+              "cpu_cores": 1.9,
+              "errors": 0
+            },
+            "post": {
+              "requests_per_sec": 42510,
+              "cold_requests_per_sec": 0,
+              "p50_us": 1440.0,
+              "p99_us": 4330.0,
+              "peak_footprint_bytes": 25165824,
+              "cpu_cores": 1.9,
+              "errors": 0
+            },
+            "posts": {
+              "requests_per_sec": 8873,
+              "cold_requests_per_sec": 0,
+              "p50_us": 7240.0,
+              "p99_us": 15010.0,
+              "peak_footprint_bytes": 29360128,
+              "cpu_cores": 1.8,
+              "errors": 0
+            },
+            "comment": {
+              "requests_per_sec": 13371,
+              "cold_requests_per_sec": 0,
+              "p50_us": 4880.0,
+              "p99_us": 9360.0,
+              "peak_footprint_bytes": 27262976,
+              "cpu_cores": 1.9,
+              "errors": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "tarva-ts-bun-aot",
+      "rounds": [
+        {
+          "startup_ms": 69,
+          "idle_footprint_bytes": 24117248,
+          "peak_footprint_bytes": 83886080,
+          "endpoints": {
+            "text": {
+              "requests_per_sec": 77273,
+              "cold_requests_per_sec": 0,
+              "p50_us": 801.0,
+              "p99_us": 1520.0,
+              "peak_footprint_bytes": 50331648,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "json": {
+              "requests_per_sec": 75474,
+              "cold_requests_per_sec": 0,
+              "p50_us": 845.0,
+              "p99_us": 1550.0,
+              "peak_footprint_bytes": 44040192,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "echo": {
+              "requests_per_sec": 73726,
+              "cold_requests_per_sec": 0,
+              "p50_us": 860.0,
+              "p99_us": 1600.0,
+              "peak_footprint_bytes": 44040192,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "post": {
+              "requests_per_sec": 34408,
+              "cold_requests_per_sec": 0,
+              "p50_us": 1810.0,
+              "p99_us": 2960.0,
+              "peak_footprint_bytes": 53477376,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "posts": {
+              "requests_per_sec": 8167,
+              "cold_requests_per_sec": 0,
+              "p50_us": 7390.0,
+              "p99_us": 15750.0,
+              "peak_footprint_bytes": 73400320,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "comment": {
+              "requests_per_sec": 8874,
+              "cold_requests_per_sec": 0,
+              "p50_us": 7170.0,
+              "p99_us": 10260.0,
+              "peak_footprint_bytes": 83886080,
+              "cpu_cores": 2.0,
+              "errors": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "tarva-ts-node",
+      "rounds": [
+        {
+          "startup_ms": 166,
+          "idle_footprint_bytes": 56623104,
+          "peak_footprint_bytes": 411041792,
+          "endpoints": {
+            "text": {
+              "requests_per_sec": 83881,
+              "cold_requests_per_sec": 0,
+              "p50_us": 784.0,
+              "p99_us": 1060.0,
+              "peak_footprint_bytes": 69206016,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "json": {
+              "requests_per_sec": 81598,
+              "cold_requests_per_sec": 0,
+              "p50_us": 783.0,
+              "p99_us": 1050.0,
+              "peak_footprint_bytes": 70254592,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "echo": {
+              "requests_per_sec": 80807,
+              "cold_requests_per_sec": 0,
+              "p50_us": 795.0,
+              "p99_us": 1060.0,
+              "peak_footprint_bytes": 69206016,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "post": {
+              "requests_per_sec": 18606,
+              "cold_requests_per_sec": 0,
+              "p50_us": 3710.0,
+              "p99_us": 15150.0,
+              "peak_footprint_bytes": 369098752,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "posts": {
+              "requests_per_sec": 5463,
+              "cold_requests_per_sec": 0,
+              "p50_us": 10420.0,
+              "p99_us": 35850.0,
+              "peak_footprint_bytes": 398458880,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "comment": {
+              "requests_per_sec": 4248,
+              "cold_requests_per_sec": 0,
+              "p50_us": 13770.0,
+              "p99_us": 31650.0,
+              "peak_footprint_bytes": 411041792,
+              "cpu_cores": 2.0,
+              "errors": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "seroni-java-iouring",
+      "rounds": [
+        {
+          "startup_ms": 756,
+          "idle_footprint_bytes": 163577856,
+          "peak_footprint_bytes": 405798912,
+          "endpoints": {
+            "text": {
+              "requests_per_sec": 134083,
+              "cold_requests_per_sec": 0,
+              "p50_us": 417.0,
+              "p99_us": 1260.0,
+              "peak_footprint_bytes": 356515840,
+              "cpu_cores": 1.9,
+              "errors": 0
+            },
+            "json": {
+              "requests_per_sec": 133701,
+              "cold_requests_per_sec": 0,
+              "p50_us": 426.0,
+              "p99_us": 1080.0,
+              "peak_footprint_bytes": 362807296,
+              "cpu_cores": 1.9,
+              "errors": 0
+            },
+            "echo": {
+              "requests_per_sec": 136781,
+              "cold_requests_per_sec": 0,
+              "p50_us": 415.0,
+              "p99_us": 860.0,
+              "peak_footprint_bytes": 362807296,
+              "cpu_cores": 1.9,
+              "errors": 0
+            },
+            "post": {
+              "requests_per_sec": 41039,
+              "cold_requests_per_sec": 0,
+              "p50_us": 1550.0,
+              "p99_us": 3670.0,
+              "peak_footprint_bytes": 386924544,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "posts": {
+              "requests_per_sec": 11897,
+              "cold_requests_per_sec": 0,
+              "p50_us": 6020.0,
+              "p99_us": 9760.0,
+              "peak_footprint_bytes": 390070272,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "comment": {
+              "requests_per_sec": 12953,
+              "cold_requests_per_sec": 0,
+              "p50_us": 5370.0,
+              "p99_us": 7620.0,
+              "peak_footprint_bytes": 405798912,
+              "cpu_cores": 2.0,
+              "errors": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "seroni-java-native-pgo",
+      "rounds": [
+        {
+          "startup_ms": 65,
+          "idle_footprint_bytes": 8388608,
+          "peak_footprint_bytes": 29360128,
+          "endpoints": {
+            "text": {
+              "requests_per_sec": 88592,
+              "cold_requests_per_sec": 0,
+              "p50_us": 719.0,
+              "p99_us": 2510.0,
+              "peak_footprint_bytes": 19922944,
+              "cpu_cores": 1.9,
+              "errors": 0
+            },
+            "json": {
+              "requests_per_sec": 87047,
+              "cold_requests_per_sec": 0,
+              "p50_us": 739.0,
+              "p99_us": 2660.0,
+              "peak_footprint_bytes": 18874368,
+              "cpu_cores": 1.9,
+              "errors": 0
+            },
+            "echo": {
+              "requests_per_sec": 87528,
+              "cold_requests_per_sec": 0,
+              "p50_us": 726.0,
+              "p99_us": 2640.0,
+              "peak_footprint_bytes": 19922944,
+              "cpu_cores": 1.9,
+              "errors": 0
+            },
+            "post": {
+              "requests_per_sec": 33604,
+              "cold_requests_per_sec": 0,
+              "p50_us": 1870.0,
+              "p99_us": 5050.0,
+              "peak_footprint_bytes": 27262976,
+              "cpu_cores": 1.9,
+              "errors": 0
+            },
+            "posts": {
+              "requests_per_sec": 7366,
+              "cold_requests_per_sec": 0,
+              "p50_us": 9310.0,
+              "p99_us": 15360.0,
+              "peak_footprint_bytes": 28311552,
+              "cpu_cores": 1.9,
+              "errors": 0
+            },
+            "comment": {
+              "requests_per_sec": 12456,
+              "cold_requests_per_sec": 0,
+              "p50_us": 5270.0,
+              "p99_us": 9210.0,
+              "peak_footprint_bytes": 29360128,
+              "cpu_cores": 1.9,
+              "errors": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "seroni-go-heap",
+      "rounds": [
+        {
+          "startup_ms": 54,
+          "idle_footprint_bytes": 3145728,
+          "peak_footprint_bytes": 33554432,
+          "endpoints": {
+            "text": {
+              "requests_per_sec": 95012,
+              "cold_requests_per_sec": 0,
+              "p50_us": 652.0,
+              "p99_us": 2450.0,
+              "peak_footprint_bytes": 22020096,
+              "cpu_cores": 1.9,
+              "errors": 0
+            },
+            "json": {
+              "requests_per_sec": 84116,
+              "cold_requests_per_sec": 0,
+              "p50_us": 745.0,
+              "p99_us": 2660.0,
+              "peak_footprint_bytes": 22020096,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "echo": {
+              "requests_per_sec": 93076,
+              "cold_requests_per_sec": 0,
+              "p50_us": 668.0,
+              "p99_us": 2630.0,
+              "peak_footprint_bytes": 22020096,
+              "cpu_cores": 1.9,
+              "errors": 0
+            },
+            "post": {
+              "requests_per_sec": 33299,
+              "cold_requests_per_sec": 0,
+              "p50_us": 1730.0,
+              "p99_us": 5630.0,
+              "peak_footprint_bytes": 27262976,
+              "cpu_cores": 1.8,
+              "errors": 0
+            },
+            "posts": {
+              "requests_per_sec": 9220,
+              "cold_requests_per_sec": 0,
+              "p50_us": 6210.0,
+              "p99_us": 13340.0,
+              "peak_footprint_bytes": 33554432,
+              "cpu_cores": 1.8,
+              "errors": 0
+            },
+            "comment": {
+              "requests_per_sec": 9041,
+              "cold_requests_per_sec": 0,
+              "p50_us": 7010.0,
+              "p99_us": 11840.0,
+              "peak_footprint_bytes": 31457280,
+              "cpu_cores": 1.3,
+              "errors": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "seroni-rust",
+      "rounds": [
+        {
+          "startup_ms": 48,
+          "idle_footprint_bytes": 1048576,
+          "peak_footprint_bytes": 5242880,
+          "endpoints": {
+            "text": {
+              "requests_per_sec": 144460,
+              "cold_requests_per_sec": 0,
+              "p50_us": 452.0,
+              "p99_us": 676.0,
+              "peak_footprint_bytes": 3145728,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "json": {
+              "requests_per_sec": 144302,
+              "cold_requests_per_sec": 0,
+              "p50_us": 453.0,
+              "p99_us": 677.0,
+              "peak_footprint_bytes": 3145728,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "echo": {
+              "requests_per_sec": 139236,
+              "cold_requests_per_sec": 0,
+              "p50_us": 469.0,
+              "p99_us": 701.0,
+              "peak_footprint_bytes": 3145728,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "post": {
+              "requests_per_sec": 40552,
+              "cold_requests_per_sec": 0,
+              "p50_us": 1580.0,
+              "p99_us": 1770.0,
+              "peak_footprint_bytes": 4194304,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "posts": {
+              "requests_per_sec": 11337,
+              "cold_requests_per_sec": 0,
+              "p50_us": 5640.0,
+              "p99_us": 6310.0,
+              "peak_footprint_bytes": 5242880,
+              "cpu_cores": 1.9,
+              "errors": 0
+            },
+            "comment": {
+              "requests_per_sec": 12934,
+              "cold_requests_per_sec": 0,
+              "p50_us": 4910.0,
+              "p99_us": 5800.0,
+              "peak_footprint_bytes": 5242880,
+              "cpu_cores": 1.7,
+              "errors": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "seroni-ts-bun-aot",
+      "rounds": [
+        {
+          "startup_ms": 64,
+          "idle_footprint_bytes": 19922944,
+          "peak_footprint_bytes": 65011712,
+          "endpoints": {
+            "text": {
+              "requests_per_sec": 69967,
+              "cold_requests_per_sec": 0,
+              "p50_us": 930.0,
+              "p99_us": 1580.0,
+              "peak_footprint_bytes": 49283072,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "json": {
+              "requests_per_sec": 69422,
+              "cold_requests_per_sec": 0,
+              "p50_us": 970.0,
+              "p99_us": 1630.0,
+              "peak_footprint_bytes": 41943040,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "echo": {
+              "requests_per_sec": 68323,
+              "cold_requests_per_sec": 0,
+              "p50_us": 910.0,
+              "p99_us": 1670.0,
+              "peak_footprint_bytes": 41943040,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "post": {
+              "requests_per_sec": 36579,
+              "cold_requests_per_sec": 0,
+              "p50_us": 1690.0,
+              "p99_us": 2830.0,
+              "peak_footprint_bytes": 50331648,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "posts": {
+              "requests_per_sec": 10484,
+              "cold_requests_per_sec": 0,
+              "p50_us": 5670.0,
+              "p99_us": 13020.0,
+              "peak_footprint_bytes": 65011712,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "comment": {
+              "requests_per_sec": 12346,
+              "cold_requests_per_sec": 0,
+              "p50_us": 5090.0,
+              "p99_us": 6830.0,
+              "peak_footprint_bytes": 62914560,
+              "cpu_cores": 2.0,
+              "errors": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "seroni-ts-node",
+      "rounds": [
+        {
+          "startup_ms": 175,
+          "idle_footprint_bytes": 60817408,
+          "peak_footprint_bytes": 395313152,
+          "endpoints": {
+            "text": {
+              "requests_per_sec": 50501,
+              "cold_requests_per_sec": 0,
+              "p50_us": 1240.0,
+              "p99_us": 1450.0,
+              "peak_footprint_bytes": 81788928,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "json": {
+              "requests_per_sec": 49767,
+              "cold_requests_per_sec": 0,
+              "p50_us": 1300.0,
+              "p99_us": 1600.0,
+              "peak_footprint_bytes": 81788928,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "echo": {
+              "requests_per_sec": 49058,
+              "cold_requests_per_sec": 0,
+              "p50_us": 1320.0,
+              "p99_us": 1580.0,
+              "peak_footprint_bytes": 89128960,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "post": {
+              "requests_per_sec": 17105,
+              "cold_requests_per_sec": 0,
+              "p50_us": 3500.0,
+              "p99_us": 10240.0,
+              "peak_footprint_bytes": 363855872,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "posts": {
+              "requests_per_sec": 5100,
+              "cold_requests_per_sec": 0,
+              "p50_us": 11500.0,
+              "p99_us": 31390.0,
+              "peak_footprint_bytes": 387973120,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "comment": {
+              "requests_per_sec": 5092,
+              "cold_requests_per_sec": 0,
+              "p50_us": 12280.0,
+              "p99_us": 24230.0,
+              "peak_footprint_bytes": 395313152,
+              "cpu_cores": 2.0,
+              "errors": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "laravel-rust",
+      "rounds": [
+        {
+          "startup_ms": 51,
+          "idle_footprint_bytes": 16777216,
+          "peak_footprint_bytes": 23068672,
+          "endpoints": {
+            "text": {
+              "requests_per_sec": 99584,
+              "cold_requests_per_sec": 0,
+              "p50_us": 648.0,
+              "p99_us": 970.0,
+              "peak_footprint_bytes": 18874368,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "json": {
+              "requests_per_sec": 97838,
+              "cold_requests_per_sec": 0,
+              "p50_us": 661.0,
+              "p99_us": 990.0,
+              "peak_footprint_bytes": 18874368,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "echo": {
+              "requests_per_sec": 92894,
+              "cold_requests_per_sec": 0,
+              "p50_us": 703.0,
+              "p99_us": 1040.0,
+              "peak_footprint_bytes": 17825792,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "post": {
+              "requests_per_sec": 31095,
+              "cold_requests_per_sec": 0,
+              "p50_us": 2060.0,
+              "p99_us": 2520.0,
+              "peak_footprint_bytes": 19922944,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "posts": {
+              "requests_per_sec": 8782,
+              "cold_requests_per_sec": 0,
+              "p50_us": 7280.0,
+              "p99_us": 7960.0,
+              "peak_footprint_bytes": 23068672,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "comment": {
+              "requests_per_sec": 7821,
+              "cold_requests_per_sec": 0,
+              "p50_us": 8170.0,
+              "p99_us": 8950.0,
+              "peak_footprint_bytes": 23068672,
+              "cpu_cores": 2.0,
+              "errors": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "laravel-go",
+      "rounds": [
+        {
+          "startup_ms": 49,
+          "idle_footprint_bytes": 3145728,
+          "peak_footprint_bytes": 48234496,
+          "endpoints": {
+            "text": {
+              "requests_per_sec": 74470,
+              "cold_requests_per_sec": 0,
+              "p50_us": 823.0,
+              "p99_us": 25640.0,
+              "peak_footprint_bytes": 23068672,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "json": {
+              "requests_per_sec": 68563,
+              "cold_requests_per_sec": 0,
+              "p50_us": 900.0,
+              "p99_us": 27300.0,
+              "peak_footprint_bytes": 23068672,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "echo": {
+              "requests_per_sec": 73085,
+              "cold_requests_per_sec": 0,
+              "p50_us": 848.0,
+              "p99_us": 26660.0,
+              "peak_footprint_bytes": 23068672,
+              "cpu_cores": 2.0,
+              "errors": 0
+            },
+            "post": {
+              "requests_per_sec": 28135,
+              "cold_requests_per_sec": 0,
+              "p50_us": 1940.0,
+              "p99_us": 8450.0,
+              "peak_footprint_bytes": 35651584,
+              "cpu_cores": 1.8,
+              "errors": 0
+            },
+            "posts": {
+              "requests_per_sec": 6363,
+              "cold_requests_per_sec": 0,
+              "p50_us": 9370.0,
+              "p99_us": 22890.0,
+              "peak_footprint_bytes": 48234496,
+              "cpu_cores": 1.9,
+              "errors": 0
+            },
+            "comment": {
+              "requests_per_sec": 7595,
+              "cold_requests_per_sec": 0,
+              "p50_us": 7710.0,
+              "p99_us": 22190.0,
+              "peak_footprint_bytes": 40894464,
+              "cpu_cores": 1.6,
+              "errors": 0
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

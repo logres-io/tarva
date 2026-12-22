@@ -1,7 +1,7 @@
 // The cross-framework benchmark harness. See docs/design/benchmarks.md.
 //
 //	go build -C bench/harness -o bench-harness .
-//	bench/harness/bench-harness bench/apps/seroni/bench.json bench/apps/laravel-go/bench.json ...
+//	bench/harness/bench-harness bench/apps/tarva/bench.json bench/apps/laravel-go/bench.json ...
 package main
 
 import (

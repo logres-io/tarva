@@ -1,0 +1,40 @@
+{
+  "name": "tarva-default-jvm",
+  "versions": "Tarva 0.1.0-SNAPSHOT, Temurin 27.0.1, Vert.x 5.2.3",
+  "port": 8101,
+  "database": "bench_tarva",
+  "clean": [
+    [
+      "./bench-build.sh",
+      "clean",
+      "default-jvm"
+    ]
+  ],
+  "build": [
+    [
+      "./bench-build.sh",
+      "jvm",
+      "default-jvm"
+    ]
+  ],
+  "start": [
+    "java",
+    "--enable-native-access=ALL-UNNAMED",
+    "-cp",
+    "out/default-jvm/lib/*",
+    "app.Main",
+    "serve"
+  ],
+  "env": {
+    "APP_ENV": "production",
+    "APP_DEBUG": "false",
+    "HTTP_HOST": "127.0.0.1",
+    "HTTP_PORT": "8101",
+    "DATABASE_URL": "postgres://postgres@127.0.0.1:55432/bench_tarva",
+    "DB_MAX_CONNECTIONS": "16"
+  },
+  "artifacts": [
+    "out/default-jvm"
+  ],
+  "notes": "The same app with no tuning flags and no AOT cache (native access is enabled, as it is for every Tarva launch): G1, and the heap limit and thread counts the JDK derives from this machine."
+}

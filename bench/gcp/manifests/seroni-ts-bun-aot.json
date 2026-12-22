@@ -1,0 +1,19 @@
+{
+  "name": "seroni-ts-bun-aot",
+  "versions": "@seroni/* 0.1.0, Bun 1.4.5 AOT (--compile --bytecode), HTTP_WORKERS=auto (SO_REUSEPORT), Bun.SQL",
+  "port": 8119,
+  "database": "bench_seroni_ts_bun_aot",
+  "image": "seroni-ts-bench:bun-aot",
+  "start": ["/app/seroni-ts-bench"],
+  "env": {
+    "APP_ENV": "production",
+    "APP_LOG_LEVEL": "warn",
+    "HTTP_HOST": "0.0.0.0",
+    "HTTP_PORT": "8119",
+    "HTTP_WORKERS": "auto",
+    "DATABASE_URL": "postgres://postgres@${PG_HOST}:${PG_PORT}/bench_seroni_ts_bun_aot",
+    "DB_MAX_CONNECTIONS": "16"
+  },
+  "artifacts": ["../../apps/seroni-ts/out/docker-bun-aot"],
+  "notes": "Seroni TypeScript compiled with Bun AOT (--compile --bytecode --target=bun-linux-x64) with full production middleware."
+}

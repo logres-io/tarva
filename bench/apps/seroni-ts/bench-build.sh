@@ -5,46 +5,17 @@ mode="${1:-}"
 variant="${2:-$mode}"
 cd "$(dirname "$0")"
 
+SERONI_TS_DIR="../../../../seroni/ts"
+
 case "$mode" in
   clean)
     rm -rf "out/$variant"
     ;;
 
-  node)
-    # Build workspace packages first so dist/ is current, then compile this app to out/node
-    (cd ../../../typescript && pnpm run typecheck)
-    if [[ ! -d node_modules ]]; then
-      bun install
-    fi
-    rm -rf out/node
-    npx tsc
-    ;;
-
-  bun)
-    (cd ../../../typescript && pnpm run typecheck)
-    if [[ ! -d node_modules ]]; then
-      bun install
-    fi
-    rm -rf out/bun
-    mkdir -p out/bun
-    bun build src/main.ts --target=bun --outdir out/bun
-    ;;
-
-  bun-aot)
-    (cd ../../../typescript && pnpm run typecheck)
-    if [[ ! -d node_modules ]]; then
-      bun install
-    fi
-    rm -rf out/bun-aot
-    mkdir -p out/bun-aot
-    bun build src/main.ts --compile --bytecode --outfile out/bun-aot/seroni-ts-bench
-    ;;
-
   docker-bun)
-    (cd ../../../typescript && pnpm run typecheck)
-    if [[ ! -d node_modules ]]; then
-      bun install
-    fi
+    (cd "$SERONI_TS_DIR" && npx tsc -b packages/runtime)
+    rm -rf node_modules bun.lock
+    bun install
     rm -rf out/docker-bun
     mkdir -p out/docker-bun
     bun build src/main.ts --target=bun --outdir out/docker-bun
@@ -57,26 +28,25 @@ EOF
     ;;
 
   docker-bun-aot)
-    (cd ../../../typescript && pnpm run typecheck)
-    if [[ ! -d node_modules ]]; then
-      bun install
-    fi
+    (cd "$SERONI_TS_DIR" && npx tsc -b packages/runtime)
+    rm -rf node_modules bun.lock
+    bun install
     rm -rf out/docker-bun-aot
     mkdir -p out/docker-bun-aot
-    arch="$(uname -m)"
-    bun_target="bun-linux-arm64"
-    [[ "$arch" == "x86_64" ]] && bun_target="bun-linux-x64"
+    bun_target="${BUN_TARGET:-bun-linux-x64}"
     bun build src/main.ts --compile --bytecode --target="$bun_target" --outfile out/docker-bun-aot/seroni-ts-bench
     cat << 'EOF' > out/docker-bun-aot/Dockerfile
 FROM debian:bookworm-slim
 WORKDIR /app
 COPY seroni-ts-bench /app/seroni-ts-bench
 EOF
-    docker build -q -t seroni-ts-bench:bun-aot out/docker-bun-aot >/dev/null
+    if [[ "${SKIP_DOCKER_BUILD:-0}" != "1" ]]; then
+      docker build -q -t seroni-ts-bench:bun-aot out/docker-bun-aot >/dev/null
+    fi
     ;;
 
   docker-node)
-    (cd ../../../typescript && pnpm run typecheck)
+    (cd "$SERONI_TS_DIR" && npx tsc -b packages/runtime)
     if [[ ! -d node_modules ]]; then
       bun install
     fi
@@ -94,11 +64,13 @@ WORKDIR /app
 COPY package.json main.js /app/
 COPY node_modules /app/node_modules
 EOF
-    docker build -q -t seroni-ts-bench:node out/docker-node >/dev/null
+    if [[ "${SKIP_DOCKER_BUILD:-0}" != "1" ]]; then
+      docker build -q -t seroni-ts-bench:node out/docker-node >/dev/null
+    fi
     ;;
 
   *)
-    echo "Usage: $0 {clean|node|bun|bun-aot|docker-node|docker-bun|docker-bun-aot} [variant]" >&2
+    echo "Usage: $0 {clean|docker-bun|docker-bun-aot|docker-node} [variant]" >&2
     exit 2
     ;;
 esac

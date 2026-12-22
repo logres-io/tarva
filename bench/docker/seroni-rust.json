@@ -1,0 +1,37 @@
+{
+  "name": "seroni-rust",
+  "versions": "seroni-http/db 0.6.0, Rust 1.100, hyper + sqlx",
+  "port": 8118,
+  "database": "bench_seroni_rust",
+  "clean": [
+    [
+      "sh",
+      "-c",
+      "rm -rf ../apps/seroni-rust/.docker"
+    ]
+  ],
+  "build": [
+    [
+      "../apps/seroni-rust/bench-build.sh"
+    ]
+  ],
+  "start": [
+    "/app/seroni-bench"
+  ],
+  "env": {
+    "APP_ENV": "production",
+    "APP_LOG_LEVEL": "warn",
+    "HTTP_HOST": "0.0.0.0",
+    "HTTP_PORT": "8118",
+    "DATABASE_INSTANCES_MAIN_URL": "postgres://postgres@${PG_HOST}:${PG_PORT}/bench_seroni_rust",
+    "DATABASE_INSTANCES_MAIN_USERNAME": "postgres",
+    "DATABASE_INSTANCES_MAIN_PASSWORD": "",
+    "DATABASE_INSTANCES_MAIN_POOL_MAX": "16",
+    "DATABASE_INSTANCES_MAIN_MIGRATE": "false"
+  },
+  "artifacts": [
+    "../apps/seroni-rust/src"
+  ],
+  "notes": "Seroni Rust on hyper + sqlx with full framework middleware (correlation IDs, metrics, health checks, drain signal).",
+  "image": "seroni-rust-bench"
+}

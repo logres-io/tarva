@@ -6,8 +6,7 @@
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
-    "rootDir": "src",
-    "outDir": "out/node"
+    "noEmit": true
   },
   "include": ["src/**/*.ts"]
 }

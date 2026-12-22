@@ -1,0 +1,31 @@
+{
+  "name": "laravel-go",
+  "versions": "go.laravel.com v0.3.0 (GOGC=400 GOMEMLIMIT=256MiB), Go 1.27.4",
+  "port": 8102,
+  "database": "bench_go",
+  "image": "laravel-go-bench",
+  "start": ["/app/app"],
+  "env": {
+    "APP_ENV": "production",
+    "APP_DEBUG": "false",
+    "APP_URL": "http://127.0.0.1:8102",
+    "GOGC": "400",
+    "GOMEMLIMIT": "256MiB",
+    "SERVER_HOST": "0.0.0.0",
+    "SERVER_PORT": "8102",
+    "DATABASE_URL": "postgres://postgres@${PG_HOST}:${PG_PORT}/bench_go",
+    "DB_MAX_CONNECTIONS": "16",
+    "DB_TIME_PRECISION": "0",
+    "LOG_CHANNEL": "stderr",
+    "LOG_LEVEL": "warning",
+    "SESSION_DRIVER": "memory",
+    "CACHE_STORE": "memory",
+    "QUEUE_CONNECTION": "sync",
+    "BROADCAST_CONNECTION": "discard",
+    "INERTIA_SSR": "false",
+    "OTEL_SDK_DISABLED": "true"
+  },
+  "artifacts": ["../../apps/laravel-go/.docker"],
+  "random_keys": ["APP_KEY"],
+  "notes": "Stock laravel new --go app with matching Go heap tuning (GOGC=400, GOMEMLIMIT=256MiB)."
+}

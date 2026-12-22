@@ -1,0 +1,22 @@
+{
+  "name": "tarva-native-pgo",
+  "versions": "Tarva 0.2.0, Oracle GraalVM 25 native-image (PGO + -march=native), Vert.x 5.2.3",
+  "port": 8101,
+  "database": "bench_tarva_native",
+  "image": "tarva-bench:linux-native-pgo",
+  "start": [
+    "/app/tarva-bench",
+    "-Xmx64m",
+    "serve"
+  ],
+  "env": {
+    "APP_ENV": "production",
+    "APP_DEBUG": "false",
+    "HTTP_HOST": "0.0.0.0",
+    "HTTP_PORT": "8101",
+    "DATABASE_URL": "postgres://postgres@${PG_HOST}:${PG_PORT}/bench_tarva_native",
+    "DB_MAX_CONNECTIONS": "16"
+  },
+  "artifacts": ["../../apps/tarva/out/linux-native-pgo"],
+  "notes": "Tarva Java compiled with Oracle GraalVM 25 native-image PGO + -march=native, -Xmx64m."
+}

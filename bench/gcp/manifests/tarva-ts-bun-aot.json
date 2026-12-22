@@ -1,0 +1,20 @@
+{
+  "name": "tarva-ts-bun-aot",
+  "versions": "Tarva TS 0.2.0, Bun 1.4.5 AOT (--compile --bytecode), HTTP_WORKERS=auto (SO_REUSEPORT), Bun.SQL",
+  "port": 8113,
+  "database": "bench_tarva_ts_bun_aot",
+  "image": "tarva-ts-bench:bun-aot",
+  "start": ["/app/tarva-ts-bench"],
+  "env": {
+    "APP_ENV": "production",
+    "APP_DEBUG": "false",
+    "LOG_REQUESTS": "false",
+    "HTTP_HOST": "0.0.0.0",
+    "HTTP_PORT": "8113",
+    "HTTP_WORKERS": "auto",
+    "DATABASE_URL": "postgres://postgres@${PG_HOST}:${PG_PORT}/bench_tarva_ts_bun_aot",
+    "DB_MAX_CONNECTIONS": "16"
+  },
+  "artifacts": ["../../apps/tarva-ts/out/docker-bun-aot"],
+  "notes": "Tarva TypeScript compiled with Bun AOT (--compile --bytecode --target=bun-linux-x64) on debian:bookworm-slim."
+}

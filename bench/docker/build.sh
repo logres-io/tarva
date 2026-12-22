@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the Linux image of one of the stock apps for the pinned-CPU run. The manifests in this
-# directory call it; the Seroni images are built by ../apps/seroni/bench-build.sh.
+# directory call it; the Tarva images are built by ../apps/tarva/bench-build.sh.
 #
 #   build.sh base            the helper image and the two builder images (once; downloads packages)
 #   build.sh go|rust|php     that app's image
@@ -54,8 +54,21 @@ DOCKERFILE
     rm -rf "$app/.docker"
     ;;
 
+  seroni)
+    app=../apps/seroni-go
+    rm -rf "$app/.docker"
+    mkdir -p "$app/.docker"
+    (cd "$app" && go mod tidy && GOOS=linux GOARCH="$(go env GOARCH)" CGO_ENABLED=0 go build -o .docker/app .)
+    cp -R "$app/config" "$app/.docker/"
+    docker build -q -t seroni-go-bench -f - "$app/.docker" >/dev/null <<'DOCKERFILE'
+FROM debian:bookworm-slim
+WORKDIR /app
+COPY . .
+DOCKERFILE
+    ;;
+
   *)
-    echo "usage: build.sh base|go|rust|php" >&2
+    echo "usage: build.sh base|go|rust|php|seroni" >&2
     exit 2
     ;;
 esac

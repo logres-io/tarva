@@ -1,0 +1,36 @@
+{
+  "name": "seroni-go",
+  "versions": "seroni.logres.io/go (httpfw + pgxpool), Go 1.27.4",
+  "port": 8115,
+  "database": "bench_seroni_go",
+  "clean": [
+    [
+      "sh",
+      "-c",
+      "rm -rf ../apps/seroni-go/.docker"
+    ]
+  ],
+  "build": [
+    [
+      "./build.sh",
+      "seroni"
+    ]
+  ],
+  "start": [
+    "/app/app"
+  ],
+  "env": {
+    "APP_ENV": "prod",
+    "APP_LOG_LEVEL": "warn",
+    "HTTP_HOST": "0.0.0.0",
+    "HTTP_PORT": "8115",
+    "DATABASE_INSTANCES_MAIN_URL": "postgres://postgres@${PG_HOST}:${PG_PORT}/bench_seroni_go",
+    "DATABASE_INSTANCES_MAIN_POOL_MAX": "16",
+    "DATABASE_INSTANCES_MAIN_MIGRATE": "false"
+  },
+  "artifacts": [
+    "../apps/seroni-go/.docker"
+  ],
+  "notes": "Idiomatic Seroni Go (`seroni.logres.io/go`: `fw`, `httpfw` on `net/http` + `encoding/json/v2`, `database` on `pgxpool`), cross-compiled on Mac for Linux with `CGO_ENABLED=0 go build` onto `debian:bookworm-slim`.",
+  "image": "seroni-go-bench"
+}

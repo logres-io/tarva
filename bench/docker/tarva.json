@@ -1,0 +1,49 @@
+{
+  "name": "tarva",
+  "versions": "Tarva 0.1.0-SNAPSHOT, Temurin 27.0.1 (eclipse-temurin:27-jdk), Vert.x 5.2.3",
+  "port": 8101,
+  "database": "bench_tarva",
+  "image": "tarva-bench:linux-jdbc",
+  "clean": [
+    [
+      "sh",
+      "-c",
+      "rm -rf ../apps/tarva/out/linux-jdbc"
+    ]
+  ],
+  "build": [
+    [
+      "../apps/tarva/bench-build.sh",
+      "docker-aot",
+      "linux-jdbc"
+    ]
+  ],
+  "start": [
+    "java",
+    "--enable-native-access=ALL-UNNAMED",
+    "-XX:+UseSerialGC",
+    "-Xmx64m",
+    "-Xmn32m",
+    "-XX:CICompilerCount=2",
+    "-XX:+UseCompactObjectHeaders",
+    "-XX:TrimNativeHeapInterval=1000",
+    "-XX:AOTCache=app.aot",
+    "-XX:AOTMode=on",
+    "@classpath.args",
+    "app.Main",
+    "serve"
+  ],
+  "env": {
+    "APP_ENV": "production",
+    "APP_DEBUG": "false",
+    "HTTP_HOST": "0.0.0.0",
+    "HTTP_PORT": "8101",
+    "DATABASE_URL": "postgres://postgres@${PG_HOST}:${PG_PORT}/bench_tarva",
+    "DB_MAX_CONNECTIONS": "16",
+    "MALLOC_ARENA_MAX": "2"
+  },
+  "artifacts": [
+    "../apps/tarva/out/linux-jdbc"
+  ],
+  "notes": "JDBC on virtual threads (Tarva's own connection pool), on the lean JVM settings: Serial GC, a 64 MB heap cap of which 32 MB is the young generation, two JIT compiler threads, native-heap trimming once a second, `MALLOC_ARENA_MAX=2`, and an AOT cache recorded in the image's own JDK during the build. The image is the stock Temurin JDK image plus the jars and the cache."
+}

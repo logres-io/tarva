@@ -1,0 +1,12 @@
+database:
+  default: main
+  instances:
+    main:
+      url: postgres://postgres@127.0.0.1:5432/bench_seroni_rust
+      username: postgres
+      password: ""
+      pool:
+        max: 16
+        min-idle: 4
+        connect-timeout: 5s
+      migrate: false

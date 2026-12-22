@@ -1,0 +1,30 @@
+{
+  "name": "laravel-rust",
+  "versions": "laravel-rust 0.3.0, Rust 1.100.1",
+  "port": 8103,
+  "database": "bench_rust",
+  "image": "laravel-rust-bench",
+  "start": ["/app/laravel-rust"],
+  "env": {
+    "APP_ENV": "production",
+    "APP_DEBUG": "false",
+    "APP_URL": "http://127.0.0.1:8103",
+    "SERVER_HOST": "0.0.0.0",
+    "SERVER_PORT": "8103",
+    "LOG_CHANNEL": "stderr",
+    "LOG_LEVEL": "warn",
+    "DB_CONNECTION": "postgres",
+    "DATABASE_URL": "postgres://postgres@${PG_HOST}:${PG_PORT}/bench_rust",
+    "DB_MAX_CONNECTIONS": "16",
+    "DB_TIME_PRECISION": "0",
+    "SESSION_DRIVER": "cookie",
+    "CACHE_STORE": "memory",
+    "QUEUE_CONNECTION": "sync",
+    "BROADCAST_CONNECTION": "discard",
+    "MAIL_MAILER": "log",
+    "INERTIA_SSR": "false"
+  },
+  "artifacts": ["../../apps/laravel-rust/.docker", "../../apps/laravel-rust/public", "../../apps/laravel-rust/resources/views", "../../apps/laravel-rust/storage"],
+  "random_keys": ["APP_KEY"],
+  "notes": "Stock laravel new --rust app (mimalloc, Tokio)."
+}

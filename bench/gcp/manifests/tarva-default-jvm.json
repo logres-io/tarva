@@ -1,0 +1,24 @@
+{
+  "name": "tarva-default-jvm",
+  "versions": "Tarva 0.2.0, Temurin 27.0.1 (eclipse-temurin:27-jdk), Vert.x 5.2.3 (min(cores,4) loops)",
+  "port": 8101,
+  "database": "bench_tarva_jvm",
+  "image": "tarva-bench:linux-default-jvm",
+  "start": [
+    "java",
+    "--enable-native-access=ALL-UNNAMED",
+    "@classpath.args",
+    "app.Main",
+    "serve"
+  ],
+  "env": {
+    "APP_ENV": "production",
+    "APP_DEBUG": "false",
+    "HTTP_HOST": "0.0.0.0",
+    "HTTP_PORT": "8101",
+    "DATABASE_URL": "postgres://postgres@${PG_HOST}:${PG_PORT}/bench_tarva_jvm",
+    "DB_MAX_CONNECTIONS": "16"
+  },
+  "artifacts": ["../../apps/tarva/out/linux-default-jvm"],
+  "notes": "Tarva Java on default Temurin 27 JVM (G1GC, no tuning flags, default min(cores,4) Vert.x event loops)."
+}
