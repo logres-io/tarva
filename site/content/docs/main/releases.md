@@ -5,7 +5,7 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
-### Shared Connection Limit for Many Databases (Java)
+### Shared Connection Limit for Many Databases (Java, v0.7.0)
 - `SharedConnectionLimit` caps the open connections of many pools together, such as one pool per tenant. Each database keeps a guaranteed number and busy ones share the rest. Pass it to `Database.open(config, threads, clock, limit)`; pools opened without one are unchanged. See [Database](/docs/database).
 
 ### Laravel-Compatible CORS Patterns, Path Scoping & Env Config (v0.6.1)
