@@ -26,11 +26,7 @@ pub fn migrations() -> Vec<sql.Migration> {
     ]
 }
 
-pub fn migrate() needs { sql.Db } fails { sql.Error } {
-    let _ = sql.migrate(migrations())?
-    tarva.create_session_table()?
-    tarva.create_rate_limit_table()?
-}
+pub fn migrate() needs { sql.Db, std.sys.Clock } fails { sql.Error } { tarva.migrate(migrations())? }
 
 /// Whether the user may see and change `note`.
 pub fn owns(user_id: i64, note: Note) -> bool { note.user_id == user_id }
