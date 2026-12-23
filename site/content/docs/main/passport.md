@@ -16,7 +16,7 @@ Tarva Passport (`dev.tarva.passport.PassportManager` in Java 27, `PassportServer
 
 ## Setup, Signing Keys & Stores
 
-Configure Passport with an issuer URL, a `SigningKeyRing` (see [Post-Quantum & Signed Exports](/docs/post-quantum)), a `PassportStore` (`DatabasePassportStore` for production, `MemoryPassportStore` for tests), and an optional `ApplicationIdentityService` for M2M `client_credentials`.
+Configure Passport with an issuer URL, a `SigningKeyRing` (see [Post-Quantum & Signed Exports](../post-quantum/)), a `PassportStore` (`DatabasePassportStore` for production, `MemoryPassportStore` for tests), and an optional `ApplicationIdentityService` for M2M `client_credentials`.
 
 :::tabs
 ```java Java 27

@@ -223,7 +223,7 @@ router.group((protectedRoutes) => {
 
 ## Stateless Request Guards (`AuthVia` / Custom Middleware)
 
-For stateless API authentication (custom API keys, signed headers, or legacy bearer tokens outside [Tarva Passport](/docs/passport)), use `AuthVia.of(RequestGuard)` in Java 27 or a lightweight middleware calling `Auth.set(principal)` in TypeScript.
+For stateless API authentication (custom API keys, signed headers, or legacy bearer tokens outside [Tarva Passport](../passport/)), use `AuthVia.of(RequestGuard)` in Java 27 or a lightweight middleware calling `Auth.set(principal)` in TypeScript.
 
 :::tabs
 ```java Java 27
@@ -291,7 +291,7 @@ router.post("/login", LoginController.store).middleware(
 
 ## Password Hashing
 
-Password verification is integrated directly with authentication. See [Encryption & Hashing](/docs/encryption#password-hashing) for full configuration details:
+Password verification is integrated directly with authentication. See [Encryption & Hashing](../encryption/#password-hashing) for full configuration details:
 
 - **Java 27 (`dev.tarva.hash.Hash` / `Hasher`):** Supports both **bcrypt** (default, `$2b$`) and pure-Java RFC 9106 **Argon2id** (`HASH_DRIVER=argon2id`), automatically offloaded to `Threads.compute(...)` so virtual-thread carriers never block. `Auth.validate(...)` and `Auth.currentPasswordRule()` verify either format seamlessly and auto-rehash on login when parameters change.
 - **TypeScript (`Hasher` in `@tarva/security`):** Uses native `Bun.password` (`argon2id`) on Bun and `node:crypto.scrypt` on Node.js, verifying both formats transparently across runtimes.

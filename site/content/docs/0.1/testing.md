@@ -240,7 +240,7 @@ In Java, `TestHarness.of(app, clock)` bundles `app()`, `clock()`, `http()`, serv
 | `QueueFake` | `QueueFake.on(app)` / `harness.fakeQueue()` | `new QueueFake()` (`@tarva/async`) | Intercept dispatched jobs and assert payload, queue, delay, and count ([Queues](../queues/)) |
 | `EventFake` | `EventFake.on(app)` / `harness.fakeEvents()` | `new EventFake()` (`@tarva/async`) | Capture dispatched domain events (full or partial faking) ([Events](../events/)) |
 | `MailFake` | `MailFake.on(app)` / `harness.fakeMail()` | `new MailFake()` (`@tarva/async`) | Capture outbound emails and assert recipients, subjects, and content ([Mail](../mail/)) |
-| `NotificationFake` | `NotificationFake.on(app)` / `harness.fakeNotifications()` | `new NotificationFake()` (`@tarva/async`) | Capture multi-channel notifications sent to notifiables ([Notifications](../notifications/)) |
+| `NotificationFake` | `NotificationFake.on(app)` / `harness.fakeNotifications()` | `new NotificationFake()` (`@tarva/async`) | Capture multi-channel notifications sent to notifiables ([Notifications](../mail/#multi-channel-notifications)) |
 | `BroadcastFake` | `BroadcastFake.on(app)` / `harness.fakeBroadcast()` | `new BroadcastFake()` (`@tarva/async`) | Capture WebSocket broadcast events and channel targets ([Broadcasting](../broadcasting/)) |
 | `StorageFake` / `MemoryDisk` | `StorageFake.on(app, disk)` / `harness.fakeStorage()` | `new StorageFake()` / `new MemoryDisk()` (`@tarva/async`) | Replace local/S3 disks with an in-memory disk and assert files ([File Storage](../filesystem/)) |
 | `ProcessFake` | `ProcessFake.on(app)` / `harness.fakeProcesses()` | `new ProcessFake()` (`@tarva/async`) | Stub external OS commands, timeouts, and sequences ([Processes](../processes/)) |

@@ -9,26 +9,26 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 - The `node:http` server no longer waits for a body on requests that have none. A plain-text `GET` handles about 18% more requests per second. `uWebSockets.js` and Bun are unaffected.
 
 ### HTTP/3 Client Needs Java 27 (Java)
-- `http3()` throws `UnsupportedOperationException` on Java 25, which has no HTTP/3 client. The reference to it had also stopped GraalVM 25 native builds from compiling; they compile again. See [HTTP Client](/docs/http-client).
+- `http3()` throws `UnsupportedOperationException` on Java 25, which has no HTTP/3 client. The reference to it had also stopped GraalVM 25 native builds from compiling; they compile again. See [HTTP Client](../http-client/).
 
 ### Experimental Perry Builds (TypeScript)
-- Tarva TypeScript applications can be compiled with [Perry](https://perryts.com) for evaluation. It is not a supported production target. See [Runtime Engines](/docs/runtimes).
+- Tarva TypeScript applications can be compiled with [Perry](https://perryts.com) for evaluation. It is not a supported production target. See [Runtime Engines](../runtimes/).
 
 ### Closing an Application Twice (Java, v0.7.2)
 - `Application.close()` does its work only on the first call. An app that `serve` closes at shutdown can now also be in a try-with-resources block, without its close hooks running twice.
 
 ### Multi-Line `.env` Values (v0.7.1)
-- A quoted `.env` value may run over several lines, such as a PEM key in a Laravel `.env`. Before, **Tarva Java** refused the file, and the logger then silently ignored every `LOG_*` setting; **Tarva TypeScript** (`Env.parseDotEnv`) kept only the first line. See [Configuration](/docs/configuration).
+- A quoted `.env` value may run over several lines, such as a PEM key in a Laravel `.env`. Before, **Tarva Java** refused the file, and the logger then silently ignored every `LOG_*` setting; **Tarva TypeScript** (`Env.parseDotEnv`) kept only the first line. See [Configuration](../configuration/).
 
 ### Shared Connection Limit for Many Databases (Java, v0.7.0)
-- `SharedConnectionLimit` caps the open connections of many pools together, such as one pool per tenant. Each database keeps a guaranteed number and busy ones share the rest. Pass it to `Database.open(config, threads, clock, limit)`; pools opened without one are unchanged. See [Database](/docs/database).
+- `SharedConnectionLimit` caps the open connections of many pools together, such as one pool per tenant. Each database keeps a guaranteed number and busy ones share the rest. Pass it to `Database.open(config, threads, clock, limit)`; pools opened without one are unchanged. See [Database](../database/).
 
 ### Laravel-Compatible CORS Patterns, Path Scoping & Env Config (v0.6.1)
 - Both **Tarva Java** (`CorsConfig` / `HandleCors`) and **Tarva TypeScript** (`CorsConfig` / `handleCors` / `corsFromConfig` / `corsPermissive`) now support glob origin patterns (e.g. `*localhost*`, `*.preview.tarva.dev`), regex origin patterns (`^...$`, `/.../`, `#...#`), Laravel-style `paths` scoping (e.g. `api/*`, `sanctum/csrf-cookie`), wildcard `allowedMethods: ["*"]`, and `CORS_*` environment loading via `CorsConfig.fromConfig(Config)` / `HandleCors.fromConfig(Config)` (Java) and `corsFromConfig(config)` (TypeScript).
 - Patterns are pre-compiled once when middleware is constructed, keeping existing `CorsConfig.forOrigins(...)` and `CorsConfig.permissive()` callers backwards compatible.
 
 ### Tarva Java on Maven Central (v0.6.0)
-- The `tarva-*` modules and `tarva-bom` are published to Maven Central: add `mavenCentral()` and `platform("io.logres.tarva:tarva-bom:0.6.0")`, with no credentials. See [Installation](/docs/installation).
+- The `tarva-*` modules and `tarva-bom` are published to Maven Central: add `mavenCentral()` and `platform("io.logres.tarva:tarva-bom:0.6.0")`, with no credentials. See [Installation](../installation/).
 - **The Maven group changed from `dev.tarva` to `io.logres.tarva`**; update dependency coordinates. Java package names (`dev.tarva.*`) are unchanged.
 - `tarva new` pins new Java projects to the CLI's own release on Maven Central.
 - Every jar ships with sources and Javadoc, signed. GitHub Packages keeps receiving each release (0.5.2 was the first there, as `dev.tarva`).
@@ -46,7 +46,7 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 - Unified fluent outbound `Http` / `PendingRequest` / `ClientResponse` / `HttpPool` / `HttpFake` APIs across both Tarva Java and `@tarva/core` TypeScript — including `withToken`, `baseUrl`, `withUrlParameters`, `asForm`, `asMultipart`, `attach`, `sink`, `Retry-After`-aware `retry` / `retryWhen`, concurrent `Http.pool(...)`, WHATWG SSE streaming (`stream().events()` / `forEachEvent()`), automatic W3C `traceparent` injection, and per-application `HttpFake` test isolation.
 
 ### Tarva Blood Preview (Experimental)
-- `tarva new --blood` starts a project on [Blood](https://blood-lang.org), a pre-alpha native-code language, and `dev`, `test`, `build`, `make:model`, `make:migration` and `skills:install` work there. It is not for production. See [Tarva Blood](/docs/blood).
+- `tarva new --blood` starts a project on [Blood](https://blood-lang.org), a pre-alpha native-code language, and `dev`, `test`, `build`, `make:model`, `make:migration` and `skills:install` work there. It is not for production. See [Tarva Blood](../blood/).
 
 ## Planned on `main` (Next Release)
 
