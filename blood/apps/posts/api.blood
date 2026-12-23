@@ -38,8 +38,8 @@ pub layer ApiLive: Api needs { sql.Db, std.Log, std.sys.Clock } {
 
     fn index(page: Option<str>) -> tarva.Page<PostSummary> fails { http.Answered } {
         let number: i64 = std.num.parse_i64(page ?? "1") ?? 1
-        let published = sql.where_all([sql.is_not_null(sql.ident("published_at"))])
-        let newest = sql.order_by([sql.desc(sql.ident("published_at"))])
+        let published = sql.where_all([sql.is_not_null(Post.c().published_at)])
+        let newest = sql.order_by([sql.desc(Post.c().published_at)])
         let found = tarva.paginate<Post>(published, newest, number)?
 
         let user_ids: Vec<i64> = [p.user_id for p in found.data]
