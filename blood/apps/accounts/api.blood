@@ -11,12 +11,15 @@ priv struct Credentials { id: i64, password: str }
 @derive(std.Json)
 pub struct Done { message: str }
 
-pub fn migrate() needs { sql.Db } fails { sql.Error } {
+pub fn migrate() needs { sql.Db, std.sys.Clock } fails { sql.Error } {
     let id = if sql.Db.dialect() is .Postgres { "BIGSERIAL PRIMARY KEY" } else { "INTEGER PRIMARY KEY" }
-    sql.exec_script("CREATE TABLE IF NOT EXISTS accounts (id $id, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, password TEXT NOT NULL)")?
-    tarva.create_session_table()?
-    tarva.create_rate_limit_table()?
-    tarva.create_queue_tables()?
+    tarva.migrate([
+        sql.Migration {
+            version: 1,
+            name: "create accounts",
+            up: "CREATE TABLE IF NOT EXISTS accounts (id $id, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, password TEXT NOT NULL)",
+        },
+    ])?
 }
 
 @derive(http.Api)
@@ -35,6 +38,15 @@ pub service Api {
 
     @http.post(path: "/logout")
     fn logout() -> Done fails { http.Answered }
+
+    /// Mails a reset link. The answer does not say whether the address has an account.
+    @http.post(path: "/forgot-password", status: 202)
+    @http.raw_body(body)
+    fn forgot_password(body: [u8]) -> Done fails { http.Answered }
+
+    @http.post(path: "/reset-password")
+    @http.raw_body(body)
+    fn reset_password(body: [u8]) -> Done fails { http.Answered }
 
     @http.get(path: "/me")
     fn me() -> Account fails { http.Answered }
@@ -82,6 +94,31 @@ pub layer ApiLive: Api needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, t
         Done { message: "Logged out." }
     }
 
+    fn forgot_password(body: [u8]) -> Done fails { http.Answered } {
+        let input = tarva.Input.json(body)?
+        let email = input.required_email("email")
+        input.validate()?
+        tarva.throttle("reset:$email", 3, 600)?
+        tarva.dispatch<ResetRequest>("password-reset", ResetRequest { email })?
+        Done { message: "If that address has an account, a reset link is on its way." }
+    }
+
+    fn reset_password(body: [u8]) -> Done fails { http.Answered } {
+        let input = tarva.Input.json(body)?
+        let email = input.required_email("email")
+        let token = input.required_str("token", 255)
+        let password = input.required_password("password")
+        input.validate()?
+        let changed = tarva.transaction<bool>(|tx| {
+            provide { sql.InTx(tx) } { set_password(email, token, password)? }
+        })?
+        if !changed {
+            input.error("email", "This password reset link is invalid or has expired.")
+            input.validate()?
+        }
+        Done { message: "Your password has been reset." }
+    }
+
     fn me() -> Account fails { http.Answered } { tarva.require_user<Account>()? }
 }
 
@@ -89,14 +126,35 @@ priv fn credentials(email: str) -> Option<Credentials> needs { sql.Db, std.Log }
     sql"SELECT id, password FROM accounts WHERE email = $email".query_opt<Credentials>() catch { e => fail tarva.db_error(e) }
 }
 
-/// The app's background jobs.
-pub layer AccountJobs: tarva.Jobs needs { sql.Db, std.sys.Clock, std.sys.Stdio } {
+@derive(std.Json)
+priv struct ResetRequest { email: str }
+
+/// Sets the password if `token` is good, and logs the account out everywhere.
+priv fn set_password(email: str, token: str, password: str) -> bool needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random } fails { http.Answered } {
+    if !tarva.use_reset_token(email, token)? { return false }
+    let .Some(account) = credentials(email)? else { return false }
+    let hash = tarva.hash_password(password)?
+    let id = account.id
+    let _ = sql"UPDATE accounts SET password = $hash WHERE id = $id".exec() catch { e => fail tarva.db_error(e) }
+    tarva.logout_everywhere(id)?
+    true
+}
+
+/// The app's background jobs. Links in its mail start with `url`.
+pub layer AccountJobs(url: str): tarva.Jobs needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, tarva.Mailer } {
     fn handle(name: str, payload: str) fails { tarva.JobFailed, http.Answered } {
         match name {
-            // Stands in for sending an email, which this port cannot do yet.
             "welcome" => {
                 let account = tarva.job_payload<Account>(payload)?
-                std.sys.Stdio.eprintln("Welcome, ${account.name} <${account.email}>")
+                send_mail(account.email, "Welcome", "Hello ${account.name},\n\nYour account is ready.\n")?
+            },
+            "password-reset" => {
+                let request = tarva.job_payload<ResetRequest>(payload)?
+                if credentials(request.email)? is .None { return }
+                let token = tarva.create_reset_token(request.email)?
+                let address = ""
+                std.enc.push_percent(mut address, request.email, .Component)
+                send_mail(request.email, "Reset your password", "Choose a new password within an hour:\n\n$url/reset-password?token=$token&email=$address\n\nIf you did not ask for this, ignore it.\n")?
             },
             "prune" => {
                 let _ = tarva.prune_sessions() catch { e => fail tarva.JobFailed { reason: "$e" } }
@@ -105,6 +163,11 @@ pub layer AccountJobs: tarva.Jobs needs { sql.Db, std.sys.Clock, std.sys.Stdio }
             _ => fail tarva.JobFailed { reason: "no such job: $name" },
         }
     }
+}
+
+priv fn send_mail(to: str, subject: str, text: str) needs { tarva.Mailer } fails { tarva.JobFailed } {
+    let mail = tarva.Mail { to: to.clone(), subject: subject.clone(), text: text.clone() }
+    tarva.Mailer.send(mail) catch { e => fail tarva.JobFailed { reason: e.reason.clone() } }
 }
 
 pub fn schedule() -> Vec<tarva.Scheduled> { [tarva.Scheduled { cron: "*/15 * * * *", job: "prune" }] }

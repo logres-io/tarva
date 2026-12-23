@@ -1,0 +1,65 @@
+namespace tarva
+
+priv fn mail(to: str, subject: str) -> Mail { Mail { to: to.clone(), subject: subject.clone(), text: "Hi\r\n.\r\nQUIT" } }
+
+test "a message cannot smuggle in headers or recipients" {
+    check_mail(mail("ada@example.com", "Hello"))?
+    for to in ["", "ada", "ada@example.com\r\nBcc: x@y.z", "a@b.c,d@e.f", "a@b.c> x", "a b@c.d", "@b", "a@"] {
+        assert (try check_mail(mail(to, "Hello"))) is .Err(_)
+    }
+    assert (try check_mail(mail("ada@example.com", "Hi\r\nBcc: x@y.z"))) is .Err(_)
+}
+
+test "a message is encoded so no line of it can end it" {
+    let source = mail_source("from@example.com", mail("ada@example.com", "Zürich"), mail_date(std.time.Timestamp { ns: 1_798_041_600_000_000_000 }))
+    assert source.contains("Date: Wed, 23 Dec 2026 16:00:00 +0000\r\n")
+    assert source.contains("Subject: =?UTF-8?B?WsO8cmljaA==?=\r\n")
+    assert source.ends_with("\r\n\r\nSGkNCi4NClFVSVQ=\r\n")
+}
+
+test "replies end at the last line" {
+    assert reply_done(b"250 OK\r\n") && reply_done(b"250-one\r\n250 two\r\n")
+    for part in ["", "250 OK", "250-one\r\n", "250-one\r\n25"] {
+        let raw: [u8] = part
+        assert !reply_done(raw)
+    }
+}
+
+test "a reset token works once, for its address, until it expires" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory } {
+        create_reset_table()?
+        let old_token = create_reset_token("ada@example.com")?
+        let token = create_reset_token("ada@example.com")?
+        assert !use_reset_token("ada@example.com", old_token)?
+        assert !use_reset_token("bob@example.com", token)?
+        assert use_reset_token("ada@example.com", token)?
+        assert !use_reset_token("ada@example.com", token)?
+        let late = create_reset_token("ada@example.com", 0)?
+        assert !use_reset_token("ada@example.com", late)?
+    }
+}
+
+test "logging out everywhere ends that user's sessions only" {
+    let config = SessionConfig {}
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config) } {
+        create_session_table()?
+        for id in [7i64, 7, 77] {
+            Session.begin(.None)?
+            login(id)?
+            Session.put("note", "\"_user_id\":\"7\"")
+            let _ = Session.commit()?
+        }
+        logout_everywhere(7)?
+        assert sql"SELECT count(*) FROM tarva_sessions".scalar<i64>()? == 1
+    }
+}
+
+test "migrating twice changes nothing" {
+    let list = [sql.Migration { version: 1, name: "create pets", up: "CREATE TABLE pets (id INTEGER PRIMARY KEY)" }]
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        migrate(list)?
+        migrate(list)?
+        assert sql"SELECT count(*) FROM schema_migrations".scalar<i64>()? == 1
+        assert sql"SELECT count(*) FROM pets".scalar<i64>()? + sql"SELECT count(*) FROM tarva_sessions".scalar<i64>()? == 0
+    }
+}

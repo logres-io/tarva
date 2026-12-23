@@ -8,7 +8,7 @@ compatibility promise, and its cryptography and TLS are unaudited. **Do not use 
 |---|---|
 | `tarva/` | The framework package, over Blood's own `http` and `sql` packages |
 | `apps/posts/` | The posts API that [`bench/`](../bench/README.md) measures on every port |
-| `apps/accounts/` | Register, log in and log out: sessions, CSRF and passwords, as JSON on PostgreSQL, with queued and scheduled jobs |
+| `apps/accounts/` | Register, log in and log out: sessions, CSRF, passwords and reset links, as JSON on PostgreSQL, with queued and scheduled jobs |
 | `apps/notes/` | Pages, forms, a login and migrations on SQLite, so it needs no other server |
 
 ## Run it
@@ -59,7 +59,9 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 | Policies | A function of the user and the model, with `tarva.authorize(owns(user_id, note))?` (403) |
 | Forms | `tarva.Input.form`, `validate_or_back(path)`, `old(field)`, `field_error(field)`, `csrf_field` |
 | Views | Blood's `http.HtmlBuf`, which escapes text and attributes |
-| Migrations | `sql.migrate` with a list of `sql.Migration` |
+| Migrations | `tarva.migrate` with a list of `sql.Migration`; it also creates this package's tables |
+| Mail | `tarva.Mailer.send`, with a `Mailer.Smtp` or `Mailer.Log` layer; plain text only |
+| Password resets | `create_reset_token(email)`, `use_reset_token(email, token)`, `logout_everywhere(user_id)` |
 | Rate limits | `tarva.throttle(key, max, seconds)` (429) and `clear_attempts(key)` |
 | Queues | `tarva.dispatch(name, payload)`, a `tarva.Jobs` layer, and `run_queue_worker` |
 | Scheduler | `tarva.run_due` with a list of `tarva.Scheduled` cron lines, in UTC |
@@ -83,11 +85,14 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
   per email also lets anyone who knows an address hold up its logins for a minute at a time.
 - **A job may run twice**, after its worker dies or when it takes over 90 seconds. Run workers in
   their own process, since a trap in a job ends it.
-- **There is no mail**, so no password resets or email checks, and no "remember me".
+- **Mail needs a relay you trust the network to.** It is sent without encryption or a login, so point
+  `MAIL_HOST` at Postfix or similar on the same machine or private network. A job that is tried again
+  can send a message twice.
+- There are no email address checks and no "remember me".
 - **Middleware wraps a whole app**; a group adds its own checks where it is mounted. Error pages are
   JSON, for browsers too.
 - Session cookies are `Secure`. Over plain HTTP, other than `localhost`, set
   `SESSION_SECURE_COOKIE=false`.
 - Building on Linux needs Clang 19 or later, though Blood asks for 16: 0.0.19 emits an LLVM
   intrinsic without declaring it.
-- Not started: mail, events, caching, file storage, broadcasting and relations beyond `find_many`.
+- Not started: events, caching, file storage, broadcasting and relations beyond `find_many`.

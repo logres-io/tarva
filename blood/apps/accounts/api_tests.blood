@@ -69,3 +69,45 @@ test "a post without the session's token is refused" {
         assert http.call(.Post, "/logout", "${cookie}Sec-Fetch-Site: same-origin\r\n").status == 200
     }
 }
+
+/// Keeps messages in a table instead of sending them.
+priv layer Outbox: tarva.Mailer needs { sql.Db } {
+    fn send(mail: tarva.Mail) fails { tarva.MailFailed } {
+        let text = mail.text.clone()
+        let _ = sql"INSERT INTO outbox (text) VALUES ($text)".exec() catch { e => fail tarva.MailFailed { reason: "$e" } }
+    }
+}
+
+test "a mailed link resets the password once and ends every session" {
+    let config = tarva.SessionConfig {}
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(config), ApiLive, Api.App, tarva.VerifyCsrf(config), tarva.StartSession(config), tarva.JsonErrors, Outbox, AccountJobs("http://app.test") } {
+        migrate()?
+        sql.exec_script("CREATE TABLE outbox (id INTEGER PRIMARY KEY, text TEXT NOT NULL)")?
+        let b = Browser {}
+        let _ = send(mut b, .Get, "/csrf")
+        assert send(mut b, .Post, "/register", ADA).status == 201
+        while tarva.work_once()? {}
+
+        let guest = Browser {}
+        let _ = send(mut guest, .Get, "/csrf")
+        let nobody = send(mut guest, .Post, "/forgot-password", r#"{"email":"bob@example.com"}"#)
+        while tarva.work_once()? {}
+        assert sql"SELECT count(*) FROM outbox".scalar<i64>()? == 1 // the welcome
+        let known = send(mut guest, .Post, "/forgot-password", r#"{"email":"ada@example.com"}"#)
+        assert nobody.status == 202 && known.status == 202 && text_of(nobody) == text_of(known)
+        while tarva.work_once()? {}
+        let mail = sql"SELECT text FROM outbox ORDER BY id DESC LIMIT 1".scalar<str>()?
+        assert mail.contains("http://app.test/reset-password?token=") && mail.contains("&email=ada%40example.com")
+        let token = mail.split("token=")[1].split("&")[0].clone()
+
+        let bad = r#"{"email":"ada@example.com","token":"nope","password":"battery staple"}"#
+        assert send(mut guest, .Post, "/reset-password", bad).status == 422
+        assert send(mut b, .Get, "/me").status == 200
+        let good = bad.replace("nope", token)
+        assert send(mut guest, .Post, "/reset-password", good).status == 200
+        assert send(mut guest, .Post, "/reset-password", good).status == 422
+        assert send(mut b, .Get, "/me").status == 401
+        assert send(mut guest, .Post, "/login", r#"{"email":"ada@example.com","password":"correct horse"}"#).status == 422
+        assert send(mut guest, .Post, "/login", r#"{"email":"ada@example.com","password":"battery staple"}"#).status == 200
+    }
+}

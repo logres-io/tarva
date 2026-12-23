@@ -1,0 +1,193 @@
+/// Plain-text email. Send from a job, since a mail server can take seconds to answer.
+namespace tarva
+
+@derive(Eq, Show, std.Json)
+pub struct Mail { pub to: str, pub subject: str, pub text: str }
+
+@derive(Eq, Show)
+pub struct MailFailed { pub reason: str }
+
+pub service Mailer {
+    fn send(mail: Mail) fails { MailFailed }
+}
+
+/// Writes each message to standard error instead of sending it, for development.
+pub layer Mailer.Log: Mailer needs { std.sys.Stdio } {
+    fn send(mail: Mail) fails { MailFailed } {
+        check_mail(mail)?
+        std.sys.Stdio.eprintln("Mail to ${mail.to}: ${mail.subject}\n${mail.text}")
+    }
+}
+
+/// A mail relay on this machine or a private network. The connection is not encrypted and does not
+/// log in, because Blood's TLS is unaudited: let a relay such as Postfix do both.
+pub struct SmtpConfig {
+    pub host: str = "127.0.0.1",
+    pub port: u16 = 25,
+    pub from: str = "hello@example.com",
+    /// For the whole conversation, so that a stuck server cannot hold a worker.
+    pub timeout_secs: u64 = 30,
+}
+
+/// `MAIL_HOST`, `MAIL_PORT` and `MAIL_FROM_ADDRESS`.
+pub fn SmtpConfig.from_env() -> SmtpConfig needs { std.sys.Env } {
+    let port = env_u64("MAIL_PORT", 25)
+    SmtpConfig {
+        host: env("MAIL_HOST", "127.0.0.1"),
+        port: if port > 65535 { 25 } else { port.to_u16() },
+        from: env("MAIL_FROM_ADDRESS", "hello@example.com"),
+    }
+}
+
+pub layer Mailer.Smtp(config: SmtpConfig): Mailer needs { std.sys.Net, std.sys.Dns, std.sys.Clock } {
+    fn send(mail: Mail) fails { MailFailed } {
+        check_mail(mail)?
+        if !is_address(config.from) { fail MailFailed { reason: "MAIL_FROM_ADDRESS is not an email address" } }
+        try { deliver(config, mail)? } catch {
+            MailFailed { reason } => fail MailFailed { reason: reason.clone() },
+            std.sys.IoError { kind, .. } => fail MailFailed { reason: "the mail server connection failed: $kind" },
+        }
+    }
+}
+
+/// Refuses an address or subject that could add a header or a recipient.
+priv fn check_mail(mail: Mail) fails { MailFailed } {
+    if !is_address(mail.to) { fail MailFailed { reason: "the recipient is not an email address" } }
+    for i in 0..mail.subject.len() {
+        if mail.subject.byte(i) < ' ' { fail MailFailed { reason: "the subject has a line break or control character" } }
+    }
+}
+
+priv fn is_address(text: str) -> bool {
+    let halves = text.split("@")
+    if halves.len() != 2 || halves[0].len() == 0 || halves[1].len() == 0 || text.len() > 254 { return false }
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b <= ' ' || b >= 127 || b == '<' || b == '>' || b == ',' || b == ';' || b == ':' || b == '"' || b == '\\' { return false }
+    }
+    true
+}
+
+/// The message as it goes to the server. The body is base64, so no line of it can end the message.
+priv fn mail_source(from: str, mail: Mail, date: str) -> str {
+    let raw_subject: [u8] = mail.subject
+    let raw_text: [u8] = mail.text
+    let body = std.enc.base64_str(raw_text, .Standard)
+    let out = "From: <$from>\r\nTo: <${mail.to}>\r\nDate: $date\r\n"
+    // One encoded word holds 45 bytes, and must not split a character.
+    out.push("Subject:")
+    let at: u64 = 0
+    while at < raw_subject.len {
+        let end = at + 45
+        if end >= raw_subject.len { end = raw_subject.len } else {
+            while raw_subject[end] >= 128 && raw_subject[end] < 192 && end > at + 1 { end -= 1 }
+        }
+        out.push(" =?UTF-8?B?${std.enc.base64_str(raw_subject[at..end], .Standard)}?=\r\n")
+        at = end
+    }
+    if raw_subject.len == 0 { out.push("\r\n") }
+    out.push("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n")
+    let line: u64 = 0
+    while line < body.len() {
+        let end = if line + 76 > body.len() { body.len() } else { line + 76 }
+        out.push(body[line..end])
+        out.push("\r\n")
+        line = end
+    }
+    out
+}
+
+/// `Wed, 23 Dec 2026 16:00:00 +0000`.
+priv fn mail_date(at: std.time.Timestamp) -> str {
+    let days: [str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"]
+    let months: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    let secs = at.ns / 1_000_000_000
+    let iso = std.time.format_rfc3339(std.time.Timestamp { ns: secs * 1_000_000_000 })
+    let month = std.num.parse_u64(iso[5..7]) ?? 1
+    "${days[(secs / 86400 % 7).to_u64()]}, ${iso[8..10]} ${months[month - 1]} ${iso[0..4]} ${iso[11..19]} +0000"
+}
+
+priv fn deliver(config: SmtpConfig, mail: Mail) needs { std.sys.Net, std.sys.Dns, std.sys.Clock } fails { MailFailed, std.sys.IoError } {
+    let deadline = std.sys.Clock.now() + config.timeout_secs * 1_000_000_000
+    let fd = dial(config, deadline)?
+    defer { std.sys.Net.close(move fd) ?? () }
+    std.sys.Net.set_nonblocking(fd, true)?
+    let source = mail_source(config.from, mail, mail_date(std.sys.Clock.wall()))
+    say(fd, "", 220, deadline)?
+    say(fd, "EHLO localhost\r\n", 250, deadline)?
+    say(fd, "MAIL FROM:<${config.from}>\r\n", 250, deadline)?
+    say(fd, "RCPT TO:<${mail.to}>\r\n", 250, deadline)?
+    say(fd, "DATA\r\n", 354, deadline)?
+    say(fd, "$source.\r\n", 250, deadline)?
+    // The server has the message now, so a problem saying goodbye must not send it again.
+    let _: Option<()> = try say(fd, "QUIT\r\n", 221, deadline)
+}
+
+/// Connects to the first of the server's addresses that answers: `localhost` is often two.
+priv fn dial(config: SmtpConfig, deadline: u64) -> std.os.Fd needs { std.sys.Net, std.sys.Dns, std.sys.Clock } fails { MailFailed } {
+    let literal: Option<std.sys.IpAddr> = try std.sys.IpAddr.parse(config.host)
+    let addresses: Vec<str> = if literal is .Some(_) { [config.host.clone()] } else {
+        std.sys.Dns.resolve(config.host) catch { _ => fail MailFailed { reason: "cannot find the mail server ${config.host}" } }
+    }
+    let reason = "cannot find the mail server ${config.host}"
+    for text in addresses {
+        let parsed: Option<std.sys.IpAddr> = try std.sys.IpAddr.parse(text)
+        let .Some(ip) = parsed else { continue }
+        let now = std.sys.Clock.now()
+        if now >= deadline { break }
+        let left = std.os.Timespec { sec: ((deadline - now) / 1_000_000_000).to_i64(), nsec: ((deadline - now) % 1_000_000_000).to_i64() }
+        let dialed: Result<std.os.Fd, std.sys.IoError> = try std.sys.Net.connect(std.sys.SocketAddr.from_ip(ip, config.port), .Some(left))
+        match move dialed {
+            .Ok(fd) => return move fd,
+            .Err(e) => reason = "cannot connect to the mail server: ${e.kind}",
+        }
+    }
+    fail MailFailed { reason }
+}
+
+/// Sends `line` and waits for the reply, which must have `code`.
+priv fn say(fd: std.os.Fd, line: str, code: u64, deadline: u64) needs { std.sys.Net, std.sys.Clock } fails { MailFailed, std.sys.IoError } {
+    let out = std.bytes.Bytes.new()
+    out.push_str(line)
+    let sent: u64 = 0
+    while sent < out.len() {
+        let wrote: Result<u64, std.sys.IoError> = try std.sys.Net.send_from(fd, out, sent)
+        match move wrote {
+            .Ok(n) => sent += n,
+            .Err(e) => {
+                if !(e.kind is .WouldBlock) { fail e }
+                pause(deadline)?
+            }
+        }
+    }
+    let reply = std.bytes.Bytes.new()
+    while !reply_done(reply.view_of()) {
+        if reply.len() > 16_384 { fail MailFailed { reason: "the mail server's reply is too long" } }
+        let read: Result<u64, std.sys.IoError> = try std.sys.Net.recv_upto(fd, mut reply, 4096)
+        match move read {
+            .Ok(n) => {
+                if n == 0 { fail MailFailed { reason: "the mail server hung up" } }
+            }
+            .Err(e) => {
+                if !(e.kind is .WouldBlock) { fail e }
+                pause(deadline)?
+            }
+        }
+    }
+    let text = std.bytes.to_str(reply.view_of()) ?? ""
+    if !text.starts_with("$code") { fail MailFailed { reason: "the mail server answered: ${text.trim()}" } }
+}
+
+priv fn pause(deadline: u64) needs { std.sys.Clock } fails { MailFailed } {
+    if std.sys.Clock.now() >= deadline { fail MailFailed { reason: "the mail server took too long" } }
+    std.sys.Clock.sleep(std.time.millis(5))
+}
+
+/// Whether `bytes` ends with a reply's last line: three digits and a space, where a line that
+/// continues has a hyphen.
+priv fn reply_done(bytes: [u8]) -> bool {
+    if bytes.len < 5 || bytes[bytes.len - 1] != '\n' { return false }
+    let start = bytes.len - 1
+    while start > 0 && bytes[start - 1] != '\n' { start -= 1 }
+    bytes.len - start >= 5 && bytes[start + 3] == ' '
+}

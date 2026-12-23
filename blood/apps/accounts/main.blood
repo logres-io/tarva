@@ -1,6 +1,7 @@
 /// `accounts` serves the API, creating its tables first. `accounts work` runs queued and scheduled
 /// jobs, in a process of its own because a job that traps ends the process. Settings: `DATABASE_URL`, `DB_MAX_CONNECTIONS`,
-/// `HTTP_HOST`, `HTTP_PORT`, `HTTP_WORKERS`, `LOG_REQUESTS` and `SESSION_*`. A worker waits while its query
+/// `HTTP_HOST`, `HTTP_PORT`, `HTTP_WORKERS`, `LOG_REQUESTS`, `SESSION_*`, `APP_URL`, and `MAIL_HOST`,
+/// `MAIL_PORT` and `MAIL_FROM_ADDRESS` (without `MAIL_HOST`, mail is printed instead). A worker waits while its query
 /// runs, so there is one for each database connection unless `HTTP_WORKERS` says otherwise.
 namespace accounts
 
@@ -77,11 +78,13 @@ priv fn work(pool: sql.pg.Pool, signals: std.sys.SignalWatcher, stop: std.sync.A
     std.Log, std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.sys.Stdio, std.sys.TlsRoots, std.tasks.Tasks,
 } fails { Stopped } {
     let tasks = schedule()
+    let url = tarva.env("APP_URL", "http://localhost:8000")
+    let smtp: Option<tarva.SmtpConfig> = if tarva.env("MAIL_HOST", "") == "" { .None } else { .Some(tarva.SmtpConfig.from_env()) }
     let failure: Option<str> = .None
     scope {
         let workers: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear()
         for _ in 0..tarva.env_u64("QUEUE_WORKERS", 2) {
-            workers.push_linear(fork { queue_worker(pool, stop) })
+            workers.push_linear(fork { queue_worker(pool, stop, url, smtp) })
         }
         provide { sql.pg.Pooled(pool) } {
             while !stop.load(.Acquire) {
@@ -101,8 +104,11 @@ priv fn work(pool: sql.pg.Pool, signals: std.sys.SignalWatcher, stop: std.sync.A
     if failure is .Some(reason) { fail Stopped { reason: reason.clone() } }
 }
 
-priv fn queue_worker(pool: sql.pg.Pool, stop: std.sync.Atomic<bool>) needs {
+priv fn queue_worker(pool: sql.pg.Pool, stop: std.sync.Atomic<bool>, url: str, smtp: Option<tarva.SmtpConfig>) needs {
     std.Log, std.sys.Clock, std.sys.Dns, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots,
 } {
-    provide { sql.pg.Pooled(pool), AccountJobs } { tarva.run_queue_worker(stop) }
+    match smtp {
+        .Some(config) => { provide { sql.pg.Pooled(pool), tarva.Mailer.Smtp(config), AccountJobs(url) } { tarva.run_queue_worker(stop) } },
+        .None => { provide { sql.pg.Pooled(pool), tarva.Mailer.Log, AccountJobs(url) } { tarva.run_queue_worker(stop) } },
+    }
 }
