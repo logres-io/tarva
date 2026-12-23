@@ -514,7 +514,11 @@ public final class PendingRequest {
   }
 
   /// Opts into HTTP/3 transport on JDK 27's [HttpClient].
+  ///
+  /// @throws UnsupportedOperationException on Java 25, which has no HTTP/3 client (this includes
+  ///     GraalVM 25 native images)
   public PendingRequest http3() {
+    HttpClientService.requireHttp3();
     return new PendingRequest(
         baseUrl, urlParams, queryParams, headers, cookies, bodyFormat, formFields, attachments,
         rawBody, bodyFile, bodyContentType, timeout, connectTimeout, totalTimeout, maxAttempts,

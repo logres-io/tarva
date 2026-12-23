@@ -17,6 +17,9 @@ public final class HttpClientService implements AutoCloseable {
 
   public static final ServiceKey<HttpClientService> KEY = ServiceKey.create("http_client");
 
+  // Looked up by name because Java 25, which the GraalVM native build compiles for, has no HTTP_3.
+  private static final HttpClient.@Nullable Version HTTP_3 = findVersion("HTTP_3");
+
   private final InstantSource clock;
   private final PendingRequest defaults;
   private final Object clientLock = new Object();
@@ -69,6 +72,25 @@ public final class HttpClientService implements AutoCloseable {
     }
   }
 
+  static HttpClient.@Nullable Version findVersion(String name) {
+    for (HttpClient.Version version : HttpClient.Version.values()) {
+      if (version.name().equals(name)) {
+        return version;
+      }
+    }
+    return null;
+  }
+
+  /// The JDK's HTTP/3 version, or an exception on a JDK without one.
+  static HttpClient.Version requireHttp3() {
+    HttpClient.Version version = HTTP_3;
+    if (version == null) {
+      throw new UnsupportedOperationException(
+          "HTTP/3 is not available on Java " + Runtime.version().feature() + "; use Java 27");
+    }
+    return version;
+  }
+
   HttpClient jdkClient(Duration connectTimeout) {
     return jdkClient(new ClientConfigKey(connectTimeout, true, true, false));
   }
@@ -89,7 +111,7 @@ public final class HttpClientService implements AutoCloseable {
       builder.sslContext(InsecureTrustManager.sslContext());
     }
     if (config.http3()) {
-      builder.version(HttpClient.Version.HTTP_3);
+      builder.version(requireHttp3());
     }
     return builder.build();
   }
