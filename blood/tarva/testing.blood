@@ -1,0 +1,72 @@
+/// A browser for tests: it keeps cookies, sends the CSRF token, and can start logged in.
+namespace tarva
+
+pub struct Browser { priv cookies: Map<str, str>, priv last_token: str }
+
+pub fn Browser.new() -> Browser { Browser { cookies: Map.new(), last_token: "" } }
+
+/// Logged in as `user_id`, without going through the login page.
+pub fn Browser.acting_as(user_id: i64, config: SessionConfig = SessionConfig {}) -> Browser needs { Session } fails { http.Answered } {
+    let b = Browser.new()
+    Session.begin(.None)?
+    login(user_id)?
+    b.last_token = Session.token()
+    if Session.commit()? is .Some(id) { b.cookies.insert(config.cookie.clone(), id) }
+    b
+}
+
+/// Stops sending the CSRF token, as a form on another site would.
+pub fn Browser.forget_token(mut b: Browser) { b.last_token = "" }
+
+pub fn Browser.get(mut b: Browser, path: str) -> http.Response needs { http.App } { b.send(.Get, path, "", "") }
+
+/// Sends `value` as JSON.
+pub fn Browser.post<T: std.Json>(mut b: Browser, path: str, value: T) -> http.Response needs { http.App } {
+    b.send(.Post, path, "application/json", std.json.encode(value))
+}
+
+/// Sends a form, as a page would.
+pub fn Browser.submit(mut b: Browser, path: str, fields: [(str, str)]) -> http.Response needs { http.App } {
+    let body = ""
+    for (name, value): (str, str) in fields {
+        if body.len() > 0 { body.push("&") }
+        std.enc.push_percent(mut body, name, .Component)
+        body.push("=")
+        std.enc.push_percent(mut body, value, .Component)
+    }
+    b.send(.Post, path, "application/x-www-form-urlencoded", body)
+}
+
+/// Any request at all. Redirects are not followed.
+pub fn Browser.send(mut b: Browser, method: http.Method, path: str, content_type: str, body: str) -> http.Response needs { http.App } {
+    let cookies = ""
+    for (name, value): (str, str) in b.cookies.entries() {
+        if cookies.len() > 0 { cookies.push("; ") }
+        cookies.push("$name=$value")
+    }
+    let headers = "X-CSRF-TOKEN: ${b.last_token}\r\n"
+    if cookies.len() > 0 { headers.push("Cookie: $cookies\r\n") }
+    if content_type.len() > 0 { headers.push("Content-Type: $content_type\r\n") }
+    let res = http.call(method, path, headers, body)
+    for line in res.headers.split("\r\n") {
+        let .Some((name, value)) = cookie_set(line) else { continue }
+        if name == "XSRF-TOKEN" { b.last_token = value.clone() }
+        b.cookies.insert(name.clone(), value.clone())
+    }
+    res
+}
+
+/// The name and value in a `Set-Cookie` line.
+priv fn cookie_set(line: str) -> Option<(str, str)> from {} {
+    if !std.text.lower(line).starts_with("set-cookie: ") { return .None }
+    let start: u64 = 12
+    let equals = std.text.find_byte_in(line, start, line.len(), '=')
+    let end = std.text.find_byte_in(line, start, line.len(), ';')
+    if equals >= end { return .None }
+    .Some((line[start..equals].clone(), line[equals + 1..end].clone()))
+}
+
+/// The text of a response, for tests.
+pub fn body_text(res: http.Response) -> str {
+    match res.body { .Text(t) => t.clone(), _ => "" }
+}

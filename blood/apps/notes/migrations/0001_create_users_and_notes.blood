@@ -1,0 +1,16 @@
+namespace notes
+
+priv fn m0001_create_users_and_notes() -> sql.Migration {
+    sql.Migration {
+        version: 1,
+        name: "create users and notes",
+        up: """
+            CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, password TEXT NOT NULL);
+            CREATE TABLE notes (
+                id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users (id), text TEXT NOT NULL,
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            );
+            CREATE INDEX notes_user_id ON notes (user_id);
+            """,
+    }
+}

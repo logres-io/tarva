@@ -69,7 +69,7 @@ Both stacks ship a full operational CLI kernel:
 | `wayfinder:generate` | `--out`, `--stdout` | Generate typed TypeScript route URL helpers (default `resources/js/wayfinder/routes.ts`) |
 | `openapi:generate` | `--out`, `--version=1.0.0`, `--stdout` | Generate an OpenAPI 3.1.0 JSON spec (default `openapi.json`) |
 | `docs [topic]` | `-s` / `--search <query>` | Browse or search Tarva's embedded reference docs offline |
-| `skills:install` | `--dir` | Install Tarva's coding-agent `SKILL.md` into `.agents/skills/tarva/SKILL.md` |
+| `skills:install` | `--dir` | Install Tarva's coding-agent `SKILL.md` into `.agents/skills/tarva/SKILL.md`. In a [Tarva Blood](/docs/blood) project the CLI installs a guide for Blood |
 
 :::note TypeScript CLI & Programmatic Codegen
 In TypeScript projects, `@tarva/console` runs `wayfinder:generate`, `openapi:generate`, `route:list`, `down`/`up`, `migrate*`, `db:seed`, `queue:*`, and `schedule:*` directly via `ConsoleApplication`. You can also invoke `WayfinderGenerator.generate(app.routes())` and `OpenApiGenerator.generate(app.routes(), { title, version })` from `@tarva/async` directly in build scripts.

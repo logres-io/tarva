@@ -1,0 +1,131 @@
+namespace tarva
+
+@derive(sql.Table, Eq, Show)
+@sql.Table(name: "articles")
+priv struct Article {
+    id: i64,
+    author_id: i64,
+    title: str,
+    words: i64,
+    version: i64,
+    @sql.Table(sql_type: "TEXT") created_at: Timestamp,
+    @sql.Table(sql_type: "TEXT") updated_at: Timestamp,
+    @sql.Table(sql_type: "TEXT") deleted_at: Option<Timestamp>,
+}
+
+@derive(sql.Table, Eq, Show)
+@sql.Table(name: "tags")
+priv struct Tag { id: i64, name: str }
+
+priv fn article_tags() -> Pivot { Pivot { table: "article_tag", parent: "article_id", related: "tag_id" } }
+
+priv fn article(mut f: Fake, author_id: i64) -> Article needs { sql.Db, std.Log, std.sys.Clock } fails { http.Answered } {
+    create<Article>(["author_id", "title", "words"], [sql.int(author_id), sql.text(f.sentence(3)), sql.int(f.int(10, 20))])?
+}
+
+priv fn article_tables() needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("""
+        CREATE TABLE articles (id INTEGER PRIMARY KEY, author_id INTEGER NOT NULL, title TEXT NOT NULL, words INTEGER NOT NULL,
+            version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT);
+        CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+        INSERT INTO tags (id, name) VALUES (1, 'a'), (2, 'b'), (3, 'c');
+        CREATE TABLE article_tag (article_id INTEGER NOT NULL, tag_id INTEGER NOT NULL, PRIMARY KEY (article_id, tag_id));
+        """)?
+}
+
+priv fn status_of<T>(r: Result<T, http.Answered>) -> u16 {
+    match r { .Ok(_) => 200, .Err(e) => e.answer.status }
+}
+
+test "timestamps are filled in and updates return the row" {
+    provide { std.sys.Clock.Fixed, std.Log.Null, sql.sqlite.Memory } {
+        article_tables()?
+        let f = Fake.new()
+        let made = article(mut f, 1)?
+        assert made.created_at.to_iso() == "1970-01-01T00:00:00Z" && made.version == 1
+        let changed = update<Article>(made.id, ["title"], [sql.text("New")])?
+        assert changed.title == "New" && changed.words == made.words && changed.version == 1
+        assert status_of(try update<Article>(99, ["title"], [sql.text("x")])) == 404
+        assert status_of(try update<Article>(made.id, ["title"], [])) == 500
+    }
+}
+
+test "a stale update is a conflict" {
+    provide { std.sys.Clock.Fixed, std.Log.Null, sql.sqlite.Memory } {
+        article_tables()?
+        let f = Fake.new()
+        let made = article(mut f, 1)?
+        assert update_if_version<Article>(made.id, 1, ["title"], [sql.text("First")])?.version == 2
+        assert status_of(try update_if_version<Article>(made.id, 1, ["title"], [sql.text("Second")])) == 409
+        assert status_of(try update_if_version<Article>(99, 1, ["title"], [sql.text("x")])) == 404
+        assert find_or_fail<Article>(made.id)?.title == "First"
+    }
+}
+
+test "a soft delete hides the row everywhere until it is restored" {
+    provide { std.sys.Clock.Fixed, std.Log.Null, sql.sqlite.Memory } {
+        article_tables()?
+        let f = Fake.new()
+        let a = article(mut f, 1)?
+        let b = article(mut f, 1)?
+        let all = sql.where_any([sql.eq(Article.c().author_id, 1i64), sql.eq(Article.c().author_id, 2i64)])
+        let order = oldest(Article.c().id)
+        delete<Article>(a.id)?
+        assert status_of(try delete<Article>(a.id)) == 404
+        assert find<Article>(a.id)? is .None && !exists<Article>(a.id)?
+        assert status_of(try update<Article>(a.id, ["title"], [sql.text("x")])) == 404
+        assert count<Article>(all)? == 1 && get<Article>(all, order)?.len() == 1
+        assert paginate<Article>(all, order, 1)?.total == 1
+        assert first<Article>(all, order)? is .Some(f) && f.id == b.id
+        assert find_many<Article>([a.id, b.id])?.len() == 1
+        assert count_by<Article>("author_id", [1])?.lookup(1) == .Some(1)
+        assert has_many<Article>("author_id", [1], |x| x.author_id)?.lookup(1) is .Some(rows) && rows.len() == 1
+        assert restore<Article>(a.id)?.id == a.id
+        assert count<Article>(all)? == 2
+        force_delete<Article>(a.id)?
+        assert status_of(try restore<Article>(a.id)) == 404
+    }
+}
+
+priv fn names(tags: [Tag]) -> str {
+    let out = ""
+    for t in tags { if out.len() > 0 { out.push(" ") }; out.push(t.name) }
+    out
+}
+
+test "relations load for a whole list at once" {
+    provide { std.sys.Clock.Fixed, std.Log.Null, sql.sqlite.Memory } {
+        article_tables()?
+        let f = Fake.new()
+        let words: i64 = 0
+        for author in [1i64, 1, 2] { let made = article(mut f, author)?; if author == 1 { words += made.words } }
+        let by_author = has_many<Article>("author_id", [1, 2, 3], |a| a.author_id)?
+        assert (by_author.lookup(1) ?? []).len() == 2 && (by_author.lookup(2) ?? []).len() == 1
+        assert by_author.lookup(3) is .None
+        assert sum_by<Article>("author_id", "words", [1, 2])?.lookup(1) == .Some(words)
+
+        attach(article_tags(), 1, [1, 2])?
+        attach(article_tags(), 1, [2])?
+        attach(article_tags(), 2, [2])?
+        let tags = belongs_to_many<Tag>(article_tags(), [1, 2, 3], |t| t.id)?
+        assert names(tags.lookup(1) ?? []) == "a b" && names(tags.lookup(2) ?? []) == "b"
+        sync(article_tags(), 1, [2, 3])?
+        detach(article_tags(), 2, [2])?
+        let after = belongs_to_many<Tag>(article_tags(), [1, 2], |t| t.id)?
+        assert names(after.lookup(1) ?? []) == "b c" && after.lookup(2) is .None
+    }
+}
+
+test "fake data repeats for a seed and emails never clash" {
+    let a = Fake.new(7)
+    let b = Fake.new(7)
+    let seen: Set<str> = Set.new()
+    for _ in 0..200 {
+        let email = a.email()
+        assert email == b.email()
+        assert seen.insert(email)
+        let n = a.int(-3, 3)
+        assert n == b.int(-3, 3) && n >= -3 && n <= 3
+    }
+    assert a.sentence(4).ends_with(".")
+}

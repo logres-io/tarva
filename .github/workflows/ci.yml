@@ -77,3 +77,28 @@ jobs:
           pnpm run typecheck
           pnpm run test:bun
           pnpm run test:node
+
+  blood:
+    name: Tarva Blood (experimental)
+    runs-on: ubuntu-latest
+    # Blood's output needs Clang 19, which this image has.
+    container: debian:trixie-slim
+    steps:
+      - name: Install Clang and Git
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates clang curl git libc6-dev lld
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        run: |
+          version="$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' blood/workspace.blood)"
+          curl -fsSL -o /tmp/install.sh "https://raw.githubusercontent.com/anomalyco/blood/v${version}/tools/install/install.sh"
+          sh /tmp/install.sh --version "${version}"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Check, test & build
+        working-directory: blood
+        run: |
+          blood pkg fetch
+          blood check
+          blood test
+          blood build --release posts.main -o /tmp/posts
+          blood build --release accounts.main -o /tmp/accounts
+          blood build --release notes.main -o /tmp/notes

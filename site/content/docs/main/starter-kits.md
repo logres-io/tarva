@@ -21,6 +21,7 @@ tarva new <project-name> [options]
 | `--package=<pkg>` | `app` | Base Java package (e.g. `com.acme.billing`) |
 | `--ts` | `false` | Scaffolds a Tarva TypeScript project instead of Java 27 |
 | `--runtime=<rt>` | `bun` | TypeScript target runtime when `--ts` is set: `bun` or `node` |
+| `--blood` | `false` | Scaffolds an experimental [Tarva Blood](/docs/blood) project (in the CLI's next release) |
 | `--tarva-dir=<path>` | — | Links a local Tarva monorepo (`includeBuild` for Gradle / `file:` overrides for TS) |
 | `--force` | `false` | Allows scaffolding into a non-empty target directory |
 

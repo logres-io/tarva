@@ -1,0 +1,57 @@
+/// Made-up data for tests and seeders. The same seed gives the same values, so a failure repeats.
+/// A factory is a function: `fn a_user(mut f: tarva.Fake) -> User ... { create<User>(...) }`.
+namespace tarva
+
+pub struct Fake { priv state: u64, priv count: u64 }
+
+priv const FIRST: [str; 12] = ["Ada", "Grace", "Alan", "Edsger", "Barbara", "Donald", "Radia", "Ken", "Margaret", "Dennis", "Frances", "Tony"]
+priv const LAST: [str; 12] = ["Lovelace", "Hopper", "Turing", "Dijkstra", "Liskov", "Knuth", "Perlman", "Thompson", "Hamilton", "Ritchie", "Allen", "Hoare"]
+priv const WORDS: [str; 24] = ["amber", "brook", "cedar", "dune", "ember", "fern", "grove", "harbour", "island", "juniper", "kelp", "lantern", "meadow", "north", "orchard", "pebble", "quarry", "river", "stone", "thistle", "umber", "valley", "willow", "yarrow"]
+
+pub fn Fake.new(seed: u64 = 1) -> Fake { Fake { state: seed, count: 0 } }
+
+/// SplitMix64: small, fast, and not for secrets.
+@overflow(wrap)
+priv fn Fake.next(mut f: Fake) -> u64 {
+    f.state = f.state + 0x9E3779B97F4A7C15
+    let z = f.state
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+    z ^ (z >> 31)
+}
+
+/// A number from `min` to `max`, both included.
+pub fn Fake.int(mut f: Fake, min: i64, max: i64) -> i64 {
+    if max <= min { return min }
+    min + (f.next() % ((max - min).to_u64() + 1)).to_i64()
+}
+
+pub fn Fake.bool(mut f: Fake) -> bool { f.next() % 2 == 0 }
+
+pub fn Fake.name(mut f: Fake) -> str {
+    let first = f.next() % 12
+    let last = f.next() % 12
+    "${FIRST[first]} ${LAST[last]}"
+}
+
+/// An address no other call on this `Fake` returns, at a domain that never gets mail.
+pub fn Fake.email(mut f: Fake) -> str {
+    f.count += 1
+    let name = std.text.lower(FIRST[f.next() % 12])
+    "$name${f.count}@example.com"
+}
+
+pub fn Fake.words(mut f: Fake, count: u64) -> str {
+    let out = ""
+    for i in 0..count {
+        if i > 0 { out.push(" ") }
+        out.push(WORDS[f.next() % 24])
+    }
+    out
+}
+
+pub fn Fake.sentence(mut f: Fake, words: u64 = 8) -> str {
+    let text = f.words(words)
+    if text.len() == 0 { return text }
+    "${std.text.upper(text[0..1])}${text[1..text.len()]}."
+}

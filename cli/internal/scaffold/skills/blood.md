@@ -1,0 +1,74 @@
+---
+name: tarva
+description: Build, test and change Tarva Blood apps (a Laravel-style framework in the Blood language). Use for any work on .blood files in a project whose package.blood depends on tarva - routes, handlers, models, migrations, validation, sessions, jobs, cache, storage, mail or tests.
+---
+
+# Tarva Blood
+
+An experimental framework on a pre-alpha language. Trust the compiler and the framework's source over
+memory: `blood` prints a fix for most errors, and Blood changes between versions.
+
+## Work loop
+
+- `blood check` after each edit, `tarva test` before finishing, `tarva dev` to try it in a browser.
+- After changing `package.blood`, run `blood pkg lock` and commit `package.lock`.
+- `tarva route:list`, `migrate`, `db:seed`, `queue:work`, `schedule:work` run inside the app.
+- `tarva make:model Tag name:string views:int -m` writes a model and its migration. Field types:
+  string, text, int, float, bool, timestamp.
+- Never edit a migration that has run: it is checksummed, and the app will not start. An app migrates
+  whenever it starts, `tarva dev` included, so `make:migration` adds its line to `migrations.blood` as
+  a comment. Write the SQL first, then uncomment the line.
+
+## Where things go
+
+| File | Holds |
+|---|---|
+| `web.blood` | Routes (`@derive(http.Api) service`) and the layers that implement them |
+| `models.blood` | Models (`@derive(sql.Table)`), policies and queries |
+| `migrations.blood`, `migrations/` | The list, and one file for each change |
+| `jobs.blood`, `seeder.blood` | Jobs and schedule, development data |
+| `main.blood` | Which layers the app runs with, and console commands |
+
+## Conventions
+
+- A function lists what it `needs { ... }` and how it `fails { ... }`. Handlers fail with
+  `http.Answered`: `fail tarva.not_found()`, `fail tarva.abort(403, "Forbidden")`. Do not add result
+  wrappers.
+- Read input with `tarva.Input.json(body)?` or `.form(body)?`, read every field, then call
+  `input.validate()?` (422) or `input.validate_or_back("/path")?`. A `tarva.FormRequest` also decides
+  who may send it.
+- Check permission on every route that takes an id: `tarva.authorize(owns(user_id, note))?`.
+- Models: `find`, `find_or_fail`, `get`, `first`, `count`, `paginate`, `create`, `update`,
+  `update_if_version` (409), `delete`. Load relations for a whole list with `has_many`,
+  `belongs_to_many` or `find_many`, never one query for each row.
+- `sql"... $value"` binds `$value` as a parameter. Never build SQL by joining strings.
+- Group writes with `tarva.transaction(|tx| ...)`, and put its queries in a function called inside
+  `provide { sql.InTx(tx) } { ... }`.
+- Put slow work in a job: `tarva.dispatch<T>("name", payload)?`. A job can run twice, so make a repeat
+  harmless.
+- Every form needs `tarva.csrf_field(mut html)`. Build HTML with `http.HtmlBuf`: `text` and `elem`
+  escape, `raw` does not.
+- Cache with `tarva.remember<T>(key, seconds, || ...)`, files with `tarva.Storage.put(path, bytes)`.
+
+## Tests
+
+Provide other layers instead of mocks: `sql.sqlite.Memory`, `std.sys.Clock.Fixed`, `std.Log.Null`,
+`tarva.Cache.Memory(100)`, `tarva.Mailer.Log`. `tarva.Browser.new()` keeps cookies and sends the CSRF
+token with `submit(path, [("field", "value")])`; `tarva.Browser.acting_as(user_id)?` starts logged in.
+
+## Blood, where it surprises
+
+- `let` is mutable. Parameters are read-only unless `mut` or `move`; repeat `mut` or `move` at the call.
+- `$` in a string interpolates; write `$$` for a dollar sign. There are no `/* */` comments.
+- Storing a parameter needs `.clone()`. `.to_owned()` is for a `view` only.
+- `x?` passes a failure on; `x catch { e => ... }` handles it; `try x` gives a `Result`. Bind the result
+  of `try` before you `match` on it.
+- An integer overflow or an index out of range ends the whole process. Check bounds on anything a user
+  sent, and use `lookup` on maps.
+- A trait method cannot do I/O. Use a `service` and a `layer` for that.
+- `region` and `recur` are reserved words.
+
+## Limits to respect
+
+Blood's cryptography and TLS are unaudited: say so if asked to deploy this. Each worker handles one
+request at a time. The client's address is not available, so key rate limits by account.

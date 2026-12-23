@@ -1,0 +1,12 @@
+namespace notes
+
+/// Every migration, oldest first. Add a new one for each change; never edit one that has run.
+/// `tarva make:migration` writes the file and adds it above the last line.
+pub fn migrations() -> Vec<sql.Migration> {
+    [
+        m0001_create_users_and_notes(),
+        // tarva:migrations
+    ]
+}
+
+pub fn migrate() needs { sql.Db, std.sys.Clock } fails { sql.Error } { tarva.migrate(migrations())? }

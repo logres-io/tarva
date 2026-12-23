@@ -1,61 +1,57 @@
 namespace notes
 
-/// What a browser keeps between requests.
-priv struct Browser { session: str = "", token: str = "" }
-
-/// Sends a form, or a GET when `form` is empty, and keeps the cookies that come back.
-priv fn send(mut b: Browser, path: str, form: str = "") -> http.Response needs { http.App } {
-    let headers = "Cookie: tarva_session=${b.session}\r\nContent-Type: application/x-www-form-urlencoded\r\n"
-    let res = if form == "" { http.call(.Get, path, headers) } else { http.call(.Post, path, headers, "_token=${b.token}&$form") }
-    for line in res.headers.split("\r\n") {
-        if std.text.lower(line).starts_with("set-cookie: ") {
-            let cookie = line[12..line.len()]
-            if http.Cookie.get(cookie, "tarva_session") is .Some(v) { b.session = v.clone() }
-            if http.Cookie.get(cookie, "XSRF-TOKEN") is .Some(v) { b.token = v.clone() }
-        }
-    }
-    res
-}
-
 priv fn goes_to(res: http.Response, path: str) -> bool { res.status == 303 && (res.header("Location") ?? "") == path }
-
-priv fn text_of(res: http.Response) -> str { match res.body { .Text(t) => t.clone(), _ => "" } }
 
 test "a guest registers, writes a note, and nobody else can touch it" {
     let config = tarva.SessionConfig {}
     provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(config), WebLive, Web.App, tarva.VerifyCsrf(config), tarva.StartSession(config), tarva.JsonErrors } {
         migrate()?
         migrate()?
-        let ada = Browser {}
-        assert goes_to(send(mut ada, "/"), "/notes")
-        assert goes_to(send(mut ada, "/notes"), "/login")
+        let ada = tarva.Browser.new()
+        assert goes_to(ada.get("/"), "/notes")
+        assert goes_to(ada.get("/notes"), "/login")
 
         // A form that fails comes back with its errors and what was typed, but never the password.
-        assert goes_to(send(mut ada, "/register", "name=%3Cb%3EAda&email=nope&password=short"), "/register")
-        let retry = text_of(send(mut ada, "/register"))
+        assert goes_to(ada.submit("/register", [("name", "<b>Ada"), ("email", "nope"), ("password", "short")]), "/register")
+        let retry = tarva.body_text(ada.get("/register"))
         assert retry.contains("must be a valid email address") && retry.contains("at least 8 characters")
         assert retry.contains("value=\"nope\"") && !retry.contains("short") && !retry.contains("<b>Ada")
-        assert !text_of(send(mut ada, "/register")).contains("must be a valid email")
+        assert !tarva.body_text(ada.get("/register")).contains("must be a valid email")
 
-        assert goes_to(send(mut ada, "/register", "name=Ada&email=ada%40example.com&password=correct+horse"), "/notes")
-        assert goes_to(send(mut ada, "/notes", "text=%3Cscript%3Ealert(1)%3C%2Fscript%3E"), "/notes")
-        let page = text_of(send(mut ada, "/notes"))
+        assert goes_to(ada.submit("/register", [("name", "Ada"), ("email", "ada@example.com"), ("password", "correct horse")]), "/notes")
+        assert goes_to(ada.submit("/notes", [("text", "<script>alert(1)</script>")]), "/notes")
+        let page = tarva.body_text(ada.get("/notes"))
         assert page.contains("&lt;script&gt;") && !page.contains("<script>")
 
-        let bob = Browser {}
-        let _ = send(mut bob, "/register")
-        assert goes_to(send(mut bob, "/register", "name=Bob&email=bob%40example.com&password=battery+staple"), "/notes")
-        assert !text_of(send(mut bob, "/notes")).contains("script&gt;")
-        assert send(mut bob, "/notes/1/delete", "x=1").status == 403
-        assert send(mut bob, "/notes/9/delete", "x=1").status == 404
-        assert goes_to(send(mut ada, "/notes/1/delete", "x=1"), "/notes")
-        assert !text_of(send(mut ada, "/notes")).contains("script&gt;")
+        let bob = tarva.Browser.new()
+        let _ = bob.get("/register")
+        assert goes_to(bob.submit("/register", [("name", "Bob"), ("email", "bob@example.com"), ("password", "battery staple")]), "/notes")
+        assert !tarva.body_text(bob.get("/notes")).contains("script&gt;")
+        assert bob.submit("/notes/1/delete", []).status == 403
+        assert bob.submit("/notes/9/delete", []).status == 404
+        assert goes_to(ada.submit("/notes/1/delete", []), "/notes")
+        assert !tarva.body_text(ada.get("/notes")).contains("script&gt;")
 
-        assert goes_to(send(mut ada, "/logout", "x=1"), "/login")
-        assert goes_to(send(mut ada, "/login", "email=ada%40example.com&password=wrong"), "/login")
-        assert text_of(send(mut ada, "/login")).contains("do not match our records")
-        assert goes_to(send(mut ada, "/login", "email=ada%40example.com&password=correct+horse"), "/notes")
-        ada.token = "forged"
-        assert send(mut ada, "/notes", "text=x").status == 419
+        assert goes_to(ada.submit("/logout", []), "/login")
+        assert goes_to(ada.submit("/login", [("email", "ada@example.com"), ("password", "wrong")]), "/login")
+        assert tarva.body_text(ada.get("/login")).contains("do not match our records")
+        assert goes_to(ada.submit("/login", [("email", "ada@example.com"), ("password", "correct horse")]), "/notes")
+        // Another site can send the cookie along, but not the token.
+        ada.forget_token()
+        assert ada.submit("/notes", [("text", "x")]).status == 419
+    }
+}
+
+test "a new account gets a welcome mail, and the seeder can run twice" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory } {
+        migrate()?
+        seed()?
+        seed()?
+        let ada = credentials("ada@example.com")? ?? fail tarva.not_found()
+        assert notes_of(ada.id)?.len() == 10
+        tarva.dispatch<User>("welcome", tarva.find_or_fail<User>(ada.id)?)?
+        tarva.dispatch<str>("nonsense", "", tarva.JobOptions { max_attempts: 1 })?
+        provide { std.sys.Host } { provide { tarva.Mailer.Log, AppJobs } { while tarva.work_once()? {} } }
+        assert tarva.failed_jobs()?.len() == 1
     }
 }

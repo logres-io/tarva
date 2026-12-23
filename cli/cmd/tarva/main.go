@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"flag"
 	"fmt"
@@ -12,7 +13,9 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
+	"tarva.dev/cli/internal/bloodgen"
 	"tarva.dev/cli/internal/buildpkg"
 	"tarva.dev/cli/internal/dev"
 	"tarva.dev/cli/internal/jdk"
@@ -473,6 +476,9 @@ func cmdArtisan(ctx context.Context, args []string, stdin io.Reader, stdout, std
 		fmt.Fprintf(stderr, "Error: %v\n", err)
 		return 1
 	}
+	if proj.IsBlood() {
+		return cmdBloodArtisan(ctx, proj, args, stdin, stdout, stderr)
+	}
 	j, err := jdk.Ensure(ctx, jdk.Options{AutoInstall: true, Stderr: stderr})
 	if err != nil {
 		fmt.Fprintf(stderr, "Error: %v\n", err)
@@ -611,6 +617,104 @@ func runBlood(ctx context.Context, proj *project.Project, args []string, stdin i
 	return 0
 }
 
+// cmdBloodArtisan generates code for make:model and make:migration. Every other command is the app's
+// own: it is built, and run with the command.
+func cmdBloodArtisan(ctx context.Context, proj *project.Project, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	namespace, _, _ := strings.Cut(proj.BloodEntry, ".")
+	var res *bloodgen.Result
+	var err error
+	switch {
+	case args[0] == "make:model":
+		migration := false
+		var words []string
+		for _, arg := range args[1:] {
+			switch {
+			case arg == "-m" || arg == "--migration":
+				migration = true
+			case strings.HasPrefix(arg, "-"):
+				fmt.Fprintf(stderr, "Error: make:model has no option %s\n", arg)
+				return 2
+			default:
+				words = append(words, arg)
+			}
+		}
+		if len(words) == 0 {
+			fmt.Fprintln(stderr, "Usage: tarva make:model <Name> [field:type...] [-m]")
+			return 2
+		}
+		res, err = bloodgen.Model(proj.Dir, namespace, words[0], words[1:], migration)
+	case args[0] == "make:migration":
+		if len(args) != 2 {
+			fmt.Fprintln(stderr, "Usage: tarva make:migration <name>")
+			return 2
+		}
+		res, err = bloodgen.Migration(proj.Dir, namespace, args[1])
+	case args[0] == "skills:install":
+		path, err := scaffold.InstallBloodSkill(proj.Dir)
+		if err != nil {
+			fmt.Fprintf(stderr, "Error: %v\n", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "Installed %s\n", path)
+		return 0
+	case strings.HasPrefix(args[0], "make:"):
+		fmt.Fprintf(stderr, "Error: Blood projects have make:model and make:migration, and not %s\n", args[0])
+		return 1
+	default:
+		return runBloodCommand(ctx, proj, args, stdin, stdout, stderr)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "Error: %v\n", err)
+		return 1
+	}
+	for _, file := range res.Files {
+		fmt.Fprintf(stdout, "Created %s\n", file)
+	}
+	if res.Pending != "" {
+		fmt.Fprintf(stdout, "Write the migration, then uncomment %s in migrations.blood\n", res.Pending)
+	}
+	return 0
+}
+
+// runBloodCommand runs the built app itself, and not `blood run`, so that a signal reaches it and it
+// can finish the job in hand.
+func runBloodCommand(ctx context.Context, proj *project.Project, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	dir, err := os.MkdirTemp("", "tarva-blood-run-")
+	if err != nil {
+		fmt.Fprintf(stderr, "Error: %v\n", err)
+		return 1
+	}
+	defer os.RemoveAll(dir)
+	binary := filepath.Join(dir, "app")
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
+	}
+	var log bytes.Buffer
+	if code := runBlood(ctx, proj, []string{"build", "--dev", proj.BloodEntry, "-o", binary}, nil, &log, &log); code != 0 {
+		_, _ = stderr.Write(log.Bytes())
+		return code
+	}
+	cmd := exec.CommandContext(ctx, binary, args...)
+	cmd.Dir = proj.Dir
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+	cmd.Cancel = func() error {
+		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+			return cmd.Process.Kill()
+		}
+		return nil
+	}
+	cmd.WaitDelay = time.Minute
+	err = cmd.Run()
+	if cmd.ProcessState != nil && cmd.ProcessState.ExitCode() >= 0 {
+		return cmd.ProcessState.ExitCode()
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "Error: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
 func runBloodBuild(ctx context.Context, proj *project.Project, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("build", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -630,7 +734,7 @@ func runBloodBuild(ctx context.Context, proj *project.Project, args []string, st
 }
 
 func printUsage(w io.Writer) {
-	fmt.Fprint(w, `tarva — Tarva CLI (Java 27 & TypeScript)
+	fmt.Fprint(w, `tarva — Tarva CLI (Java 27, TypeScript & experimental Blood)
 
 Usage:
   tarva new <name> [options]     Create a new Tarva project (--ts --runtime=bun|node, --blood, --datastar, --vue, --svelte, --auth)
@@ -653,5 +757,9 @@ Common Artisan commands:
   tarva make:input <Name>        Generate a typed @Input or @QueryInput record
   tarva queue:work               Process queued jobs
   tarva schedule:run             Run due scheduled tasks
+
+Blood projects run migrate, db:seed, route:list, queue:* and schedule:* inside the app, and have
+  tarva make:model <Name> [title:string views:int ...] [-m]
+  tarva skills:install           Install the guide for coding agents
 `)
 }

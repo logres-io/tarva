@@ -1,0 +1,16 @@
+namespace notes
+
+/// Fills an empty database for development: `tarva db:seed`, then log in as `ada@example.com` with
+/// the password `password`. It does nothing when that account is there.
+pub fn seed() needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random } fails { http.Answered } {
+    if credentials("ada@example.com")? is .Some(_) { return }
+    let hash = tarva.hash_password("password")?
+    let ada = tarva.create<User>(["name", "email", "password"], [sql.text("Ada Lovelace"), sql.text("ada@example.com"), sql.text(hash)])?
+    let fake = tarva.Fake.new()
+    for _ in 0..10 { let _ = a_note(mut fake, ada.id)? }
+}
+
+/// A factory: tests use it too.
+pub fn a_note(mut fake: tarva.Fake, user_id: i64) -> Note needs { sql.Db, std.Log, std.sys.Clock } fails { http.Answered } {
+    tarva.create<Note>(["user_id", "text"], [sql.int(user_id), sql.text(fake.sentence(5))])?
+}

@@ -1,0 +1,95 @@
+/// Files the app keeps, by a path such as `avatars/7.png`. Pick where with a layer:
+/// [[Storage.Local]] for a folder, or [[Storage.S3]] for a bucket.
+namespace tarva
+
+pub service Storage {
+    /// Writes the whole file, replacing one that is there.
+    fn put(path: str, bytes: [u8]) fails { http.Answered }
+    fn read(path: str) -> Option<Vec<u8>> fails { http.Answered }
+    fn exists(path: str) -> bool fails { http.Answered }
+    /// Deletes the file, if it is there.
+    fn remove(path: str) fails { http.Answered }
+}
+
+/// The file at `path` as an answer, or a 404. `content_type` is yours to give, since one guessed
+/// from a file a user sent could run scripts in your pages; for those, keep `as_attachment`.
+pub fn download(path: str, content_type: str = "application/octet-stream", as_attachment: bool = true) -> http.Response needs { Storage } fails { http.Answered } {
+    let bytes = Storage.read(path)? ?? fail not_found()
+    let res = http.Response.bytes(200, move bytes).with_content_type(content_type).with_header("X-Content-Type-Options", "nosniff")
+    if as_attachment { res.with_header("Content-Disposition", "attachment") } else { res }
+}
+
+/// Relative, with no empty, `.` or `..` part, so a path from a request cannot leave the folder.
+pub fn is_safe_path(path: str) -> bool {
+    if path.len() == 0 || path.len() > 1024 { return false }
+    for i in 0..path.len() {
+        let b = path.byte(i)
+        if b < ' ' || b == 127 || b == '\\' { return false }
+    }
+    for part in path.split("/") { if part.len() == 0 || part == "." || part == ".." { return false } }
+    true
+}
+
+priv fn check_path(path: str) needs { std.Log } fails { http.Answered } {
+    if is_safe_path(path) { return }
+    std.Log.warn("refused an unsafe storage path", [])
+    fail not_found()
+}
+
+priv fn storage_error(what: str, cause: str) -> http.Answered needs { std.Log } {
+    std.Log.error("file storage failed", [.Str("action", what), .Str("cause", cause)])
+    abort(500, "Internal Server Error")
+}
+
+/// Files in the folder `root`. A file is replaced in one step, so nobody reads half of one. Links
+/// inside the folder are followed.
+pub layer Storage.Local(root: str): Storage needs { std.sys.Fs, std.Log } {
+    fn put(path: str, bytes: [u8]) fails { http.Answered } {
+        check_path(path)?
+        let full = "$root/$path"
+        try {
+            std.sys.Fs.make_dir_all(parent_of(full))?
+            std.sys.Fs.write_atomic(full, bytes)?
+        } catch { std.sys.IoError { kind, .. } => {
+            let cause = "$kind"
+            fail storage_error("put", cause)
+        } }
+    }
+
+    fn read(path: str) -> Option<Vec<u8>> fails { http.Answered } {
+        check_path(path)?
+        let found: Result<Vec<u8>, std.sys.IoError> = try std.sys.Fs.read("$root/$path")
+        match move found {
+            .Ok(bytes) => .Some(move bytes),
+            .Err(e) => {
+                if e.kind is .NotFound { return .None }
+                let cause = "${e.kind}"
+                fail storage_error("read", cause)
+            }
+        }
+    }
+
+    fn exists(path: str) -> bool fails { http.Answered } {
+        check_path(path)?
+        std.sys.Fs.exists("$root/$path") catch { e => {
+            let cause = "${e.kind}"
+            fail storage_error("exists", cause)
+        } }
+    }
+
+    fn remove(path: str) fails { http.Answered } {
+        check_path(path)?
+        let gone: Result<(), std.sys.IoError> = try std.sys.Fs.remove("$root/$path")
+        if gone is .Err(e) {
+            if e.kind is .NotFound { return }
+            let cause = "${e.kind}"
+            fail storage_error("remove", cause)
+        }
+    }
+}
+
+priv fn parent_of(path: str) -> str {
+    let end: u64 = 0
+    for i in 0..path.len() { if path.byte(i) == '/' { end = i } }
+    path[0..end].clone()
+}

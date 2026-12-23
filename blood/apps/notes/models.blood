@@ -1,38 +1,27 @@
 namespace notes
 
-@derive(sql.Table)
+@derive(sql.Table, std.Json)
 @sql.Table(name: "users")
 pub struct User { id: i64, name: str, email: str }
 
 @derive(sql.Table)
 @sql.Table(name: "notes")
-pub struct Note { id: i64, user_id: i64, text: str }
+pub struct Note {
+    id: i64,
+    user_id: i64,
+    text: str,
+    @sql.Table(sql_type: "TEXT") created_at: tarva.Timestamp,
+    @sql.Table(sql_type: "TEXT") updated_at: tarva.Timestamp,
+}
 
 @derive(sql.Row)
 priv struct Credentials { id: i64, password: str }
-
-/// Add a new version for each change; never edit one that has run.
-pub fn migrations() -> Vec<sql.Migration> {
-    [
-        sql.Migration {
-            version: 1,
-            name: "create users and notes",
-            up: """
-                CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, password TEXT NOT NULL);
-                CREATE TABLE notes (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users (id), text TEXT NOT NULL);
-                CREATE INDEX notes_user_id ON notes (user_id);
-                """,
-        },
-    ]
-}
-
-pub fn migrate() needs { sql.Db, std.sys.Clock } fails { sql.Error } { tarva.migrate(migrations())? }
 
 /// Whether the user may see and change `note`.
 pub fn owns(user_id: i64, note: Note) -> bool { note.user_id == user_id }
 
 pub fn notes_of(user_id: i64) -> Vec<Note> needs { sql.Db, std.Log } fails { http.Answered } {
-    sql"SELECT id, user_id, text FROM notes WHERE user_id = $user_id ORDER BY id DESC LIMIT 100".query_as<Note>() catch { e => fail tarva.db_error(e) }
+    tarva.get<Note>(sql.where_all([sql.eq(Note.c().user_id, user_id)]), tarva.latest(Note.c().id), 100)?
 }
 
 pub fn credentials(email: str) -> Option<Credentials> needs { sql.Db, std.Log } fails { http.Answered } {

@@ -1,0 +1,166 @@
+/// A cache of JSON values that expire. Pick where it lives with a layer: [[Cache.Database]], the
+/// `tarva.redis` package's `RedisCache`, or [[Cache.Memory]] for tests and one-worker apps.
+namespace tarva
+
+pub service Cache {
+    fn read(key: str) -> Option<str> fails { http.Answered }
+    /// Keeps `value` for `secs` seconds.
+    fn write(key: str, value: str, secs: i64) fails { http.Answered }
+    /// Like `write`, but only if `key` holds nothing, and says whether it did.
+    fn add(key: str, value: str, secs: i64) -> bool fails { http.Answered }
+    /// Adds `by` to the number at `key`, starting from 0 with `secs` to live, and returns it.
+    fn increment(key: str, by: i64, secs: i64) -> i64 fails { http.Answered }
+    fn forget(key: str) fails { http.Answered }
+    /// Forgets `key` if it holds exactly `value`, in one step.
+    fn forget_if(key: str, value: str) fails { http.Answered }
+}
+
+/// The value at `key`, if there is one that still reads as a `T`.
+pub fn cache_get<T: std.Json>(key: str) -> Option<T> needs { Cache } fails { http.Answered } {
+    let .Some(text) = Cache.read(key)? else { return .None }
+    try std.json.decode<T>(text)
+}
+
+pub fn cache_put<T: std.Json>(key: str, value: T, secs: i64) needs { Cache } fails { http.Answered } {
+    Cache.write(key, std.json.encode(value), secs)?
+}
+
+/// The value at `key`, or else what `make` returns, kept for `secs` seconds. When it runs out,
+/// several requests may make it at once.
+pub fn remember<T: std.Json>(key: str, secs: i64, make: || -> T from { make } fails E) -> T needs { Cache } fails { http.Answered, E } {
+    if cache_get<T>(key)? is .Some(found) { return found }
+    let made = make()?
+    cache_put<T>(key, made, secs)?
+    made
+}
+
+/// Takes the lock `name` if nobody has it, for at most `secs` seconds, and returns the owner's
+/// token to give to [[unlock]].
+pub fn lock(name: str, secs: i64) -> Option<str> needs { Cache, std.sys.Random, std.Log } fails { http.Answered } {
+    let token = random_token()?
+    if Cache.add("lock:$name", token, secs)? { .Some(token) } else { .None }
+}
+
+/// Gives the lock back, unless it ran out and someone else has it now.
+pub fn unlock(name: str, token: str) needs { Cache } fails { http.Answered } {
+    Cache.forget_if("lock:$name", token)?
+}
+
+/// Creates the database cache's table if it is missing.
+pub fn create_cache_table() needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("CREATE TABLE IF NOT EXISTS tarva_blood_cache (key VARCHAR(64) PRIMARY KEY, value TEXT NOT NULL, expires_at BIGINT NOT NULL)")?
+}
+
+/// Deletes what has expired. Run it on a schedule.
+pub fn prune_cache() -> i64 needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let now = now_secs()
+    sql"DELETE FROM tarva_blood_cache WHERE expires_at <= $now".exec()?
+}
+
+/// Shared by every server that uses the database. Keys are stored hashed, so any text will do.
+pub layer Cache.Database: Cache needs { sql.Db, std.sys.Clock, std.Log } {
+    fn read(key: str) -> Option<str> fails { http.Answered } {
+        let id = hashed_key(key)
+        let now = now_secs()
+        sql"SELECT value FROM tarva_blood_cache WHERE key = $id AND expires_at > $now".scalar_opt<str>() catch { e => fail db_error(e) }
+    }
+
+    fn write(key: str, value: str, secs: i64) fails { http.Answered } {
+        let id = hashed_key(key)
+        let expires = now_secs() + secs
+        let _ = sql"INSERT INTO tarva_blood_cache (key, value, expires_at) VALUES ($id, $value, $expires) ON CONFLICT (key) DO UPDATE SET value = excluded.value, expires_at = excluded.expires_at".exec() catch { e => fail db_error(e) }
+    }
+
+    fn add(key: str, value: str, secs: i64) -> bool fails { http.Answered } {
+        let id = hashed_key(key)
+        let now = now_secs()
+        let expires = now + secs
+        let changed = sql"INSERT INTO tarva_blood_cache (key, value, expires_at) VALUES ($id, $value, $expires) ON CONFLICT (key) DO UPDATE SET value = excluded.value, expires_at = excluded.expires_at WHERE tarva_blood_cache.expires_at <= $now".exec() catch { e => fail db_error(e) }
+        changed > 0
+    }
+
+    fn increment(key: str, by: i64, secs: i64) -> i64 fails { http.Answered } {
+        let id = hashed_key(key)
+        let now = now_secs()
+        let expires = now + secs
+        let first = "$by"
+        let text: str = sql"""
+            INSERT INTO tarva_blood_cache (key, value, expires_at) VALUES ($id, $first, $expires)
+            ON CONFLICT (key) DO UPDATE SET
+                value = CASE WHEN tarva_blood_cache.expires_at <= $now THEN excluded.value
+                    ELSE CAST(CAST(tarva_blood_cache.value AS BIGINT) + CAST(excluded.value AS BIGINT) AS TEXT) END,
+                expires_at = CASE WHEN tarva_blood_cache.expires_at <= $now THEN excluded.expires_at ELSE tarva_blood_cache.expires_at END
+            RETURNING value
+            """.scalar<str>() catch { e => fail db_error(e) }
+        std.num.parse_i64(text) ?? by
+    }
+
+    fn forget(key: str) fails { http.Answered } {
+        let id = hashed_key(key)
+        let _ = sql"DELETE FROM tarva_blood_cache WHERE key = $id".exec() catch { e => fail db_error(e) }
+    }
+
+    fn forget_if(key: str, value: str) fails { http.Answered } {
+        let id = hashed_key(key)
+        let _ = sql"DELETE FROM tarva_blood_cache WHERE key = $id AND value = $value".exec() catch { e => fail db_error(e) }
+    }
+}
+
+priv struct Cached { value: str, expires_at: i64 }
+
+/// In this worker's memory, so workers do not see each other's values. It holds `max` keys, and
+/// empties itself when it is full.
+pub layer Cache.Memory(max: u64): Cache needs { std.sys.Clock } {
+    let held: std.sync.Mutex<Map<str, Cached>> = std.sync.Mutex.new(Map.new())
+
+    fn read(key: str) -> Option<str> fails { http.Answered } {
+        let now = now_secs()
+        held.with { mut m => live(m, key, now) }
+    }
+
+    fn write(key: str, value: str, secs: i64) fails { http.Answered } {
+        let now = now_secs()
+        held.with { mut m => keep(mut m, key, value, now + secs, max) }
+    }
+
+    fn add(key: str, value: str, secs: i64) -> bool fails { http.Answered } {
+        let now = now_secs()
+        held.with { mut m =>
+            if live(m, key, now) is .Some(_) { false } else { keep(mut m, key, value, now + secs, max); true }
+        }
+    }
+
+    fn increment(key: str, by: i64, secs: i64) -> i64 fails { http.Answered } {
+        let now = now_secs()
+        held.with { mut m =>
+            let before = live(m, key, now)
+            let total = by + (std.num.parse_i64(before ?? "0") ?? 0)
+            let until = if before is .Some(_) { expiry(m, key) } else { now + secs }
+            keep(mut m, key, "$total", until, max)
+            total
+        }
+    }
+
+    fn forget(key: str) fails { http.Answered } { held.with { mut m => { let _ = m.remove(key) } } }
+
+    fn forget_if(key: str, value: str) fails { http.Answered } {
+        let now = now_secs()
+        held.with { mut m => { if live(m, key, now) == .Some(value.clone()) { let _ = m.remove(key) } } }
+    }
+}
+
+priv fn live(m: Map<str, Cached>, key: str, now: i64) -> Option<str> {
+    match m.get_view(key) {
+        .Some(c) => if c.expires_at > now { .Some(c.value.clone()) } else { .None },
+        .None => .None,
+    }
+}
+
+priv fn expiry(m: Map<str, Cached>, key: str) -> i64 {
+    match m.get_view(key) { .Some(c) => c.expires_at, .None => 0 }
+}
+
+priv fn keep(mut m: Map<str, Cached>, key: str, value: str, expires_at: i64, max: u64) {
+    if m.len() >= max && !m.contains(key) { m.clear() }
+    m.insert(key.clone(), Cached { value: value.clone(), expires_at })
+}

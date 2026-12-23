@@ -1,0 +1,124 @@
+namespace tarva
+
+priv fn input_of(json: str) -> Input fails { http.Answered } {
+    let raw: [u8] = json
+    Input.json(raw)?
+}
+
+priv fn failed(input: Input) -> str {
+    let out = ""
+    for e in input.errors() { if out.len() > 0 { out.push(" ") }; out.push(e.field) }
+    out
+}
+
+test "optional fields are absent when empty and checked when sent" {
+    let i = input_of(r#"{"a":"  ","b":null,"c":" x ","n":"7","bad":"x","long":"abcdef"}"#)?
+    assert i.optional_str("a") is .None && i.optional_str("b") is .None && i.optional_str("missing") is .None
+    assert i.optional_str("c") == .Some("x")
+    assert i.optional_int("n") == .Some(7) && i.optional_int("missing") is .None
+    let _ = i.optional_int("bad")
+    let _ = i.optional_str("long", 5)
+    assert failed(i) == "bad long"
+}
+
+test "booleans read every way a client sends them" {
+    let i = input_of(r#"{"a":true,"b":"on","c":1,"d":"No","e":false,"f":0,"g":"maybe","h":2}"#)?
+    assert i.bool("a") && i.bool("b") && i.bool("c")
+    assert !i.bool("d") && !i.bool("e") && !i.bool("f") && !i.bool("missing")
+    assert failed(i) == ""
+    let _ = i.bool("g")
+    let _ = i.bool("h")
+    i.accepted("a")
+    i.accepted("e")
+    i.accepted("missing")
+    assert failed(i) == "g h e missing"
+}
+
+test "each rule accepts the good and refuses the bad" {
+    for url in ["https://example.com", "http://localhost:8000/x?y=1"] { let i = input_of("{}")?; i.url("u", url); assert failed(i) == "" }
+    for url in ["", "example.com", "ftp://x.y", "https://", "https:///x", "javascript:alert(1)", "https://a b.c"] { let i = input_of("{}")?; i.url("u", url); assert failed(i) == "u" }
+    let good = input_of(r#"{"password":"secret","password_confirmation":"secret","day":"2028-02-29"}"#)?
+    good.confirmed("password", "secret")
+    good.uuid("id", "018f4e1c-7b1a-7c3e-9d2f-0123456789ab")
+    good.slug("slug", "my-post_2")
+    good.between("n", 5, 5, 6)
+    good.length("name", "héé", 3, 3)
+    good.one_of("role", "admin", ["user", "admin"])
+    assert good.required_date("day") == "2028-02-29"
+    assert failed(good) == ""
+    let bad = input_of(r#"{"password_confirmation":"other","day":"2027-02-29"}"#)?
+    bad.confirmed("password", "secret")
+    bad.uuid("id", "018f4e1c7b1a7c3e9d2f0123456789ab")
+    bad.slug("slug", "a/b")
+    bad.between("n", 7, 5, 6)
+    bad.length("name", "ab", 3, 9)
+    bad.one_of("role", "root", ["user", "admin"])
+    let _ = bad.required_date("day")
+    assert failed(bad) == "password id slug n name role day"
+}
+
+test "lists report errors by position" {
+    let i = input_of(r#"{"tags":["a"," b "],"lines":[{"quantity":2},{"quantity":"x"}],"bad":[1],"many":["a","b","c"],"not":"list"}"#)?
+    let tags = i.strings("tags", 5)
+    assert tags.len() == 2 && tags[1] == "b"
+    assert i.strings("missing", 5).len() == 0
+    let lines = i.items("lines", 10)
+    for n in 0..lines.len() {
+        let line = Input { value: lines[n].value.clone(), errors: [] }
+        let _ = line.required_int("quantity")
+        i.absorb("lines", n, line)
+    }
+    let _ = i.strings("bad", 5)
+    let _ = i.strings("many", 2)
+    let _ = i.items("not", 2)
+    assert failed(i) == "lines.1.quantity bad many not"
+}
+
+priv struct NewNote { text: str }
+
+impl FormRequest for NewNote {
+    fn authorize(user_id: Option<i64>) -> bool { user_id == .Some(1) }
+    fn read(mut input: Input) -> Self { NewNote { text: input.required_str("text", 20) } }
+}
+
+@derive(http.Api)
+priv service Forms {
+    @http.post(path: "/notes")
+    @http.raw_body(body)
+    fn store(body: [u8]) -> str fails { http.Answered }
+
+    @http.post(path: "/names")
+    @http.raw_body(body)
+    fn name(body: [u8]) -> str fails { http.Answered }
+}
+
+priv layer FormsLive: Forms needs { Session, sql.Db, std.Log } {
+    fn store(body: [u8]) -> str fails { http.Answered } { form<NewNote>(body)?.text }
+
+    fn name(body: [u8]) -> str fails { http.Answered } {
+        let input = Input.json(body)?
+        let name = input.required_str("name")
+        input.unique<Tag>("name", "name", name)?
+        input.validate()?
+        name
+    }
+}
+
+test "a form request is authorized before it is read, as JSON or a form" {
+    let config = SessionConfig {}
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), FormsLive, Forms.App, VerifyCsrf(config), StartSession(config), JsonErrors } {
+        create_session_table()?
+        article_tables()?
+        let ada = Browser.acting_as(1)?
+        assert body_text(ada.submit("/notes", [("text", "tea & 2 biscuits")])) == "tea & 2 biscuits"
+        assert body_text(ada.send(.Post, "/notes", "application/json", r#" {"text":"json"}"#)) == "json"
+        assert ada.submit("/notes", [("text", "")]).status == 422
+        let bob = Browser.acting_as(2)?
+        assert bob.submit("/notes", [("text", "")]).status == 403
+        let guest = Browser.new()
+        assert guest.submit("/notes", [("text", "x")]).status == 419
+
+        assert ada.send(.Post, "/names", "application/json", r#"{"name":"a"}"#).status == 422
+        assert ada.send(.Post, "/names", "application/json", r#"{"name":"new"}"#).status == 200
+    }
+}

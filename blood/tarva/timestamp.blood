@@ -16,10 +16,24 @@ impl sql.FromVal for Timestamp {
     fn from_val(v: sql.Val) -> Timestamp fails { sql.Error } {
         let text: str = sql.FromVal.from_val(v)?
         if text.len() < 19 { fail sql.Error.Decode }
-        let iso = text.replace(" ", "T")
-        if !iso.ends_with("Z") { iso.push("Z") }
+        let iso = to_utc(text.replace(" ", "T")) catch { _ => fail sql.Error.Decode }
         Timestamp { iso }
     }
+}
+
+/// `2026-01-01T09:00:00.5+02` as `2026-01-01T07:00:00.5Z`. PostgreSQL writes a TIMESTAMPTZ in the time
+/// zone of the connection; a time without an offset is UTC already.
+priv fn to_utc(text: str) -> str fails { std.Malformed } {
+    if text.ends_with("Z") { return text.clone() }
+    let at = 19
+    while at < text.len() && text.byte(at) != '+' && text.byte(at) != '-' { at = at + 1 }
+    if at == text.len() { return "${text}Z" }
+    let offset = text[at..text.len()]
+    if offset.len() == 3 { offset.push(":00") }
+    let fraction = text[19..at]
+    let moment = std.time.parse_rfc3339("${text[0..19]}$offset")?
+    let whole = std.time.format_rfc3339(moment)
+    "${whole[0..19]}${fraction}Z"
 }
 
 impl sql.ToVal for Timestamp {
