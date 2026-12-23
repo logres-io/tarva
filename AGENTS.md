@@ -2,7 +2,7 @@
 
 Monorepo containing **Tarva Java** (`java/`, Java 27 + Vert.x 5 + Gradle), **Tarva TypeScript**
 (`typescript/`, dual-target Bun + Node.js/uWebSockets.js), the **Tarva CLI** (`cli/`, Go), an
-experimental **Tarva Blood** (`blood/`, Blood 0.0.19), and the versioned
+experimental **Tarva Blood** (`blood/`, Blood 0.0.20), and the versioned
 **website & documentation** (`site/`, Bun build deployed to <https://tarva.logres.io>).
 
 ## Java style & `var` guidelines

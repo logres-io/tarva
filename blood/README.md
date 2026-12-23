@@ -1,7 +1,7 @@
 # Tarva Blood (experimental)
 
 Tarva's conventions on [Blood](https://blood-lang.org), a native-code language with no garbage
-collector. This is a first slice, not a supported port: Blood 0.0.19 is a pre-alpha with no
+collector. This is a first slice, not a supported port: Blood 0.0.20 is a pre-alpha with no
 compatibility promise, and its cryptography and TLS are unaudited. **Do not use it in production.**
 
 | Path | What it holds |
@@ -93,6 +93,6 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
   JSON, for browsers too.
 - Session cookies are `Secure`. Over plain HTTP, other than `localhost`, set
   `SESSION_SECURE_COOKIE=false`.
-- Building on Linux needs Clang 19 or later, though Blood asks for 16: 0.0.19 emits an LLVM
+- Building on Linux needs Clang 19 or later, though Blood asks for 16: 0.0.20 emits an LLVM
   intrinsic without declaring it.
 - Not started: events, caching, file storage, broadcasting and relations beyond `find_many`.

@@ -2,7 +2,7 @@
 /// `Post.delete(id)` come from that derive; this module adds what Tarva has on top of them.
 namespace tarva
 
-// Blood 0.0.19 refuses `T.table()` when `T` has two trait bounds, so each call goes through a
+// Blood 0.0.20 refuses `T.table()` when `T` has two trait bounds, so each call goes through a
 // helper with one bound.
 priv fn table_of<T: sql.Table>() -> sql.Query { T.table() }
 priv fn cols_of<T: sql.Table>() -> sql.Query { T.cols() }
