@@ -185,3 +185,183 @@ pub fn digits(raw: str) -> str fails { http.Answered } {
 pub fn route_id(raw: str) -> i64 fails { http.Answered } {
     std.num.parse_i64(digits(raw)?) ?? fail not_found()
 }
+
+/// Records "The {field} field {message}" unless `ok`, or the field has failed already. The rules
+/// below are written with it, and so can yours be:
+/// `input.rule("price", price % 5 == 0, "must be a multiple of 5.")`.
+pub fn Input.rule(mut input: Input, field: str, ok: bool, message: str) {
+    if ok || input.has_error(field) { return }
+    input.error(field, "The ${label(field)} field $message")
+}
+
+/// Whether `field` was sent with something in it: not null, and not blank.
+pub fn Input.filled(input: Input, field: str) -> bool {
+    let .Some(v) = input.value.get_view(field) else { return false }
+    if v.is_null() { return false }
+    if v.as_str() is .Some(s) { return s.trim().len() > 0 }
+    true
+}
+
+/// Like [[Input.required_str]], but nothing, null and blank text are `.None`.
+pub fn Input.optional_str(mut input: Input, field: str, max: u64 = 0) -> Option<str> {
+    if input.filled(field) { .Some(input.required_str(field, max)) } else { .None }
+}
+
+pub fn Input.optional_int(mut input: Input, field: str) -> Option<i64> {
+    if input.filled(field) { .Some(input.required_int(field)) } else { .None }
+}
+
+/// A yes or no: `true`, `1`, `on` or `yes`, and their opposites. Nothing is false, since that is
+/// what a form sends for an empty checkbox.
+pub fn Input.bool(mut input: Input, field: str) -> bool {
+    if !input.filled(field) { return false }
+    let .Some(v) = input.value.get_view(field) else { return false }
+    let text = if v.as_str() is .Some(s) { std.text.lower(s.trim()) } else { std.json.encode(v) }
+    if text == "true" || text == "1" || text == "on" || text == "yes" { return true }
+    input.rule(field, text == "false" || text == "0" || text == "off" || text == "no", "must be true or false.")
+    false
+}
+
+/// A box that has to be ticked, such as the terms.
+pub fn Input.accepted(mut input: Input, field: str) {
+    let yes = input.bool(field)
+    input.rule(field, yes, "must be accepted.")
+}
+
+/// `min` to `max` characters.
+pub fn Input.length(mut input: Input, field: str, text: str, min: u64, max: u64) {
+    let n = char_count(text)
+    input.rule(field, n >= min && n <= max, "must be between $min and $max characters.")
+}
+
+/// `min` to `max`, both included.
+pub fn Input.between(mut input: Input, field: str, value: i64, min: i64, max: i64) {
+    input.rule(field, value >= min && value <= max, "must be between $min and $max.")
+}
+
+pub fn Input.one_of(mut input: Input, field: str, value: str, choices: [str]) {
+    if listed(choices, value) || input.has_error(field) { return }
+    input.error(field, "The selected ${label(field)} is invalid.")
+}
+
+/// `password` must equal `password_confirmation`.
+pub fn Input.confirmed(mut input: Input, field: str, value: str) {
+    let again: Option<str> = match input.value.get_view("${field}_confirmation") {
+        .Some(v) => v.as_str(),
+        .None => .None,
+    }
+    input.rule(field, (again ?? "") == value, "confirmation does not match.")
+}
+
+/// An `http` or `https` address with a host.
+pub fn Input.url(mut input: Input, field: str, value: str) {
+    let rest = if value.starts_with("https://") { value.replace("https://", "") } else if value.starts_with("http://") { value.replace("http://", "") } else { "" }
+    let host = rest.split("/")[0].clone()
+    let ok = host.len() > 0 && !host.starts_with(":") && !host.starts_with("?") && !host.starts_with("#")
+    for i in 0..value.len() { if value.byte(i) <= ' ' || value.byte(i) == 127 { ok = false } }
+    input.rule(field, ok, "must be a valid URL.")
+}
+
+pub fn Input.uuid(mut input: Input, field: str, value: str) {
+    let parsed: Option<std.Uuid> = try std.Uuid.parse(value)
+    let ok = value.len() == 36 && parsed is .Some(_)
+    input.rule(field, ok, "must be a valid UUID.")
+}
+
+/// Letters of the English alphabet, digits, `-` and `_`: safe in a URL or a file name.
+pub fn Input.slug(mut input: Input, field: str, value: str) {
+    let ok = value.len() > 0
+    for i in 0..value.len() {
+        let b = value.byte(i)
+        if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '-' || b == '_') { ok = false }
+    }
+    input.rule(field, ok, "must only contain letters, numbers, dashes and underscores.")
+}
+
+/// A required day, `2026-12-31`.
+pub fn Input.required_date(mut input: Input, field: str) -> str {
+    let text = input.required_str(field, 0)
+    let parsed: Option<std.time.Date> = try std.time.parse_date(text)
+    input.rule(field, text.len() == 10 && parsed is .Some(_), "must be a valid date.")
+    text
+}
+
+/// A list of at most `max` strings. Nothing is an empty list.
+pub fn Input.strings(mut input: Input, field: str, max: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for item in input.elements(field, max) {
+        let .Some(s) = item.as_str() else {
+            input.rule(field, false, "must be a list of strings.")
+            return []
+        }
+        out.push(s.trim())
+    }
+    out
+}
+
+/// A list of at most `max` objects, each to be read like a request of its own. Hand each back with
+/// [[Input.absorb]], so its errors are reported as `lines.0.quantity`.
+pub fn Input.items(mut input: Input, field: str, max: u64) -> Vec<Input> {
+    let out: Vec<Input> = []
+    for item in input.elements(field, max) {
+        if !(item is .Object { .. }) {
+            input.rule(field, false, "must be a list of objects.")
+            return []
+        }
+        out.push(Input { value: item.clone(), errors: [] })
+    }
+    out
+}
+
+/// Takes over the errors of item number `index` of `field`.
+pub fn Input.absorb(mut input: Input, field: str, index: u64, item: Input) {
+    for e in item.errors { input.error("$field.$index.${e.field}", e.message) }
+}
+
+priv fn Input.elements(mut input: Input, field: str, max: u64) -> Vec<std.json.Value> {
+    if !input.filled(field) { return [] }
+    let found: Vec<std.json.Value> = match input.value.get_view(field) {
+        .Some(v) => std.json.decode<Vec<std.json.Value>>(std.json.encode(v)) catch { _ => {
+            input.rule(field, false, "must be a list.")
+            return []
+        } },
+        .None => [],
+    }
+    input.rule(field, found.len() <= max, "must not have more than $max items.")
+    if input.has_error(field) { return [] }
+    found
+}
+
+/// No row of `T` has `value` in `column` yet, softly deleted rows aside. `except` is the id of the
+/// row being changed. Keep a unique index as well: two requests at once can both pass.
+pub fn Input.unique<T: sql.Table + sql.Row>(mut input: Input, field: str, column: str, value: str, except: i64 = 0) needs { sql.Db, std.Log } fails { http.Answered } {
+    if input.has_error(field) { return }
+    let table = rows_of<T>()
+    let name = sql.ident(column)
+    let pk = sql.ident(pk_of<T>())
+    let taken: Option<i64> = sql"SELECT 1 FROM $table WHERE $name = $value AND $pk <> $except LIMIT 1".with_prepare(.Always).scalar_opt<i64>() catch { e => fail db_error(e) }
+    if taken is .Some(_) { input.error(field, "The ${label(field)} has already been taken.") }
+}
+
+/// A request body with its own checks. `authorize` has no default, so nobody can forget who may
+/// send it. Rules that need the database go in the handler, after [[form]].
+pub trait FormRequest {
+    /// Whether this user, or a guest, may send it at all.
+    fn authorize(user_id: Option<i64>) -> bool
+    /// Reads the fields, recording what is wrong with them.
+    fn read(mut input: Input) -> Self
+}
+
+/// Reads a `T` out of `body`, JSON or a form: 403 if the user may not send it, 422 if it is not right.
+pub fn form<T: FormRequest>(body: [u8]) -> T needs { Session } fails { http.Answered } {
+    if !T.authorize(user_id()) { fail forbidden() }
+    let input = if looks_like_json(body) { Input.json(body)? } else { Input.form(body)? }
+    let value = T.read(mut input)
+    input.validate()?
+    value
+}
+
+priv fn looks_like_json(body: [u8]) -> bool {
+    for b in body { if b > ' ' { return b == '{' || b == '[' } }
+    true
+}
