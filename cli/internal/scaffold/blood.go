@@ -3,6 +3,7 @@ package scaffold
 import (
 	"embed"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,14 +13,14 @@ import (
 // bloodApp holds a copy of blood/apps/notes, which is where to change the starter; a test checks
 // that the two match, since go:embed cannot read outside this module.
 //
-//go:embed blood/*.blood
+//go:embed blood/*.blood blood/migrations/*.blood
 var bloodApp embed.FS
 
 const (
 	bloodToolchain = "0.0.20"
 	tarvaGitURL    = "https://github.com/logres-io/tarva.git"
 	// bloodFrameworkRev is the commit whose blood/tarva new projects build against.
-	bloodFrameworkRev = "c9b0f117da77ea78dbc893eedf3894e121887a27"
+	bloodFrameworkRev = "55f1b8b3f298f1f6e60db8233da1ea50e235fae1"
 )
 
 // CreateBlood scaffolds an experimental Tarva Blood application: pages, forms, a login and a
@@ -63,21 +64,24 @@ func CreateBlood(opts Options) (*Result, error) {
 		".gitignore":    ".blood/\n/dist/\n/storage/\n",
 		"README.md":     bloodReadme(name),
 	}
-	sources, err := bloodApp.ReadDir("blood")
+	err = fs.WalkDir(bloodApp, "blood", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		raw, err := bloodApp.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		files[strings.TrimPrefix(path, "blood/")] = bloodSource(string(raw))
+		return nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	for _, source := range sources {
-		raw, err := bloodApp.ReadFile("blood/" + source.Name())
-		if err != nil {
-			return nil, err
-		}
-		files[source.Name()] = bloodSource(string(raw))
 	}
 
 	var written []string
 	for rel, content := range files {
-		full := filepath.Join(absTarget, rel)
+		full := filepath.Join(absTarget, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 			return nil, err
 		}
@@ -141,11 +145,22 @@ cryptography is unaudited, so do not use this in production.
 |---|---|
 | web.blood | Routes and handlers |
 | views.blood | Pages |
-| models.blood | Models, policies and migrations |
-| main.blood | Middleware and start-up |
+| models.blood | Models and policies |
+| migrations.blood, migrations/ | Changes to the database, applied when the app starts |
+| jobs.blood | Background jobs and the schedule |
+| seeder.blood | Data for development |
+| main.blood | Middleware, start-up and console commands |
+
+    tarva make:model Tag name:string -m
+    tarva db:seed
+    tarva route:list
+    tarva queue:work       # sends the welcome mail; without MAIL_HOST it is printed
+    tarva schedule:work
+
+The built app takes the same commands: dist/%s queue:work.
 
 Settings come from the environment: DATABASE_PATH (storage/app.db), HTTP_HOST (127.0.0.1, or 0.0.0.0
 for every interface), HTTP_PORT (8000), SESSION_LIFETIME (minutes) and SESSION_SECURE_COOKIE (set it
 to false to serve plain HTTP from another machine).
-`, name, name)
+`, name, name, name)
 }
