@@ -60,4 +60,6 @@ a generic `Result<T, E>` wrapper into Tarva's core HTTP, ORM, auth, validation, 
 - **Tarva TypeScript**: `cd typescript && pnpm run typecheck && pnpm run test:bun && pnpm run test:node`
 - **Tarva CLI**: `cd cli && go test ./...`
 - **Tarva Blood** (experimental): `cd blood && blood check && blood test`
+- **Coding-agent skills**: after changing a public API, update the shipped guides:
+  `java/tarva-console/.../EmbeddedDocs.java` (Java) and `cli/internal/scaffold/skills/blood.md` (Blood)
 - **Site**: `cd site && bun scripts/build.ts`

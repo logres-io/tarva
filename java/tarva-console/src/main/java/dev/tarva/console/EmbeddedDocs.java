@@ -53,11 +53,13 @@ public final class EmbeddedDocs {
         - Ambient state uses `ScopedValue` (never `ThreadLocal`): `Current`, `DB`, `Auth`, `Session`, `Context`, `Tracer`, `Lang`, `TrustProxies`.
         - Time always comes from injected `InstantSource` (never `Instant.now()`).
         - Every package carries `package-info.java` with `@NullMarked`; records use `@ValueBased`.
+        - Dependencies come from Maven Central under `io.logres.tarva`, pinned by `tarva-bom`; Java packages stay `dev.tarva.*`.
         - No nested, inner, local, or anonymous classes — one top-level type per file.
 
         ## Models, Optimistic Locking & Typed SQL
         - Annotate records with `@Model` (`long id`, `UUID id`, or `@UlidKey String id`). `tarva-processor` generates `<Model>_` with typed column descriptors and `<Model>_Rows` mappers + GraalVM `reflect-config.json`.
         - Optimistic locking: annotate a `long`/`int` component with `@Version` and add `table.version()` in migrations; stale writes throw `OptimisticLockException` (HTTP `409`), with `Models.updateWithRetry`, `Models.etag`/`withEtag`/`checkIfMatch`.
+        - Many databases (one per tenant): share a `SharedConnectionLimit` between pools with `Database.open(config, threads, clock, limit)`.
         - Typed SQL: annotate interfaces with `@SqlQueries` + `@Sql`/`@SqlFile` for compile-time `:param` validation, `IN (:ids)` expansion, optional `schema` table verification, and zero-reflection DTO mappers.
         - Query via `Models.query(Post.class)` (supports `@SoftDeletes`, typed `join`/`leftJoin`/`selectInto`, `set`/`incrementBy`, `with(...)`, `withCount`, `withSum`/`Avg`/`Min`/`Max`/`Exists`, `has`/`whereHas`/`whereRelation`, `paginate`, `cursorPaginate`).
 
@@ -70,6 +72,7 @@ public final class EmbeddedDocs {
 
         ## Routing, Validation, HTTP & UI
         - `Router`: `get`/`post`/`put`/`patch`/`delete`, `resource`/`apiResource`/`singleton`, `route.ref()`, `maxBodyBytes`, `timeout`, `MiddlewareRegistry.parameterized(...)`, `wayfinder:generate` (TypeScript routes), `openapi:generate` (OpenAPI 3.1.0).
+        - CORS: `CorsConfig.fromConfig(config)` reads `CORS_*`, with glob and regex origins and Laravel-style `paths`.
         - Production middleware: `HandleCors`, `TrustProxies`, `TrustHosts`, `SecurityHeaders`, `HealthCheck` (`/up`), `MaintenanceMode`, `ByteRanges` (`206`/`416`).
         - Validation: `@Input` records implementing `FormRequest` (`authorize()`, `rules()`, optional `messages()`, `attributes()`, `errorBag()`), `FileRules` for `UploadedFile`, `Validate.input(MyInput.class)`.
         - UI: `Inertia.render(...)` (React/Vue/Svelte + SSR) OR `tarva-ui` Datastar 1.0.5 (`UiAssets`, `UiViews`, `Patches`, 118 `Kit` components, `ClientTheme`, `TarvaDashboard`).
@@ -77,6 +80,7 @@ public final class EmbeddedDocs {
         ## Async, Realtime & Observability
         - Queues: `Queue.dispatch`, `Queue.chain(...)`, `Queue.batch(...)` (sync, memory, database, Redis, SQS) with automatic `Context` propagation.
         - Durable workflows: `Workflows.register`, `start`, `signal`, `resumeDueTimers` (`ctx.step`, `ctx.sleep`, `ctx.awaitSignal`).
+        - Scheduler: `ScheduleWorker.of(app).start()` runs it inside the app; add `lockAcrossInstances()` (or `schedule:work --lock`) when more than one instance runs. Register shutdown work with `Application.onClose(...)`.
         - Broadcasting: `Broadcast` + Reverb/Pusher v7 WebSockets (`/app/{appKey}`) + `RedisBroadcaster`.
         - Feature flags: `Feature.define/active/forScope/when`; Consumer OAuth: `OAuth.driver("github"|"google")`; Tracing: `TracingMiddleware` + `Tracer` (W3C `traceparent` + OTLP/HTTP JSON); Localisation: `Lang.get/choice` + `SetLocale`.
 

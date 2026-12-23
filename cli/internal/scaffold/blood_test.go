@@ -60,7 +60,7 @@ func TestCreateScaffoldsBloodStarter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Files) != 12 {
+	if len(res.Files) != 13 {
 		t.Errorf("wrote %d files: %v", len(res.Files), res.Files)
 	}
 	for _, rel := range res.Files {
@@ -78,6 +78,17 @@ func TestCreateScaffoldsBloodStarter(t *testing.T) {
 	pkg, _ := os.ReadFile(filepath.Join(dir, "package.blood"))
 	if !strings.Contains(string(pkg), bloodFrameworkRev) {
 		t.Errorf("package.blood does not pin the framework:\n%s", pkg)
+	}
+
+	skill := filepath.Join(dir, ".agents", "skills", "tarva", "SKILL.md")
+	if err := os.WriteFile(skill, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstallBloodSkill(dir); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(skill); !strings.HasPrefix(string(raw), "---\nname: tarva\n") {
+		t.Errorf("the skill was not updated: %.40s", raw)
 	}
 
 	if _, err := CreateBlood(Options{Name: "blood-demo", TargetDir: dir}); err == nil {

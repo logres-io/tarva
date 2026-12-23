@@ -649,6 +649,14 @@ func cmdBloodArtisan(ctx context.Context, proj *project.Project, args []string, 
 			return 2
 		}
 		res, err = bloodgen.Migration(proj.Dir, namespace, args[1])
+	case args[0] == "skills:install":
+		path, err := scaffold.InstallBloodSkill(proj.Dir)
+		if err != nil {
+			fmt.Fprintf(stderr, "Error: %v\n", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "Installed %s\n", path)
+		return 0
 	case strings.HasPrefix(args[0], "make:"):
 		fmt.Fprintf(stderr, "Error: Blood projects have make:model and make:migration, and not %s\n", args[0])
 		return 1
@@ -726,7 +734,7 @@ func runBloodBuild(ctx context.Context, proj *project.Project, args []string, st
 }
 
 func printUsage(w io.Writer) {
-	fmt.Fprint(w, `tarva — Tarva CLI (Java 27 & TypeScript)
+	fmt.Fprint(w, `tarva — Tarva CLI (Java 27, TypeScript & experimental Blood)
 
 Usage:
   tarva new <name> [options]     Create a new Tarva project (--ts --runtime=bun|node, --blood, --datastar, --vue, --svelte, --auth)
@@ -752,5 +760,6 @@ Common Artisan commands:
 
 Blood projects run migrate, db:seed, route:list, queue:* and schedule:* inside the app, and have
   tarva make:model <Name> [title:string views:int ...] [-m]
+  tarva skills:install           Install the guide for coding agents
 `)
 }

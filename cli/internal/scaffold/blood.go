@@ -13,6 +13,9 @@ import (
 // bloodApp holds a copy of blood/apps/notes, which is where to change the starter; a test checks
 // that the two match, since go:embed cannot read outside this module.
 //
+//go:embed skills/blood.md
+var bloodSkill string
+
 //go:embed blood/*.blood blood/migrations/*.blood
 var bloodApp embed.FS
 
@@ -63,6 +66,7 @@ func CreateBlood(opts Options) (*Result, error) {
 		"package.blood": bloodPackage(url, rev),
 		".gitignore":    ".blood/\n/dist/\n/storage/\n",
 		"README.md":     bloodReadme(name),
+		skillPath:       bloodSkill,
 	}
 	err = fs.WalkDir(bloodApp, "blood", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
@@ -100,6 +104,18 @@ func bloodSource(source string) string {
 		`"notes: `, `"app: `,
 		"storage/notes.db", "storage/app.db",
 	).Replace("\n" + source)[1:]
+}
+
+const skillPath = ".agents/skills/tarva/SKILL.md"
+
+// InstallBloodSkill writes the guide for coding agents into a Blood project, over an older copy, and
+// returns its path in the project.
+func InstallBloodSkill(dir string) (string, error) {
+	full := filepath.Join(dir, filepath.FromSlash(skillPath))
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		return "", err
+	}
+	return skillPath, os.WriteFile(full, []byte(bloodSkill), 0o644)
 }
 
 func bloodPackage(url, rev string) string {
