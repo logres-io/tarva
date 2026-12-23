@@ -24,7 +24,12 @@ pub layer RequestLog: http.App needs { http.App, std.sys.Clock, std.sys.Stdio } 
         let started = std.sys.Clock.now()
         let res = http.App.handle(mut req)
         let ms = (std.sys.Clock.now() - started) / 1_000_000
-        std.sys.Stdio.eprintln("${req.method()} ${std.bytes.to_str(req.path()) ?? "?"} ${res.status} ${ms}ms")
+        std.sys.Stdio.eprintln("${method_name(req.method())} ${std.bytes.to_str(req.path()) ?? "?"} ${res.status} ${ms}ms")
         res
     }
+}
+
+priv fn method_name(method: http.Method) -> str {
+    let shown = "$method"
+    std.text.upper(shown.replace("Method.", ""))
 }

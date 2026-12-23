@@ -1,0 +1,105 @@
+namespace tarva
+
+@derive(http.Api)
+priv service Pages {
+    @http.get(path: "/set/{value}")
+    fn set(value: str) -> str
+
+    @http.get(path: "/read")
+    fn read() -> str
+}
+
+priv layer PagesLive: Pages needs { Session } {
+    fn set(value: str) -> str {
+        Session.put("kept", value)
+        Session.flash("once", value)
+        "ok"
+    }
+    fn read() -> str { "${Session.get("kept") ?? "-"} ${Session.get("once") ?? "-"}" }
+}
+
+priv fn session_cookie(res: http.Response) -> str {
+    http.Cookie.get(res.header("Set-Cookie") ?? "", "tarva_session") ?? ""
+}
+
+test "values last, flashed values last one request, and sessions are separate" {
+    let config = SessionConfig {}
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), PagesLive, Pages.App, StartSession(config) } {
+        create_session_table()?
+        create_session_table()?
+        let first = http.call(.Get, "/set/a")
+        let header = first.header("Set-Cookie") ?? ""
+        assert header.contains("; HttpOnly") && header.contains("; Secure") && header.contains("SameSite=Lax")
+        let id = session_cookie(first)
+        let cookie = "Cookie: other=1; tarva_session=$id\r\n"
+        assert body_of(http.call(.Get, "/read", cookie)).contains("a a")
+        assert body_of(http.call(.Get, "/read", cookie)).contains("a -")
+        // Nothing changed, so nothing is written and no cookie is sent.
+        assert http.call(.Get, "/read", cookie).header("Set-Cookie") is .None
+        assert body_of(http.call(.Get, "/read")).contains("- -")
+        // The table never holds the id itself.
+        assert sql"SELECT count(*) FROM tarva_sessions WHERE id = $id".scalar<i64>()? == 0
+        // An id this server did not issue is replaced.
+        let planted = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        let given = session_cookie(http.call(.Get, "/read", "Cookie: tarva_session=$planted\r\n"))
+        assert given.len() == 43 && given != planted
+    }
+}
+
+test "an expired session is empty, and pruning deletes it" {
+    let config = SessionConfig {}
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), PagesLive, Pages.App, StartSession(config) } {
+        create_session_table()?
+        let id = session_cookie(http.call(.Get, "/set/a"))
+        let cookie = "Cookie: tarva_session=$id\r\n"
+        // Under half its life left: the next request extends it and sends the cookie again.
+        sql"UPDATE tarva_sessions SET expires_at = expires_at - 5000".exec()?
+        let _ = http.call(.Get, "/read", cookie)
+        sql"UPDATE tarva_sessions SET expires_at = expires_at - 5000".exec()?
+        assert session_cookie(http.call(.Get, "/read", cookie)) == id
+        sql"UPDATE tarva_sessions SET expires_at = 1".exec()?
+        assert body_of(http.call(.Get, "/read", cookie)).contains("- -")
+        assert prune_sessions()? == 1
+    }
+}
+
+test "a logout stays final when another request saves the same session late" {
+    let config = SessionConfig {}
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config) } {
+        create_session_table()?
+        Session.begin(.None)?
+        login(7)?
+        let id = Session.commit()? ?? ""
+        Session.begin(.Some(id.clone()))?
+        assert user_id() == .Some(7)
+        Session.put("late", "1")
+        // The other request logs out, which deletes the row.
+        sql"DELETE FROM tarva_sessions".exec()?
+        let _ = Session.commit()?
+        Session.begin(.Some(id.clone()))?
+        assert user_id() is .None
+    }
+}
+
+test "without its table a session answers 500 and nothing of the last request remains" {
+    let config = SessionConfig {}
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), PagesLive, Pages.App, StartSession(config) } {
+        assert http.call(.Get, "/read").status == 500
+        assert Session.get("kept") is .None
+    }
+}
+
+test "passwords verify, and hashes from the TypeScript port do too" {
+    provide { std.sys.Random.Live, std.Log.Null } {
+        let hash = hash_password("s3cret pass")?
+        assert hash.starts_with("$$argon2id$$v=19$$m=19456,t=2,p=1$$")
+        assert check_password("s3cret pass", .Some(hash.clone()))
+        assert !check_password("s3cret pasS", .Some(hash))
+        let from_bun = "$$argon2id$$v=19$$m=19456,t=2,p=1$$vrKVAjX2IUjPgg26XTqfXbOjBdLuPvKn9oKUlL53UJ0$$diREv+PtPTeU+Xpe/jVs+VFienaL+WReazpHrch8ctc"
+        assert check_password("correct horse", .Some(from_bun))
+        assert !check_password("", .None)
+        for broken in ["", "plain", "$$argon2id$$v=19$$m=4294967295,t=2,p=1$$dGFydmE$$AAAA", "$$2y$$12$$abc"] {
+            assert !check_password("plain", .Some(broken.clone()))
+        }
+    }
+}

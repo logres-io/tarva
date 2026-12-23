@@ -11,13 +11,17 @@ priv fn pk_of<T: sql.Table>() -> str { T.pk_column() }
 // Blood prepares a statement only when its text cannot vary, and counts a quoted name or an `IN`
 // list as varying. These queries have one text per model, so they ask for it with `.Always`.
 
-/// The row with primary key `id`, or a 404.
-pub fn find_or_fail<T: sql.Table + sql.Row>(id: i64) -> T needs { sql.Db, std.Log } fails { http.Answered } {
+/// The row with primary key `id`, if there is one.
+pub fn find<T: sql.Table + sql.Row>(id: i64) -> Option<T> needs { sql.Db, std.Log } fails { http.Answered } {
     let table = table_of<T>()
     let cols = cols_of<T>()
     let pk = sql.ident(pk_of<T>())
-    let row: Option<T> = sql"SELECT $cols FROM $table WHERE $pk = $id".with_prepare(.Always).query_opt<T>() catch { e => fail db_error(e) }
-    row ?? fail not_found()
+    sql"SELECT $cols FROM $table WHERE $pk = $id".with_prepare(.Always).query_opt<T>() catch { e => fail db_error(e) }
+}
+
+/// The row with primary key `id`, or a 404.
+pub fn find_or_fail<T: sql.Table + sql.Row>(id: i64) -> T needs { sql.Db, std.Log } fails { http.Answered } {
+    find<T>(id)? ?? fail not_found()
 }
 
 pub fn exists<T: sql.Table>(id: i64) -> bool needs { sql.Db, std.Log } fails { http.Answered } {

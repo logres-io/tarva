@@ -56,6 +56,35 @@ pub fn Input.required_str(mut input: Input, field: str, max: u64 = 0) -> str {
     text
 }
 
+/// A required password: not trimmed, and at least `min` characters. Longer than 1,024 bytes is
+/// refused, so nobody can make the server hash megabytes.
+pub fn Input.required_password(mut input: Input, field: str, min: u64 = 8) -> str {
+    let found: Option<str> = match input.value.get_view(field) {
+        .Some(v) => v.as_str(),
+        .None => .None,
+    }
+    let text = found ?? ""
+    if text.len() == 0 {
+        input.error(field, "The ${label(field)} field is required.")
+    } else if char_count(text) < min {
+        input.error(field, "The ${label(field)} field must be at least $min characters.")
+    } else if text.len() > 1024 {
+        input.error(field, "The ${label(field)} field is too long.")
+    }
+    text
+}
+
+/// A required email address, lower-cased: one `@` with text on both sides and no spaces.
+pub fn Input.required_email(mut input: Input, field: str) -> str {
+    let text = std.text.lower(input.required_str(field, 255))
+    if input.has_error(field) { return text }
+    let halves = text.split("@")
+    if halves.len() != 2 || halves[0].len() == 0 || halves[1].len() == 0 || text.contains(" ") {
+        input.error(field, "The ${label(field)} field must be a valid email address.")
+    }
+    text
+}
+
 /// A required integer: a JSON number, or a string of digits.
 pub fn Input.required_int(mut input: Input, field: str) -> i64 {
     let .Some(v) = input.value.get_view(field) else {

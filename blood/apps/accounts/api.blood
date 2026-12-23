@@ -1,0 +1,85 @@
+namespace accounts
+
+/// What the API returns. It has no password field, so no route can leak one.
+@derive(sql.Table, Eq, Show, std.Json)
+@sql.Table(name: "accounts")
+pub struct Account { id: i64, name: str, email: str }
+
+@derive(sql.Row)
+priv struct Credentials { id: i64, password: str }
+
+@derive(std.Json)
+pub struct Done { message: str }
+
+pub fn migrate() needs { sql.Db } fails { sql.Error } {
+    let id = if sql.Db.dialect() is .Postgres { "BIGSERIAL PRIMARY KEY" } else { "INTEGER PRIMARY KEY" }
+    sql.exec_script("CREATE TABLE IF NOT EXISTS accounts (id $id, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, password TEXT NOT NULL)")?
+    tarva.create_session_table()?
+}
+
+@derive(http.Api)
+pub service Api {
+    /// A page calls this first, for its session and `XSRF-TOKEN` cookies.
+    @http.get(path: "/csrf")
+    fn csrf() -> Done
+
+    @http.post(path: "/register", status: 201)
+    @http.raw_body(body)
+    fn register(body: [u8]) -> Account fails { http.Answered }
+
+    @http.post(path: "/login")
+    @http.raw_body(body)
+    fn login(body: [u8]) -> Account fails { http.Answered }
+
+    @http.post(path: "/logout")
+    fn logout() -> Done fails { http.Answered }
+
+    @http.get(path: "/me")
+    fn me() -> Account fails { http.Answered }
+}
+
+pub layer ApiLive: Api needs { sql.Db, std.Log, std.sys.Random, tarva.Session } {
+    fn csrf() -> Done { Done { message: "ok" } }
+
+    fn register(body: [u8]) -> Account fails { http.Answered } {
+        let input = tarva.Input.json(body)?
+        let name = input.required_str("name", 255)
+        let email = input.required_email("email")
+        let password = input.required_password("password")
+        if !input.has_error("email") && credentials(email)? is .Some(_) {
+            input.error("email", "The email has already been taken.")
+        }
+        input.validate()?
+        let hash = tarva.hash_password(password)?
+        let account = tarva.create<Account>(["name", "email", "password"], [sql.text(name), sql.text(email), sql.text(hash)])?
+        tarva.login(account.id)?
+        account
+    }
+
+    fn login(body: [u8]) -> Account fails { http.Answered } {
+        let input = tarva.Input.json(body)?
+        let email = input.required_email("email")
+        let password = input.required_password("password", 1)
+        input.validate()?
+        let found = credentials(email)?
+        let hash: Option<str> = match found { .Some(c) => .Some(c.password.clone()), .None => .None }
+        if !tarva.check_password(password, hash) {
+            input.error("email", "These credentials do not match our records.")
+            input.validate()?
+        }
+        let .Some(user) = found else { fail tarva.unauthenticated() }
+        tarva.login(user.id)?
+        tarva.require_user<Account>()?
+    }
+
+    fn logout() -> Done fails { http.Answered } {
+        tarva.logout()?
+        Done { message: "Logged out." }
+    }
+
+    fn me() -> Account fails { http.Answered } { tarva.require_user<Account>()? }
+}
+
+priv fn credentials(email: str) -> Option<Credentials> needs { sql.Db, std.Log } fails { http.Answered } {
+    sql"SELECT id, password FROM accounts WHERE email = $email".query_opt<Credentials>() catch { e => fail tarva.db_error(e) }
+}
