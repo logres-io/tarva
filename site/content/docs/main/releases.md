@@ -36,6 +36,9 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 ### Full Laravel-Style HTTP Client Parity (Java 27 & TypeScript)
 - Unified fluent outbound `Http` / `PendingRequest` / `ClientResponse` / `HttpPool` / `HttpFake` APIs across both Tarva Java and `@tarva/core` TypeScript — including `withToken`, `baseUrl`, `withUrlParameters`, `asForm`, `asMultipart`, `attach`, `sink`, `Retry-After`-aware `retry` / `retryWhen`, concurrent `Http.pool(...)`, WHATWG SSE streaming (`stream().events()` / `forEachEvent()`), automatic W3C `traceparent` injection, and per-application `HttpFake` test isolation.
 
+### Tarva Blood Preview (Experimental)
+- `tarva new --blood` starts a project on [Blood](https://blood-lang.org), a pre-alpha native-code language, and `dev`, `test`, `build`, `make:model`, `make:migration` and `skills:install` work there. It is not for production. See [Tarva Blood](/docs/blood).
+
 ## Planned on `main` (Next Release)
 
 ### Java 28 Readiness (March 2027)

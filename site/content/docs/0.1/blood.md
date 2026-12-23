@@ -3,8 +3,9 @@ title: Tarva Blood (Experimental)
 lead: Tarva's conventions on Blood, a native-code language without a garbage collector. A preview to try, not a port to depend on.
 ---
 
-> [!WARNING]
-> Blood is a pre-alpha language with no compatibility promise, and its cryptography and TLS have not been audited. Do not run Tarva Blood in production. It is not part of a Tarva release, and it does not follow the version of these docs.
+:::warning Experimental
+Blood is a pre-alpha language with no compatibility promise, and its cryptography and TLS have not been audited. Do not run Tarva Blood in production. It is not part of a Tarva release, and it does not follow the version of these docs.
+:::
 
 ## Start a Project
 
@@ -27,6 +28,7 @@ The project is a small notes app: pages, forms, a login, a queue, a schedule and
 | `tarva migrate`, `tarva db:seed` | Updates the database, or adds data for development |
 | `tarva route:list` | Prints the routes |
 | `tarva queue:work`, `tarva schedule:work` | Runs jobs, or queues the scheduled ones, until you stop it |
+| `tarva skills:install` | Updates the guide for coding agents in `.agents/skills/tarva/` |
 | `tarva build` | Builds one executable, which takes the same commands: `dist/my-app queue:work` |
 
 An app applies its migrations when it starts and refuses one that has changed since. So `make:migration` adds its line to `migrations.blood` as a comment: write the migration first, then uncomment it.
@@ -117,6 +119,37 @@ Choose where they live once, where the app starts:
 
 `tarva.lock(name, seconds)` returns a token when the lock is free, and `tarva.unlock(name, token)` releases only your own.
 
+## Actors and Workflows
+
+The separate `actor` package keeps small pieces of state, such as one order, in your database. An actor handles one message at a time, however many servers run, and its state, messages, timers and outside calls are saved together:
+
+```blood
+@derive(std.Json, Default)
+pub struct Order { step: str }
+
+@derive(std.Json)
+pub enum OrderMsg { Place { cents: i64 }, Charged, Expired }
+
+impl actor.Actor<OrderMsg, str> for Order {
+    fn kind(_probe: Option<Order>) -> str { "order" }
+
+    fn receive(mut me: Order, message: OrderMsg, mut ctx: actor.Context) -> str fails { actor.Refused } {
+        match message {
+            .Place { cents } => {
+                me.step = "charging"
+                ctx.effect<i64>("charge", cents)
+                ctx.tell<Order, OrderMsg, str>(ctx.id, OrderMsg.Expired, 86_400_000)
+            },
+            .Charged => { if me.step == "charging" { me.step = "paid" } },
+            .Expired => { if me.step == "charging" { me.step = "expired" } },
+        }
+        me.step.clone()
+    }
+}
+```
+
+`receive` cannot do I/O: the compiler refuses it. A message changes its actor once, even if a worker is killed. An outside call happens at least once, always with the same key, so use services that accept an idempotency key. The [package's README](https://github.com/logres-io/tarva/tree/main/blood/actor) has the rest.
+
 ## Testing
 
 A test provides other layers, so there is nothing to mock. The `Browser` keeps cookies and sends the CSRF token:
@@ -133,7 +166,7 @@ test "a guest is sent to the login page" {
 
 ## What Is Missing
 
-Compared with the Java and TypeScript ports, there is no Inertia, Datastar, broadcasting, workflows, feature flags, localization, tracing dashboard, API tokens, email verification, remember-me login or two-factor login. Mail is plain text through a relay on a trusted network.
+Compared with the Java and TypeScript ports, there is no Inertia, Datastar, broadcasting, feature flags, localization, tracing dashboard, API tokens, email verification, remember-me login or two-factor login. Mail is plain text through a relay on a trusted network.
 
 Three differences matter when you run it:
 
