@@ -73,7 +73,7 @@ docker exec -i seroni-bench-pg psql -U postgres -d bench_template < bench/db/sch
 docker exec -i seroni-bench-pg psql -U postgres -d bench_template < bench/db/seed.sql >/dev/null
 echo "PostgreSQL 18 seeded on Local NVMe SSD."
 
-echo "=== [5/6] Building all 12 Linux x86_64 Docker images ==="
+echo "=== [5/6] Building all 13 Linux x86_64 Docker images ==="
 docker build -q -t seroni-bench-tools bench/docker/tools >/dev/null &
 p_tools=$!
 docker build -q -t seroni-bench-rustc -f bench/docker/rust-builder.Dockerfile bench/docker/tools >/dev/null &
@@ -120,6 +120,19 @@ p_stsn=$!
 
 wait $p_tools $p_rustc $p_sgo $p_lgo $p_sjava $p_tjvm $p_ttsb $p_ttsn $p_stsb $p_stsn
 echo "Fast images + base builders ready."
+
+docker build -q -t tarva-perry-builder -f bench/docker/perry-builder.Dockerfile bench/docker/tools >/dev/null
+# Perry compiles for the machine it runs on, so the app is built here and not staged.
+mkdir -p bench/apps/tarva-ts/out/docker-perry
+docker run --rm -v "$PWD/bench/apps/tarva-ts/perry-src:/work/app" -v "$PWD/bench/apps/tarva-ts/out/docker-perry:/out" \
+  -w /work/app tarva-perry-builder perry compile src/main.ts -o /out/tarva-ts-bench >/tmp/perry-build.log 2>&1 \
+  || { tail -40 /tmp/perry-build.log >&2; exit 1; }
+docker build -q -t tarva-ts-bench:perry -f - bench/apps/tarva-ts/out/docker-perry >/dev/null <<'DOCKERFILE'
+FROM debian:trixie-slim
+WORKDIR /app
+COPY tarva-ts-bench /app/tarva-ts-bench
+DOCKERFILE
+echo "Tarva TS Perry image ready."
 
 # Native Rust images
 cat > bench/apps/seroni-rust-src/Dockerfile <<'DOCKERFILE'
@@ -253,13 +266,14 @@ mkdir -p bench/apps/laravel-rust/.docker
 id=$(docker create laravel-rust-bench)
 docker cp "$id:/app/laravel-rust" bench/apps/laravel-rust/.docker/laravel-rust >/dev/null
 docker rm "$id" >/dev/null
-echo "All 12 Linux x86_64 images built!"
+echo "All 13 Linux x86_64 images built!"
 
 MANIFESTS=(
   bench/gcp/manifests/tarva-default-jvm.json
   bench/gcp/manifests/tarva-native-pgo.json
   bench/gcp/manifests/tarva-ts-bun-aot.json
   bench/gcp/manifests/tarva-ts-node.json
+  bench/gcp/manifests/tarva-ts-perry.json
   bench/gcp/manifests/seroni-java-iouring.json
   bench/gcp/manifests/seroni-java-native-pgo.json
   bench/gcp/manifests/seroni-go-heap.json

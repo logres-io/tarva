@@ -31,7 +31,7 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-echo "» Creating ephemeral ARM64 Axion VM $VM_NAME ($MACHINE, 130m hard auto-delete failsafe)..."
+echo "» Creating ephemeral ARM64 Axion VM $VM_NAME ($MACHINE, 240m hard auto-delete failsafe)..."
 gcloud compute instances create "$VM_NAME" \
   --project="$PROJECT" \
   --zone="$ZONE" \
@@ -40,7 +40,7 @@ gcloud compute instances create "$VM_NAME" \
   --image-project=ubuntu-os-cloud \
   --boot-disk-size=40GB \
   --boot-disk-type=hyperdisk-balanced \
-  --max-run-duration=130m \
+  --max-run-duration=240m \
   --instance-termination-action=DELETE \
   --quiet
 VM_CREATED=1
@@ -57,7 +57,7 @@ echo "» Uploading ARM64 staging bundle ($STAGE_TAR) and runner script..."
 gcloud compute scp --project="$PROJECT" --zone="$ZONE" --quiet \
   "$STAGE_TAR" "$SCRIPT_DIR/run-on-vm-arm64.sh" "${VM_NAME}:/tmp/"
 
-echo "» Executing 12-framework benchmark suite on $VM_NAME (Google Axion ARM64 Neoverse V2 + Local NVMe SSD)..."
+echo "» Executing 13-app benchmark suite on $VM_NAME (Google Axion ARM64 Neoverse V2 + Local NVMe SSD)..."
 gcloud compute ssh "$VM_NAME" --project="$PROJECT" --zone="$ZONE" --quiet \
   --command="sudo bash /tmp/run-on-vm-arm64.sh"
 

@@ -16,7 +16,7 @@ cp -R "$TARVA_ROOT/bench/harness/scripts" "$STAGE/bench/harness/scripts"
 echo "» 2. Copying DB schema, seed, and Docker manifests/tools..."
 cp "$TARVA_ROOT/bench/db/schema.sql" "$TARVA_ROOT/bench/db/seed.sql" "$STAGE/bench/db/"
 cp -R "$TARVA_ROOT/bench/docker/tools" "$STAGE/bench/docker/tools"
-cp "$TARVA_ROOT/bench/docker/rust-builder.Dockerfile" "$TARVA_ROOT/bench/docker/rust.Dockerfile" "$STAGE/bench/docker/"
+cp "$TARVA_ROOT/bench/docker/rust-builder.Dockerfile" "$TARVA_ROOT/bench/docker/rust.Dockerfile" "$TARVA_ROOT/bench/docker/perry-builder.Dockerfile" "$STAGE/bench/docker/"
 cp "$TARVA_ROOT/bench/gcp/manifests/"*.json "$STAGE/bench/gcp/manifests/"
 
 echo "» 3. Cross-compiling Go apps (seroni-go, laravel-go) for linux/arm64..."
@@ -60,6 +60,13 @@ echo "» 5. Building & staging TypeScript bundles (Tarva TS & Seroni TS for Bun 
 mkdir -p "$STAGE/bench/apps/tarva-ts/out/docker-bun-aot" "$STAGE/bench/apps/tarva-ts/out/docker-node"
 cp -Rp "$TARVA_ROOT/bench/apps/tarva-ts/out/docker-bun-aot/." "$STAGE/bench/apps/tarva-ts/out/docker-bun-aot/"
 cp -Rp "$TARVA_ROOT/bench/apps/tarva-ts/out/docker-node/." "$STAGE/bench/apps/tarva-ts/out/docker-node/"
+
+# The app with its packages, for Perry to compile on the VM.
+mkdir -p "$STAGE/bench/apps/tarva-ts/perry-src"
+rsync -aL --exclude='uWebSockets.js' --exclude='.cache' --exclude='.bin' \
+  "$TARVA_ROOT/bench/apps/tarva-ts/package.json" "$TARVA_ROOT/bench/apps/tarva-ts/tsconfig.json" \
+  "$TARVA_ROOT/bench/apps/tarva-ts/src" "$TARVA_ROOT/bench/apps/tarva-ts/node_modules" \
+  "$STAGE/bench/apps/tarva-ts/perry-src/"
 
 mkdir -p "$STAGE/bench/apps/seroni-ts/out/docker-bun-aot" "$STAGE/bench/apps/seroni-ts/out/docker-node"
 cp -Rp "$TARVA_ROOT/bench/apps/seroni-ts/out/docker-bun-aot/." "$STAGE/bench/apps/seroni-ts/out/docker-bun-aot/"
