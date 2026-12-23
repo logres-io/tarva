@@ -235,7 +235,7 @@ pub layer StartSession(config: SessionConfig): http.App needs { http.App, Sessio
 
 /// Middleware, inside [[StartSession]]: a request that changes state must come from this origin
 /// (`Sec-Fetch-Site: same-origin`) or carry the session's token in `X-CSRF-TOKEN`, `X-XSRF-TOKEN`
-/// or a JSON body's `_token`. Otherwise 419. The token goes out in a readable `XSRF-TOKEN` cookie.
+/// or a form or JSON body's `_token`. Otherwise 419. The token goes out in a readable `XSRF-TOKEN` cookie.
 /// A request with a bearer token is let through, since a browser never adds one by itself.
 pub layer VerifyCsrf(config: SessionConfig): http.App needs { http.App, Session } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
@@ -263,6 +263,10 @@ priv fn csrf_allows(req: http.Request, expected: str) -> bool {
 }
 
 priv fn body_token(req: http.Request) -> Option<str> {
+    if (req.header("Content-Type") ?? "").starts_with("application/x-www-form-urlencoded") {
+        let text = std.bytes.to_str(req.body_bytes()) ?? ""
+        return http.Form.get_cloned(http.Form.parse(text), "_token")
+    }
     let value: Option<std.json.Value> = try std.json.Value.parse_bytes(req.body_bytes())
     let .Some(body) = value else { return .None }
     let .Some(token) = body.get_view("_token") else { return .None }

@@ -8,14 +8,15 @@ compatibility promise, and its cryptography and TLS are unaudited. **Do not use 
 |---|---|
 | `tarva/` | The framework package, over Blood's own `http` and `sql` packages |
 | `apps/posts/` | The posts API that [`bench/`](../bench/README.md) measures on every port |
-| `apps/accounts/` | Register, log in and log out: sessions, CSRF and passwords |
+| `apps/accounts/` | Register, log in and log out: sessions, CSRF and passwords, as JSON on PostgreSQL, with queued and scheduled jobs |
+| `apps/notes/` | Pages, forms, a login and migrations on SQLite, so it needs no other server |
 
 ## Run it
 
 ```sh
 # Install Blood (macOS 15+ on Apple Silicon, or Linux), then from this directory:
 blood check && blood test
-DATABASE_URL=postgres://postgres@127.0.0.1:55432/bench_tarva_blood HTTP_PORT=8000 blood run posts.main
+blood run notes.main   # http://localhost:8000
 ```
 
 `workspace.blood` pins the compiler. `blood` downloads that version if you have another.
@@ -50,6 +51,14 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 | Sessions | `tarva.Session`, kept in the database by `tarva.DatabaseSession` and `tarva.StartSession` |
 | CSRF protection | `tarva.VerifyCsrf`, listed before `StartSession` |
 | Auth | `tarva.login(id)`, `logout()`, `user_id()`, `require_user<User>()` (401) |
+| Guarded route groups | `@http.mount` a second service, and call `tarva.require_login` first |
+| Policies | A function of the user and the model, with `tarva.authorize(owns(user_id, note))?` (403) |
+| Forms | `tarva.Input.form`, `validate_or_back(path)`, `old(field)`, `field_error(field)`, `csrf_field` |
+| Views | Blood's `http.HtmlBuf`, which escapes text and attributes |
+| Migrations | `sql.migrate` with a list of `sql.Migration` |
+| Rate limits | `tarva.throttle(key, max, seconds)` (429) and `clear_attempts(key)` |
+| Queues | `tarva.dispatch(name, payload)`, a `tarva.Jobs` layer, and `run_queue_worker` |
+| Scheduler | `tarva.run_due` with a list of `tarva.Scheduled` cron lines, in UTC |
 | Password hashing | `tarva.hash_password`, `check_password`: Argon2id, compatible with the TypeScript port on Bun |
 | Fakes in tests | Provide another layer: `sql.sqlite.Memory`, `std.sys.Clock.Fixed` |
 
@@ -62,15 +71,19 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
   concurrency on Linux.
 - **A dropped database connection costs one 500.** The pool notices when a query fails on it. Set
   `test_on_checkout` in `sql.pg.PoolConfig` to check first, for one more round trip per query.
-- **Middleware wraps a whole app.** There are no per-route middleware or named groups yet.
 - **Every visitor without a session cookie adds a row** to `tarva_sessions`, so keep `StartSession`
   off a public API and run `tarva.prune_sessions()` on a schedule.
 - **Two requests that change one session at once**: the later save wins, as in Laravel. A logout
   always wins.
-- **Logins are not rate limited** yet, and there is no "remember me", password reset or email check.
+- **Rate limits cannot use the client's address**, which Blood's server does not pass on. A limit
+  per email also lets anyone who knows an address hold up its logins for a minute at a time.
+- **A job may run twice**, after its worker dies or when it takes over 90 seconds. Run workers in
+  their own process, since a trap in a job ends it.
+- **There is no mail**, so no password resets or email checks, and no "remember me".
+- **Middleware wraps a whole app**; a group adds its own checks where it is mounted. Error pages are
+  JSON, for browsers too.
 - Session cookies are `Secure`. Over plain HTTP, other than `localhost`, set
   `SESSION_SECURE_COOKIE=false`.
 - Building on Linux needs Clang 19 or later, though Blood asks for 16: 0.0.19 emits an LLVM
   intrinsic without declaring it.
-- Not started: policies, queues, mail, events, views, relations beyond `find_many`, and
-  `tarva new --blood`.
+- Not started: mail, events, caching, file storage, broadcasting and relations beyond `find_many`.

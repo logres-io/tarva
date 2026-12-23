@@ -40,6 +40,21 @@ pub fn serve_worker(config: ServerConfig, stop: std.sync.Atomic<bool>) needs { h
     http.serve_on(listener, options, { _ => if stop.load(.Acquire) { http.TickAction.Stop } else { http.TickAction.Continue } })?
 }
 
+/// Serves the provided app on this thread until Ctrl-C or SIGTERM: all an app with one worker needs.
+/// Fails if another process has the port.
+pub fn serve(config: ServerConfig) needs { http.App, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals } fails { std.sys.IoError, http.RouteConflict } {
+    let signals = watch_signals()?
+    defer { std.sys.SignalWatcher.close(move signals) ?? () }
+    let address = if config.any_address { http.ANY_ADDR } else { http.LOOPBACK }
+    let listener = http.listen_on(address, config.port)?
+    defer { std.sys.Net.close(move listener) ?? () }
+    let options = http.ServeOptions { tick_ms: .Some(100) }
+    http.serve_on(listener, options, { _ => {
+        let waited = (try std.sys.Signals.wait(signals, .Some(0))).ok() ?? .None
+        if waited is .Some(_) { http.TickAction.Stop } else { http.TickAction.Continue }
+    } })?
+}
+
 /// Watches for Ctrl-C and SIGTERM. Open this before starting any worker: on Linux a thread that is
 /// already running keeps the default action, which ends the process without draining.
 pub fn watch_signals() -> std.sys.SignalWatcher needs { std.sys.Signals } fails { std.sys.IoError } {

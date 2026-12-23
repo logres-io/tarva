@@ -1,0 +1,33 @@
+/// Serves the app. Settings: `DATABASE_PATH`, `HTTP_HOST`, `HTTP_PORT`, `LOG_REQUESTS` and
+/// `SESSION_*`. SQLite allows one writer, so there is one worker.
+namespace notes
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null, log.Stderr(log.Stderr.Config { min_level: .Warn }) } {
+        let path = tarva.env("DATABASE_PATH", "storage/notes.db")
+        try { run(path)?; 0 } catch {
+            Stopped { reason } => { std.sys.Stdio.eprintln("notes: $reason"); 1 },
+            _ => { std.sys.Stdio.eprintln("notes: cannot open the database $path"); 1 },
+        }
+    }
+}
+
+/// Why the app could not start.
+priv struct Stopped { reason: str }
+
+priv fn run(path: str) needs {
+    std.Log, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.sys.Stdio,
+} fails { sql.Error, Stopped } {
+    let config = tarva.ServerConfig.from_env()
+    let session = tarva.SessionConfig.from_env()
+    provide { sql.sqlite.Open(path, sql.sqlite.OpenOptions {}) } {
+        migrate() catch { e => fail Stopped { reason: "cannot update the database: $e" } }
+        provide { tarva.DatabaseSession(session), WebLive, Web.App, tarva.VerifyCsrf(session), tarva.StartSession(session), tarva.JsonErrors, tarva.RequestLog } {
+            std.sys.Stdio.eprintln("Listening on http://localhost:${config.port}")
+            try { tarva.serve(config)? } catch {
+                std.sys.IoError { kind, .. } => fail Stopped { reason: "cannot serve on port ${config.port}: $kind" },
+                _ => fail Stopped { reason: "two routes conflict" },
+            }
+        }
+    }
+}

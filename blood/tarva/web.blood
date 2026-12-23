@@ -1,0 +1,84 @@
+/// Pages: redirects, forms that come back with their errors and old input, and pages behind a
+/// login. Build the HTML itself with `http.HtmlBuf`, which escapes text and attributes.
+namespace tarva
+
+priv const ERRORS_KEY: str = "_errors"
+priv const OLD_KEY: str = "_old"
+priv const INTENDED_KEY: str = "_intended"
+
+/// A `303` to `path` on this site. Anything else, such as a URL from user input, goes to `/`.
+pub fn redirect(path: str) -> http.Response {
+    http.Response.empty(303).with_header("Location", if is_local_path(path) { path.clone() } else { "/" })
+}
+
+/// Whether a browser would stay on this site: one leading `/`, and nothing it could read as a host.
+priv fn is_local_path(path: str) -> bool {
+    if !path.starts_with("/") || path.starts_with("//") { return false }
+    for i in 0..path.len() {
+        let b = path.byte(i)
+        // Browsers read `\` as `/`, and drop tabs and newlines.
+        if b == '\\' || b <= ' ' || b >= 127 { return false }
+    }
+    true
+}
+
+/// Answers a failed form by sending the browser back to `path`. The page there reads the errors
+/// with [[field_error]] and what was typed with [[old]], passwords excepted. Does nothing when
+/// every rule passed.
+pub fn Input.validate_or_back(input: Input, path: str) needs { Session } fails { http.Answered } {
+    if input.errors().len == 0 { return }
+    let messages: Map<str, str> = Map.new()
+    for e in input.errors() {
+        if !messages.contains(e.field) { messages.insert(e.field.clone(), e.message.clone()) }
+    }
+    let typed: Map<str, str> = Map.new()
+    for (name, value): (str, str) in form_fields(input) {
+        if !name.contains("password") && name != "_token" { typed.insert(name.clone(), value.clone()) }
+    }
+    Session.flash(ERRORS_KEY, std.json.encode(messages))
+    Session.flash(OLD_KEY, std.json.encode(typed))
+    fail http.Answered { answer: redirect(path) }
+}
+
+/// The first error for `field` from the form just sent, if it had one.
+pub fn field_error(field: str) -> Option<str> needs { Session } { flashed_field(ERRORS_KEY, field) }
+
+/// What was typed into `field` of the form just sent, or "".
+pub fn old(field: str) -> str needs { Session } { flashed_field(OLD_KEY, field) ?? "" }
+
+priv fn flashed_field(key: str, field: str) -> Option<str> needs { Session } {
+    let .Some(text) = Session.get(key) else { return .None }
+    let fields: Map<str, str> = std.json.decode<Map<str, str>>(text) catch { _ => return .None }
+    fields.get_cloned(field)
+}
+
+/// The hidden field that lets a form through [[VerifyCsrf]]. Put one in every form that posts.
+pub fn csrf_field(mut html: http.HtmlBuf) needs { Session } {
+    let token = Session.token()
+    html.void_elem("input", [("type", "hidden"), ("name", "_token"), ("value", token)])
+}
+
+/// The logged-in user's id. A guest is sent to `login_path`, and [[redirect_intended]] brings them
+/// back to the page they asked for.
+pub fn require_login(req: http.Request, login_path: str) -> i64 needs { Session } fails { http.Answered } {
+    if user_id() is .Some(id) { return id }
+    if req.method() is .Get {
+        let path = std.bytes.to_str(req.path()) ?? "/"
+        let query = std.bytes.to_str(req.query()) ?? ""
+        Session.put(INTENDED_KEY, if query.len() == 0 { path } else { "$path?$query" })
+    }
+    fail http.Answered { answer: redirect(login_path) }
+}
+
+/// After a login: to the page the guest asked for, or to `fallback`.
+pub fn redirect_intended(fallback: str) -> http.Response needs { Session } {
+    let target = Session.get(INTENDED_KEY) ?? fallback.clone()
+    Session.forget(INTENDED_KEY)
+    redirect(target)
+}
+
+/// Answers 403 unless `allowed`. A policy is a function of the user and the model:
+/// `tarva.authorize(owns(user_id, note))?`.
+pub fn authorize(allowed: bool) fails { http.Answered } {
+    if !allowed { fail forbidden() }
+}

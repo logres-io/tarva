@@ -1,0 +1,13 @@
+/// Private notes: pages, forms, a login and a database file. It needs no other server.
+Package {
+    name: "notes"
+    version: "0.1.0"
+    entry: "notes.main"
+    deps: [
+        Dep { name: "tarva", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] },
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
+        Dep { name: "log", source: .Blood, caps: [.Clock, .Env, .Fs, .Stdio] },
+        Dep { name: "sql", source: .Blood, caps: [.Clock] },
+        Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] },
+    ]
+}

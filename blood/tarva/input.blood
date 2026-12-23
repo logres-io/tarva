@@ -18,6 +18,21 @@ pub fn Input.json(body: [u8]) -> Input fails { http.Answered } {
     Input { value, errors: [] }
 }
 
+/// Reads a form body (`application/x-www-form-urlencoded`). The last of a repeated field counts.
+pub fn Input.form(body: [u8]) -> Input fails { http.Answered } {
+    let text = std.bytes.to_str(body) ?? fail abort(400, "Malformed form.")
+    let fields: Map<str, str> = Map.new()
+    for (name, value): (str, str) in http.Form.parse(text) { fields.insert(name.clone(), value.clone()) }
+    let value = std.json.Value.parse(std.json.encode(fields)) ?? fail abort(400, "Malformed form.")
+    Input { value, errors: [] }
+}
+
+/// The input's string fields.
+priv fn form_fields(input: Input) -> Vec<(str, str)> {
+    let fields: Map<str, str> = std.json.decode<Map<str, str>>(std.json.encode(input.value)) catch { _ => return [] }
+    fields.entries()
+}
+
 /// Records `message` against `field`, for rules this module does not have.
 pub fn Input.error(mut input: Input, field: str, message: str) {
     input.errors.push(FieldError { field: field.clone(), message: message.clone() })
