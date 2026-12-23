@@ -124,6 +124,18 @@ test "eager loading helpers" {
 test "timestamps read from SQL and write as ISO 8601" {
     let t: Timestamp = sql.FromVal.from_val(sql.text("2026-01-01 07:00:00"))?
     assert std.json.encode(t) == "\"2026-01-01T07:00:00Z\""
+    for (stored, iso): (str, str) in [
+        ("2026-01-01 07:00:00+00", "2026-01-01T07:00:00Z"),
+        ("2026-01-01 07:00:00.123456+00", "2026-01-01T07:00:00.123456Z"),
+        ("2026-01-01 01:30:00.5+02", "2025-12-31T23:30:00.5Z"),
+        ("2026-01-01 07:00:00-03:30", "2026-01-01T10:30:00Z"),
+        ("2026-01-01T07:00:00Z", "2026-01-01T07:00:00Z"),
+    ] {
+        let read: Timestamp = sql.FromVal.from_val(sql.text(stored))?
+        assert read.to_iso() == iso
+    }
+    let bad: Result<Timestamp, sql.Error> = try sql.FromVal.from_val(sql.text("2026-01-01 07:00:00+zz"))
+    assert bad is .Err(_)
     provide { std.sys.Clock.Fixed } { assert Timestamp.now().to_iso() == "1970-01-01T00:00:00Z" }
 }
 
