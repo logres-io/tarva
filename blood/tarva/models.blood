@@ -1,5 +1,10 @@
-/// Model queries over any struct with `@derive(sql.Table)`. `Post.find(id)`, `Post.update(p)` and
-/// `Post.delete(id)` come from that derive; this module adds what Tarva has on top of them.
+/// Model queries over any struct with `@derive(sql.Table)`. Use these rather than the `Post.find`,
+/// `Post.update` and `Post.delete` of that derive, which know nothing of the columns below.
+///
+/// Three column names are special, when the model has them:
+/// - `created_at` and `updated_at` are filled in, as ISO 8601 text, unless you pass them.
+/// - `deleted_at` makes deletes soft: a deleted row stays, and every query here leaves it out.
+/// - `version` guards [[update_if_version]].
 namespace tarva
 
 // Blood 0.0.20 refuses `T.table()` when `T` has two trait bounds, so each call goes through a
@@ -7,13 +12,25 @@ namespace tarva
 priv fn table_of<T: sql.Table>() -> sql.Query { T.table() }
 priv fn cols_of<T: sql.Table>() -> sql.Query { T.cols() }
 priv fn pk_of<T: sql.Table>() -> str { T.pk_column() }
+priv fn has_column<T: sql.Row>(name: str) -> bool {
+    for c in T.columns() { if c == name { return true } }
+    false
+}
+
+/// What to read `T` from: its table, or for a model that deletes softly the rows that are left. The
+/// databases read through the subquery, so indexes still work.
+priv fn rows_of<T: sql.Table + sql.Row>() -> sql.Query {
+    let table = table_of<T>()
+    if !has_column<T>("deleted_at") { return table }
+    sql"(SELECT * FROM $table WHERE deleted_at IS NULL) AS $table"
+}
 
 // Blood prepares a statement only when its text cannot vary, and counts a quoted name or an `IN`
 // list as varying. These queries have one text per model, so they ask for it with `.Always`.
 
 /// The row with primary key `id`, if there is one.
 pub fn find<T: sql.Table + sql.Row>(id: i64) -> Option<T> needs { sql.Db, std.Log } fails { http.Answered } {
-    let table = table_of<T>()
+    let table = rows_of<T>()
     let cols = cols_of<T>()
     let pk = sql.ident(pk_of<T>())
     sql"SELECT $cols FROM $table WHERE $pk = $id".with_prepare(.Always).query_opt<T>() catch { e => fail db_error(e) }
@@ -24,22 +41,119 @@ pub fn find_or_fail<T: sql.Table + sql.Row>(id: i64) -> T needs { sql.Db, std.Lo
     find<T>(id)? ?? fail not_found()
 }
 
-pub fn exists<T: sql.Table>(id: i64) -> bool needs { sql.Db, std.Log } fails { http.Answered } {
-    let table = table_of<T>()
+pub fn exists<T: sql.Table + sql.Row>(id: i64) -> bool needs { sql.Db, std.Log } fails { http.Answered } {
+    let table = rows_of<T>()
     let pk = sql.ident(pk_of<T>())
     let hit: Option<i64> = sql"SELECT 1 FROM $table WHERE $pk = $id".with_prepare(.Always).scalar_opt<i64>() catch { e => fail db_error(e) }
     hit is .Some(_)
 }
 
 /// Inserts one row and returns it as the database stored it, generated columns included.
-pub fn create<T: sql.Table + sql.Row>(columns: [str], values: [sql.Val]) -> T needs { sql.Db, std.Log } fails { http.Answered } {
+pub fn create<T: sql.Table + sql.Row>(columns: [str], values: [sql.Val]) -> T needs { sql.Db, std.Log, std.sys.Clock } fails { http.Answered } {
     if columns.len == 0 || columns.len != values.len { fail db_error(sql.Error.Usage) }
     let table = table_of<T>()
     let cols = cols_of<T>()
     let names: Vec<sql.Query> = [sql.ident(c) for c in columns]
+    let all: Vec<sql.Val> = [v.clone() for v in values]
+    for stamp in ["created_at", "updated_at"] {
+        if has_column<T>(stamp) && !listed(columns, stamp) {
+            names.push(sql.ident(stamp))
+            all.push(sql.text(Timestamp.now().to_iso()))
+        }
+    }
     let into = sql.join_queries(names, ", ")
-    let row = sql.list(values)
+    let row = sql.list(all)
     sql"INSERT INTO $table ($into) VALUES $row RETURNING $cols".with_prepare(.Always).returning_one<T>() catch { e => fail db_error(e) }
+}
+
+/// Sets `columns` of the row with primary key `id` and returns the whole row, or a 404.
+pub fn update<T: sql.Table + sql.Row>(id: i64, columns: [str], values: [sql.Val]) -> T needs { sql.Db, std.Log, std.sys.Clock } fails { http.Answered } {
+    write<T>(id, columns, values, .None)? ?? fail not_found()
+}
+
+/// Like [[update]], for a model with a `version` column: 409 if the row is no longer at `version`,
+/// because somebody else changed it since it was read. The row moves on to the next version.
+pub fn update_if_version<T: sql.Table + sql.Row>(id: i64, version: i64, columns: [str], values: [sql.Val]) -> T needs { sql.Db, std.Log, std.sys.Clock } fails { http.Answered } {
+    if write<T>(id, columns, values, .Some(version))? is .Some(row) { return row }
+    if exists<T>(id)? { fail abort(409, "The record was changed by someone else.") }
+    fail not_found()
+}
+
+priv fn write<T: sql.Table + sql.Row>(id: i64, columns: [str], values: [sql.Val], version: Option<i64>) -> Option<T> needs { sql.Db, std.Log, std.sys.Clock } fails { http.Answered } {
+    if columns.len == 0 || columns.len != values.len { fail db_error(sql.Error.Usage) }
+    let table = table_of<T>()
+    let cols = cols_of<T>()
+    let pk = sql.ident(pk_of<T>())
+    let sets: Vec<sql.Query> = []
+    for i in 0..columns.len {
+        let name = sql.ident(columns[i])
+        let value = values[i].clone()
+        sets.push(sql"$name = $value")
+    }
+    if has_column<T>("updated_at") && !listed(columns, "updated_at") {
+        let now = Timestamp.now().to_iso()
+        sets.push(sql"updated_at = $now")
+    }
+    let filter = sql"$pk = $id"
+    if has_column<T>("deleted_at") { filter = sql"$filter AND deleted_at IS NULL" }
+    if version is .Some(v) {
+        sets.push(sql.frag("version = version + 1"))
+        filter = sql"$filter AND version = $v"
+    }
+    let changes = sql.join_queries(sets, ", ")
+    sql"UPDATE $table SET $changes WHERE $filter RETURNING $cols".with_prepare(.Always).returning_opt<T>() catch { e => fail db_error(e) }
+}
+
+priv fn listed(names: [str], name: str) -> bool {
+    for n in names { if n == name { return true } }
+    false
+}
+
+/// Deletes the row with primary key `id`, softly if the model has `deleted_at`, or answers 404.
+pub fn delete<T: sql.Table + sql.Row>(id: i64) needs { sql.Db, std.Log, std.sys.Clock } fails { http.Answered } {
+    if !has_column<T>("deleted_at") { return force_delete<T>(id)? }
+    let table = table_of<T>()
+    let pk = sql.ident(pk_of<T>())
+    let now = Timestamp.now().to_iso()
+    let changed = sql"UPDATE $table SET deleted_at = $now WHERE $pk = $id AND deleted_at IS NULL".with_prepare(.Always).exec() catch { e => fail db_error(e) }
+    if changed == 0 { fail not_found() }
+}
+
+/// Removes the row for good, softly deleted or not, or answers 404.
+pub fn force_delete<T: sql.Table>(id: i64) needs { sql.Db, std.Log } fails { http.Answered } {
+    let table = table_of<T>()
+    let pk = sql.ident(pk_of<T>())
+    let changed = sql"DELETE FROM $table WHERE $pk = $id".with_prepare(.Always).exec() catch { e => fail db_error(e) }
+    if changed == 0 { fail not_found() }
+}
+
+/// Brings back a softly deleted row, or answers 404 if there is none with that `id`.
+pub fn restore<T: sql.Table + sql.Row>(id: i64) -> T needs { sql.Db, std.Log } fails { http.Answered } {
+    let table = table_of<T>()
+    let cols = cols_of<T>()
+    let pk = sql.ident(pk_of<T>())
+    let row: Option<T> = sql"UPDATE $table SET deleted_at = NULL WHERE $pk = $id AND deleted_at IS NOT NULL RETURNING $cols".with_prepare(.Always).returning_opt<T>() catch { e => fail db_error(e) }
+    row ?? fail not_found()
+}
+
+/// Rows matching `filter` in `order`, at most `limit`. Build them as for [[paginate]].
+pub fn get<T: sql.Table + sql.Row>(filter: sql.Query, order: sql.Query, limit: i64 = 1000) -> Vec<T> needs { sql.Db, std.Log } fails { http.Answered } {
+    let table = rows_of<T>()
+    let cols = cols_of<T>()
+    sql"SELECT $cols FROM $table $filter $order LIMIT $limit".query_as<T>() catch { e => fail db_error(e) }
+}
+
+/// The first row matching `filter` in `order`.
+pub fn first<T: sql.Table + sql.Row>(filter: sql.Query, order: sql.Query) -> Option<T> needs { sql.Db, std.Log } fails { http.Answered } {
+    let table = rows_of<T>()
+    let cols = cols_of<T>()
+    sql"SELECT $cols FROM $table $filter $order LIMIT 1".query_opt<T>() catch { e => fail db_error(e) }
+}
+
+/// How many rows match `filter`.
+pub fn count<T: sql.Table + sql.Row>(filter: sql.Query) -> i64 needs { sql.Db, std.Log } fails { http.Answered } {
+    let table = rows_of<T>()
+    sql"SELECT count(*) FROM $table $filter".scalar<i64>() catch { e => fail db_error(e) }
 }
 
 /// `ORDER BY column DESC`, newest first. Blood's own `sql.desc` adds `NULLS LAST`, which stops
@@ -60,7 +174,7 @@ priv fn ordered<C: sql.Column>(column: C, direction: str) -> sql.Query {
 /// Every row whose primary key is in `ids`: the query behind an eager-loaded `belongs to`.
 pub fn find_many<T: sql.Table + sql.Row>(ids: [i64]) -> Vec<T> needs { sql.Db, std.Log } fails { http.Answered } {
     if ids.len == 0 { return [] }
-    let table = table_of<T>()
+    let table = rows_of<T>()
     let cols = cols_of<T>()
     let among = one_of(pk_of<T>(), ids)
     sql"SELECT $cols FROM $table WHERE $among".with_prepare(list_prepare()).query_as<T>() catch { e => fail db_error(e) }
@@ -92,10 +206,10 @@ priv struct KeyCount { key: i64, total: i64 }
 
 /// How many rows of `T` have each of `ids` in `column`: a `withCount` in one query. An id with no
 /// rows is not in the map.
-pub fn count_by<T: sql.Table>(column: str, ids: [i64]) -> Map<i64, i64> needs { sql.Db, std.Log } fails { http.Answered } {
+pub fn count_by<T: sql.Table + sql.Row>(column: str, ids: [i64]) -> Map<i64, i64> needs { sql.Db, std.Log } fails { http.Answered } {
     let out: Map<i64, i64> = Map.new()
     if ids.len == 0 { return out }
-    let table = table_of<T>()
+    let table = rows_of<T>()
     let key = sql.ident(column)
     let among = one_of(column, ids)
     let rows = sql"SELECT $key AS key, count(*) AS total FROM $table WHERE $among GROUP BY $key".with_prepare(list_prepare()).query_as<KeyCount>() catch { e => fail db_error(e) }
@@ -120,7 +234,7 @@ pub struct Page<T> {
 /// The count and the rows go to the database together.
 pub fn paginate<T: sql.Table + sql.Row>(filter: sql.Query, order: sql.Query, page: i64, per_page: i64 = 15) -> Page<T> needs { sql.Db, std.Log } fails { http.Answered } {
     if per_page < 1 { fail db_error(sql.Error.Usage) }
-    let table = table_of<T>()
+    let table = rows_of<T>()
     let cols = cols_of<T>()
     let current = if page < 1 { 1 } else { page }
     // An offset too large to compute is past the end of any table.

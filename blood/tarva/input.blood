@@ -120,7 +120,7 @@ pub fn Input.required_int(mut input: Input, field: str) -> i64 {
 }
 
 /// A required id of a row in `T`'s table. The database is asked only when the id is an integer.
-pub fn Input.required_id<T: sql.Table>(mut input: Input, field: str) -> i64 needs { sql.Db, std.Log } fails { http.Answered } {
+pub fn Input.required_id<T: sql.Table + sql.Row>(mut input: Input, field: str) -> i64 needs { sql.Db, std.Log } fails { http.Answered } {
     let id = input.required_int(field)
     if !input.has_error(field) && !exists<T>(id)? {
         input.error(field, "The selected ${label(field)} is invalid.")

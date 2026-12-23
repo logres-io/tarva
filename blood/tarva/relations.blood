@@ -1,0 +1,103 @@
+/// Relations, each loaded for a whole list of models in one or two queries. Nothing loads by itself,
+/// so a loop cannot turn into a query per row. For `belongs to`, use [[find_many]]; for counts,
+/// [[count_by]].
+namespace tarva
+
+/// The rows of `T` that belong to each of `ids` through `column`, in primary key order. An id with
+/// none is not in the map: `comments.lookup(post.id) ?? []`.
+/// `has_many<Comment>("post_id", ids, |c| c.post_id)`
+pub fn has_many<T: sql.Table + sql.Row>(column: str, ids: [i64], key: |T| -> i64 from { key }) -> Map<i64, Vec<T>> needs { sql.Db, std.Log } fails { http.Answered } {
+    let out: Map<i64, Vec<T>> = Map.new()
+    let rows = children<T>(column, ids)?
+    for row in move rows {
+        let id = key(row)
+        out.push_entry<i64, T>(id, move row)
+    }
+    out
+}
+
+priv fn children<T: sql.Table + sql.Row>(column: str, ids: [i64]) -> Vec<T> needs { sql.Db, std.Log } fails { http.Answered } {
+    if ids.len == 0 { return [] }
+    let table = rows_of<T>()
+    let cols = cols_of<T>()
+    let pk = sql.ident(pk_of<T>())
+    let among = one_of(column, ids)
+    sql"SELECT $cols FROM $table WHERE $among ORDER BY $pk".with_prepare(list_prepare()).query_as<T>() catch { e => fail db_error(e) }
+}
+
+@derive(sql.Row, Copy)
+priv struct PivotRow { parent_id: i64, related_id: i64 }
+
+/// A many-to-many relation: `pivot` is the table between, `parent` and `related` its two columns.
+pub struct Pivot { pub table: str, pub parent: str, pub related: str }
+
+/// The rows of `T` joined to each of `ids` through `pivot`, in primary key order.
+/// `belongs_to_many<Tag>(POST_TAGS, ids, |t| t.id)`
+pub fn belongs_to_many<T: sql.Table + sql.Row + std.Clone>(pivot: Pivot, ids: [i64], key: |T| -> i64 from { key }) -> Map<i64, Vec<T>> needs { sql.Db, std.Log } fails { http.Answered } {
+    let out: Map<i64, Vec<T>> = Map.new()
+    let links = pivot_rows(pivot, ids)?
+    let related: Vec<i64> = [l.related_id for l in links]
+    let rows: Map<i64, T> = Map.new()
+    for row in move find_many<T>(related)? {
+        let id = key(row)
+        rows.insert(id, move row)
+    }
+    for link in links {
+        if rows.get_cloned(link.related_id) is .Some(row) { out.push_entry<i64, T>(link.parent_id, move row) }
+    }
+    out
+}
+
+priv fn pivot_rows(pivot: Pivot, ids: [i64]) -> Vec<PivotRow> needs { sql.Db, std.Log } fails { http.Answered } {
+    if ids.len == 0 { return [] }
+    let table = sql.ident(pivot.table)
+    let parent = sql.ident(pivot.parent)
+    let related = sql.ident(pivot.related)
+    let among = one_of(pivot.parent, ids)
+    sql"SELECT $parent AS parent_id, $related AS related_id FROM $table WHERE $among ORDER BY $related".with_prepare(list_prepare()).query_as<PivotRow>() catch { e => fail db_error(e) }
+}
+
+/// Joins `id` to each of `related`, leaving out those already joined. The pivot table needs a
+/// primary key or unique index over its two columns.
+pub fn attach(pivot: Pivot, id: i64, related: [i64]) needs { sql.Db, std.Log } fails { http.Answered } {
+    if related.len == 0 { return }
+    let table = sql.ident(pivot.table)
+    let a = sql.ident(pivot.parent)
+    let b = sql.ident(pivot.related)
+    let rows: Vec<sql.Query> = [sql"($id, $r)" for r in related]
+    let values = sql.join_queries(rows, ", ")
+    let _ = sql"INSERT INTO $table ($a, $b) VALUES $values ON CONFLICT DO NOTHING".exec() catch { e => fail db_error(e) }
+}
+
+/// Unjoins `id` from each of `related`.
+pub fn detach(pivot: Pivot, id: i64, related: [i64]) needs { sql.Db, std.Log } fails { http.Answered } {
+    if related.len == 0 { return }
+    let table = sql.ident(pivot.table)
+    let a = sql.ident(pivot.parent)
+    let among = one_of(pivot.related, related)
+    let _ = sql"DELETE FROM $table WHERE $a = $id AND $among".exec() catch { e => fail db_error(e) }
+}
+
+/// Joins `id` to exactly `related`. Run it in a [[transaction]] if others may change them too.
+pub fn sync(pivot: Pivot, id: i64, related: [i64]) needs { sql.Db, std.Log } fails { http.Answered } {
+    let links = pivot_rows(pivot, [id])?
+    let wanted: Set<i64> = Set.new()
+    for r in related { let _ = wanted.insert(r) }
+    let extra: Vec<i64> = [l.related_id for l in links if !wanted.contains(l.related_id)]
+    detach(pivot, id, extra)?
+    attach(pivot, id, related)?
+}
+
+/// The sum of `amount` over the rows of `T` that have each of `ids` in `column`.
+pub fn sum_by<T: sql.Table + sql.Row>(column: str, amount: str, ids: [i64]) -> Map<i64, i64> needs { sql.Db, std.Log } fails { http.Answered } {
+    let out: Map<i64, i64> = Map.new()
+    if ids.len == 0 { return out }
+    let table = rows_of<T>()
+    let key = sql.ident(column)
+    let value = sql.ident(amount)
+    let among = one_of(column, ids)
+    // PostgreSQL's sum of BIGINT is NUMERIC.
+    let rows = sql"SELECT $key AS key, CAST(COALESCE(sum($value), 0) AS BIGINT) AS total FROM $table WHERE $among GROUP BY $key".with_prepare(list_prepare()).query_as<KeyCount>() catch { e => fail db_error(e) }
+    for r in rows { out.insert(r.key, r.total) }
+    out
+}

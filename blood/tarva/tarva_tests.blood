@@ -9,7 +9,7 @@ priv struct Note {
     @sql.Table(sql_type: "TEXT") created_at: Option<Timestamp>,
 }
 
-priv fn seed(rows: i64) needs { sql.Db, std.Log } fails { http.Answered, sql.Error } {
+priv fn seed(rows: i64) needs { sql.Db, std.Log, std.sys.Clock } fails { http.Answered, sql.Error } {
     sql.exec_script("CREATE TABLE notes(id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, text TEXT NOT NULL, created_at TEXT)")?
     for i in 1..=rows {
         let _ = create<Note>(["owner_id", "text"], [sql.int(i % 3), sql.text("note $i")])?
@@ -29,7 +29,7 @@ priv service Notes {
     fn broken() -> Note fails { http.Answered }
 }
 
-priv layer NotesLive: Notes needs { sql.Db, std.Log } {
+priv layer NotesLive: Notes needs { sql.Db, std.Log, std.sys.Clock } {
     fn show(note: str) -> Note fails { http.Answered } { find_or_fail<Note>(route_id(note)?)? }
 
     fn store(body: [u8]) -> Note fails { http.Answered } {
@@ -50,11 +50,11 @@ priv fn body_of(res: http.Response) -> str {
 }
 
 test "find_or_fail returns the row or answers 404" {
-    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, NotesLive, Notes.App, JsonErrors } {
+    provide { std.sys.Clock.Fixed, std.Log.Null, sql.sqlite.Memory, NotesLive, Notes.App, JsonErrors } {
         seed(2)?
         let found = http.call(.Get, "/notes/2")
         assert found.status == 200
-        assert body_of(found) == r#"{"id":2,"owner_id":2,"text":"note 2","created_at":null}"#
+        assert body_of(found) == r#"{"id":2,"owner_id":2,"text":"note 2","created_at":"1970-01-01T00:00:00Z"}"#
         for path in ["/notes/99", "/notes/abc", "/notes/99999999999999999999", "/nowhere"] {
             let missing = http.call(.Get, path)
             assert missing.status == 404
@@ -127,13 +127,13 @@ test "timestamps read from SQL and write as ISO 8601" {
     provide { std.sys.Clock.Fixed } { assert Timestamp.now().to_iso() == "1970-01-01T00:00:00Z" }
 }
 
-priv fn add_then(fail_after: bool) -> i64 needs { sql.Db, std.Log } fails { http.Answered } {
+priv fn add_then(fail_after: bool) -> i64 needs { sql.Db, std.Log, std.sys.Clock } fails { http.Answered } {
     let made = create<Note>(["owner_id", "text"], [sql.int(1), sql.text("in tx")])?
     if fail_after { fail forbidden() }
     made.id
 }
 
-priv fn add_in_tx(fail_after: bool) -> i64 needs { sql.Db, std.Log } fails { http.Answered } {
+priv fn add_in_tx(fail_after: bool) -> i64 needs { sql.Db, std.Log, std.sys.Clock } fails { http.Answered } {
     transaction<i64>(|tx: u64| -> i64 { provide { sql.InTx(tx) } { add_then(fail_after)? } })?
 }
 

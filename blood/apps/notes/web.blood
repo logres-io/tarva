@@ -88,7 +88,7 @@ pub layer WebLive: Web needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, t
 }
 
 /// The notes of one user, who is logged in.
-pub layer NotesOf(user_id: i64): NoteRoutes needs { sql.Db, std.Log, tarva.Session } {
+pub layer NotesOf(user_id: i64): NoteRoutes needs { std.sys.Clock, sql.Db, std.Log, tarva.Session } {
     fn index() -> http.Response fails { http.Answered } {
         let user = tarva.require_user<User>()?
         notes_page(user, notes_of(user_id)?)
