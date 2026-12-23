@@ -77,6 +77,19 @@ func TestDiscoverTypeScriptProject(t *testing.T) {
 	}
 }
 
+func TestDiscoverBloodProject(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "package.blood"), "Package {\n    name: \"app\"\n    entry: \"app.main\"\n    deps: [\n        Dep {\n            name: \"tarva\"\n        },\n    ]\n}\n")
+	write(t, filepath.Join(root, "lib", "package.blood"), "Package { name: \"lib\" }\n")
+	p, err := Discover(filepath.Join(root, "lib"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.IsBlood() || p.BloodEntry != "app.main" || p.Dir != root {
+		t.Fatalf("got %+v", p)
+	}
+}
+
 func write(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

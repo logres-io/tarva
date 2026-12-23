@@ -19,6 +19,10 @@ blood check && blood test
 blood run notes.main   # http://localhost:8000
 ```
 
+To start a project of your own, run `tarva new my-app --blood` with the CLI in this branch
+([`cli/`](../cli)), then `blood pkg lock` and `tarva dev`. It copies `apps/notes`, so after changing
+that app run `cp blood/apps/notes/{main,models,views,web,web_tests}.blood cli/internal/scaffold/blood/`.
+
 `workspace.blood` pins the compiler. `blood` downloads that version if you have another.
 
 ## What an app looks like

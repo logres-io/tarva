@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -17,11 +18,13 @@ import (
 
 // Project describes a discovered Tarva application (Java/Gradle or TypeScript/Node/Bun).
 type Project struct {
-	// Kind is "java" or "typescript".
+	// Kind is "java", "typescript" or "blood".
 	Kind string
 	// TSRuntime is "bun" or "node" for TypeScript projects.
 	TSRuntime string
-	// Dir is the module directory containing build.gradle(.kts) or package.json.
+	// BloodEntry is the program to build, such as "app.main", for Blood projects.
+	BloodEntry string
+	// Dir is the module directory containing build.gradle(.kts), package.json or package.blood.
 	Dir string
 	// GradleRoot is the directory containing settings.gradle(.kts) and ./gradlew (Java only).
 	GradleRoot string
@@ -32,6 +35,11 @@ type Project struct {
 // IsTypeScript reports whether this project is a Tarva TypeScript application.
 func (p *Project) IsTypeScript() bool {
 	return p.Kind == "typescript"
+}
+
+// IsBlood reports whether this project is a Tarva Blood application.
+func (p *Project) IsBlood() bool {
+	return p.Kind == "blood"
 }
 
 // Discover walks upward from startDir to locate the nearest Tarva application directory
@@ -73,7 +81,31 @@ func Discover(startDir string) (*Project, error) {
 		}, nil
 	}
 
-	return nil, fmt.Errorf("not inside a Tarva project (no build.gradle.kts or @tarva/* package.json found above %s)", abs)
+	if bloodDir, entry := findBloodDir(abs); bloodDir != "" {
+		return &Project{Kind: "blood", BloodEntry: entry, Dir: bloodDir}, nil
+	}
+
+	return nil, fmt.Errorf("not inside a Tarva project (no build.gradle.kts, @tarva/* package.json or Tarva package.blood found above %s)", abs)
+}
+
+var (
+	bloodUsesTarvaRe = regexp.MustCompile(`Dep\s*\{\s*name:\s*"tarva"`)
+	bloodEntryRe     = regexp.MustCompile(`(?m)^\s*entry:\s*"([^"]+)"`)
+)
+
+// findBloodDir returns the nearest folder whose package.blood depends on tarva and has an entry.
+func findBloodDir(start string) (string, string) {
+	for dir := start; ; dir = filepath.Dir(dir) {
+		if raw, err := os.ReadFile(filepath.Join(dir, "package.blood")); err == nil {
+			entry := bloodEntryRe.FindSubmatch(raw)
+			if entry != nil && bloodUsesTarvaRe.Match(raw) {
+				return dir, string(entry[1])
+			}
+		}
+		if filepath.Dir(dir) == dir {
+			return "", ""
+		}
+	}
 }
 
 func findTypeScriptDir(start string) (string, string) {

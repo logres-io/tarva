@@ -69,6 +69,7 @@ func cmdNew(args []string, stdout, stderr io.Writer) int {
 	datastar := fs.Bool("datastar", false, "Use the zero-Node Datastar 1.0.5 + Tarva UI Kit starter")
 	auth := fs.Bool("auth", false, "Include login, register, password reset, and dashboard starter pages")
 	tsFlag := fs.Bool("ts", false, "Create a Tarva TypeScript project (Bun / Node.js)")
+	bloodFlag := fs.Bool("blood", false, "Create an experimental Tarva Blood project")
 	tsRuntime := fs.String("runtime", "bun", "TypeScript runtime when --ts is set: bun or node")
 	tarvaDir := fs.String("tarva-dir", "", "Local Tarva repository path for includeBuild / TS packages")
 	force := fs.Bool("force", false, "Allow scaffolding into a non-empty directory")
@@ -84,7 +85,8 @@ func cmdNew(args []string, stdout, stderr io.Writer) int {
 				args[i] == "--svelte" || args[i] == "-svelte" ||
 				args[i] == "--datastar" || args[i] == "-datastar" ||
 				args[i] == "--auth" || args[i] == "-auth" ||
-				args[i] == "--ts" || args[i] == "-ts"
+				args[i] == "--ts" || args[i] == "-ts" ||
+				args[i] == "--blood" || args[i] == "-blood"
 			if !strings.Contains(args[i], "=") && !isBoolFlag && i+1 < len(args) {
 				i++
 				flagArgs = append(flagArgs, args[i])
@@ -97,8 +99,36 @@ func cmdNew(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if len(positional) != 1 {
-		fmt.Fprintln(stderr, "Usage: tarva new <project-name> [--ts --runtime=bun|node] [--package=app] [--database=sqlite|postgres] [--frontend=react|vue|svelte|datastar|--vue|--svelte|--datastar] [--auth] [--tarva-dir=<path>] [--force]")
+		fmt.Fprintln(stderr, "Usage: tarva new <project-name> [--ts --runtime=bun|node | --blood] [--package=app] [--database=sqlite|postgres] [--frontend=react|vue|svelte|datastar|--vue|--svelte|--datastar] [--auth] [--tarva-dir=<path>] [--force]")
 		return 2
+	}
+
+	if *tsFlag && *bloodFlag {
+		fmt.Fprintln(stderr, "Error: choose one of --ts and --blood")
+		return 2
+	}
+	if *bloodFlag {
+		res, err := scaffold.CreateBlood(scaffold.Options{
+			Name:      positional[0],
+			TargetDir: positional[0],
+			Database:  *db,
+			TarvaDir:  *tarvaDir,
+			Force:     *force,
+		})
+		if err != nil {
+			fmt.Fprintf(stderr, "Error: %v\n", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "Created experimental Tarva Blood project %q at %s\n", res.AppName, res.Dir)
+		fmt.Fprintf(stdout, "\nNext steps:\n  cd %s\n", positional[0])
+		if _, err := findBlood(); err != nil {
+			fmt.Fprintf(stdout, "  # %v\n", err)
+		}
+		fmt.Fprintf(stdout, "  blood pkg lock     # fetch and pin the packages\n")
+		fmt.Fprintf(stdout, "  tarva dev          # start the server, rebuilding on changes\n")
+		fmt.Fprintf(stdout, "  tarva test         # run tests\n")
+		fmt.Fprintf(stdout, "  tarva build        # compile a standalone binary\n")
+		return 0
 	}
 
 	if *tsFlag {
@@ -188,6 +218,17 @@ func cmdDev(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if proj.IsTypeScript() {
 		return runTypeScriptDev(ctx, proj, *host, *port, stdout, stderr)
 	}
+	if proj.IsBlood() {
+		blood, err := findBlood()
+		if err == nil {
+			err = dev.RunBlood(ctx, proj, blood, dev.Options{Host: *host, Port: *port}, stdout, stderr)
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "Error: %v\n", err)
+			return 1
+		}
+		return 0
+	}
 	j, err := jdk.Ensure(ctx, jdk.Options{AutoInstall: true, Stderr: stderr})
 	if err != nil {
 		fmt.Fprintf(stderr, "Error: %v\n", err)
@@ -214,6 +255,9 @@ func cmdTest(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	}
 	if proj.IsTypeScript() {
 		return runTypeScriptTest(ctx, proj, args, stdin, stdout, stderr)
+	}
+	if proj.IsBlood() {
+		return runBlood(ctx, proj, append([]string{"test"}, args...), stdin, stdout, stderr)
 	}
 	j, err := jdk.Ensure(ctx, jdk.Options{AutoInstall: true, Stderr: stderr})
 	if err != nil {
@@ -244,6 +288,9 @@ func cmdBuild(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 	}
 	if proj.IsTypeScript() {
 		return runTypeScriptBuild(ctx, proj, args, stdin, stdout, stderr)
+	}
+	if proj.IsBlood() {
+		return runBloodBuild(ctx, proj, args, stdin, stdout, stderr)
 	}
 	j, err := jdk.Ensure(ctx, jdk.Options{AutoInstall: true, Stderr: stderr})
 	if err != nil {
@@ -531,14 +578,65 @@ func runTypeScriptBuild(ctx context.Context, proj *project.Project, args []strin
 	return 0
 }
 
+// findBlood returns the Blood compiler: the one on PATH, or where its installer puts it.
+func findBlood() (string, error) {
+	if path, err := exec.LookPath("blood"); err == nil {
+		return path, nil
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		path := filepath.Join(home, ".blood", "bin", "blood")
+		if st, err := os.Stat(path); err == nil && !st.IsDir() {
+			return path, nil
+		}
+	}
+	return "", fmt.Errorf("Blood is not installed: see https://blood-lang.org")
+}
+
+func runBlood(ctx context.Context, proj *project.Project, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	blood, err := findBlood()
+	if err != nil {
+		fmt.Fprintf(stderr, "Error: %v\n", err)
+		return 1
+	}
+	cmd := exec.CommandContext(ctx, blood, args...)
+	cmd.Dir = proj.Dir
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+	if err := cmd.Run(); err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			return ee.ExitCode()
+		}
+		fmt.Fprintf(stderr, "Error: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func runBloodBuild(ctx context.Context, proj *project.Project, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("build", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	out := fs.String("out", filepath.Join("dist", filepath.Base(proj.Dir)), "Output path of the binary")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	target := *out
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(proj.Dir, target)
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		fmt.Fprintf(stderr, "Error: %v\n", err)
+		return 1
+	}
+	return runBlood(ctx, proj, []string{"build", "--release", proj.BloodEntry, "-o", target}, stdin, stdout, stderr)
+}
+
 func printUsage(w io.Writer) {
 	fmt.Fprint(w, `tarva — Tarva CLI (Java 27 & TypeScript)
 
 Usage:
-  tarva new <name> [options]     Create a new Tarva project (--ts --runtime=bun|node, --datastar, --vue, --svelte, --auth)
+  tarva new <name> [options]     Create a new Tarva project (--ts --runtime=bun|node, --blood, --datastar, --vue, --svelte, --auth)
   tarva dev [options]            Run server with watch, incremental compile & auto-restart
   tarva test [filter...]         Run the test suite (JUnit 6 for Java, bun test / node --test for TS)
-  tarva build [options]          Compile, or package (Java: --bundle [--aot], --native [--pgo]; TS: --target=node|bun|bun-aot)
+  tarva build [options]          Compile, or package (Java: --bundle [--aot], --native [--pgo]; TS: --target=node|bun|bun-aot; Blood: --out)
   tarva doctor                   Inspect JDK 27, Bun, Node, Gradle, and detected project
   tarva jdk [--install]          Show or install cached Eclipse Temurin 27 JDK
   tarva cache:clear              Clear the cached runtime classpath
