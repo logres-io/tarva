@@ -1,33 +1,76 @@
-/// Serves the app. Settings: `DATABASE_PATH`, `HTTP_HOST`, `HTTP_PORT`, `LOG_REQUESTS` and
-/// `SESSION_*`. SQLite allows one writer, so there is one worker.
+/// The app and its console commands. Settings: `DATABASE_PATH`, `HTTP_HOST`, `HTTP_PORT`,
+/// `LOG_REQUESTS`, `SESSION_*`, and `MAIL_HOST`, `MAIL_PORT` and `MAIL_FROM_ADDRESS`. SQLite allows
+/// one writer, so there is one worker.
 namespace notes
+
+priv const USAGE: str = "commands: serve, migrate, db:seed, route:list, queue:work, queue:failed, queue:retry ID, schedule:work, schedule:run"
 
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null, log.Stderr(log.Stderr.Config { min_level: .Warn }) } {
         let path = tarva.env("DATABASE_PATH", "storage/notes.db")
         try { run(path)?; 0 } catch {
             Stopped { reason } => { std.sys.Stdio.eprintln("notes: $reason"); 1 },
-            _ => { std.sys.Stdio.eprintln("notes: cannot open the database $path"); 1 },
+            _ => { std.sys.Stdio.eprintln("notes: cannot use the database $path"); 1 },
         }
     }
 }
 
-/// Why the app could not start.
+/// Why the command could not start or finish.
 priv struct Stopped { reason: str }
 
 priv fn run(path: str) needs {
-    std.Log, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.sys.Stdio,
+    std.Log, std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.sys.Stdio,
 } fails { sql.Error, Stopped } {
-    let config = tarva.ServerConfig.from_env()
-    let session = tarva.SessionConfig.from_env()
     provide { sql.sqlite.Open(path, sql.sqlite.OpenOptions {}) } {
         migrate() catch { e => fail Stopped { reason: "cannot update the database: $e" } }
-        provide { tarva.DatabaseSession(session), WebLive, Web.App, tarva.VerifyCsrf(session), tarva.StartSession(session), tarva.JsonErrors, tarva.RequestLog } {
-            std.sys.Stdio.eprintln("Listening on http://localhost:${config.port}")
-            try { tarva.serve(config)? } catch {
-                std.sys.IoError { kind, .. } => fail Stopped { reason: "cannot serve on port ${config.port}: $kind" },
-                _ => fail Stopped { reason: "two routes conflict" },
-            }
+        match tarva.command() {
+            "serve" => serve()?,
+            "migrate" => std.sys.Stdio.eprintln("The database is up to date"),
+            "db:seed" => {
+                seed() catch { _ => fail Stopped { reason: "cannot seed the database" } }
+                std.sys.Stdio.eprintln("Seeded")
+            },
+            "route:list" => list_routes() catch { _ => fail Stopped { reason: "two routes conflict" } },
+            other => work(other)?,
         }
+    }
+}
+
+priv fn serve() needs {
+    sql.Db, std.Log, std.sys.Clock, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.sys.Stdio,
+} fails { Stopped } {
+    let config = tarva.ServerConfig.from_env()
+    let session = tarva.SessionConfig.from_env()
+    provide { tarva.DatabaseSession(session), WebLive, Web.App, tarva.VerifyCsrf(session), tarva.StartSession(session), tarva.JsonErrors, tarva.RequestLog } {
+        std.sys.Stdio.eprintln("Listening on http://localhost:${config.port}")
+        try { tarva.serve(config)? } catch {
+            std.sys.IoError { kind, .. } => fail Stopped { reason: "cannot serve on port ${config.port}: $kind" },
+            _ => fail Stopped { reason: "two routes conflict" },
+        }
+    }
+}
+
+priv fn list_routes() needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { http.RouteConflict } {
+    provide { tarva.DatabaseSession(tarva.SessionConfig {}), WebLive, Web.App } { tarva.print_routes()? }
+}
+
+/// The queue and schedule commands. Without `MAIL_HOST`, mail is printed instead of sent.
+priv fn work(name: str) needs {
+    sql.Db, std.Log, std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Net, std.sys.Signals, std.sys.Stdio,
+} fails { sql.Error, Stopped } {
+    let known = if tarva.env("MAIL_HOST", "") == "" {
+        provide { tarva.Mailer.Log, AppJobs } { console(name)? }
+    } else {
+        provide { tarva.Mailer.Smtp(tarva.SmtpConfig.from_env()), AppJobs } { console(name)? }
+    }
+    if !known { fail Stopped { reason: "no such command: $name\n$USAGE" } }
+}
+
+priv fn console(name: str) -> bool needs {
+    sql.Db, std.Log, std.sys.Clock, std.sys.Env, std.sys.Signals, std.sys.Stdio, tarva.Jobs,
+} fails { sql.Error, Stopped } {
+    try { tarva.run_command(name, schedule())? } catch {
+        std.sys.IoError { kind, .. } => fail Stopped { reason: "cannot watch for signals: $kind" },
+        _ => ?,
     }
 }

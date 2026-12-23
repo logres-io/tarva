@@ -1,0 +1,23 @@
+namespace notes
+
+/// Background jobs, by name. Queue one with `tarva.dispatch<T>("name", payload)?`, and run them with
+/// `tarva queue:work`.
+pub layer AppJobs: tarva.Jobs needs { sql.Db, std.sys.Clock, tarva.Mailer } {
+    fn handle(name: str, payload: str) fails { tarva.JobFailed, http.Answered } {
+        match name {
+            "welcome" => {
+                let user = tarva.job_payload<User>(payload)?
+                let mail = tarva.Mail { to: user.email.clone(), subject: "Welcome", text: "Hello ${user.name},\n\nYour account is ready.\n" }
+                tarva.Mailer.send(mail) catch { e => fail tarva.JobFailed { reason: e.reason.clone() } }
+            },
+            "prune" => {
+                let _ = tarva.prune_sessions() catch { e => fail tarva.JobFailed { reason: "$e" } }
+                let _ = tarva.prune_rate_limits() catch { e => fail tarva.JobFailed { reason: "$e" } }
+            },
+            _ => fail tarva.JobFailed { reason: "no such job: $name" },
+        }
+    }
+}
+
+/// Jobs that `tarva schedule:work` queues by the clock, in UTC.
+pub fn schedule() -> Vec<tarva.Scheduled> { [tarva.Scheduled { cron: "0 * * * *", job: "prune" }] }

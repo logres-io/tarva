@@ -54,6 +54,7 @@ pub layer WebLive: Web needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, t
         input.validate_or_back("/register")?
         let hash = tarva.hash_password(password)?
         let user = tarva.create<User>(["name", "email", "password"], [sql.text(name), sql.text(email), sql.text(hash)])?
+        tarva.dispatch<User>("welcome", user)?
         tarva.login(user.id)?
         tarva.redirect_intended("/notes")
     }
@@ -105,8 +106,7 @@ pub layer NotesOf(user_id: i64): NoteRoutes needs { std.sys.Clock, sql.Db, std.L
     fn delete(note: str) -> http.Response fails { http.Answered } {
         let found = tarva.find_or_fail<Note>(tarva.route_id(note)?)?
         tarva.authorize(owns(user_id, found))?
-        let id = found.id
-        let _ = sql"DELETE FROM notes WHERE id = $id".exec() catch { e => fail tarva.db_error(e) }
+        tarva.delete<Note>(found.id)?
         tarva.redirect("/notes")
     }
 }

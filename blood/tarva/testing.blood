@@ -15,6 +15,9 @@ pub fn Browser.acting_as(user_id: i64, config: SessionConfig = SessionConfig {})
     b
 }
 
+/// Stops sending the CSRF token, as a form on another site would.
+pub fn Browser.forget_token(mut b: Browser) { b.last_token = "" }
+
 pub fn Browser.get(mut b: Browser, path: str) -> http.Response needs { http.App } { b.send(.Get, path, "", "") }
 
 /// Sends `value` as JSON.

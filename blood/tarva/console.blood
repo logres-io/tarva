@@ -1,0 +1,80 @@
+/// Console commands: what `tarva migrate` or `./my-app queue:work` runs inside the app.
+namespace tarva
+
+/// The command the app was started with, or `serve`.
+pub fn command() -> str needs { std.sys.Env } { std.sys.Env.arg(0) ?? "serve" }
+
+/// Runs the commands that every app with a queue has: `queue:work`, `queue:failed`,
+/// `queue:retry ID`, `schedule:work` and `schedule:run`. False if `name` is none of them.
+pub fn run_command(name: str, schedule: [Scheduled]) -> bool needs {
+    sql.Db, Jobs, std.Log, std.sys.Clock, std.sys.Env, std.sys.Signals, std.sys.Stdio,
+} fails { sql.Error, std.sys.IoError } {
+    match name {
+        "queue:work" => until_stopped(schedule, true, false)?,
+        "schedule:work" => until_stopped(schedule, false, true)?,
+        "schedule:run" => { let _ = run_due(schedule)? },
+        "queue:failed" => {
+            for job in failed_jobs()? { std.sys.Stdio.eprintln("${job.id}  ${job.name}  ${job.error}") }
+        },
+        "queue:retry" => {
+            let id = std.num.parse_i64(std.sys.Env.arg(1) ?? "") ?? 0
+            std.sys.Stdio.eprintln(if retry_failed_job(id)? { "Queued job $id again" } else { "There is no failed job $id: see queue:failed" })
+        },
+        _ => return false,
+    }
+    true
+}
+
+/// Works on this thread until Ctrl-C or a TERM signal, finishing the job in hand.
+priv fn until_stopped(schedule: [Scheduled], jobs: bool, due: bool) needs {
+    sql.Db, Jobs, std.Log, std.sys.Clock, std.sys.Signals, std.sys.Stdio,
+} fails { std.sys.IoError } {
+    let signals = watch_signals()?
+    defer { std.sys.SignalWatcher.close(move signals) ?? () }
+    std.sys.Stdio.eprintln(if jobs { "Working on jobs, Ctrl-C to stop" } else { "Running the schedule, Ctrl-C to stop" })
+    loop {
+        let busy = false
+        try {
+            if due { let _ = run_due(schedule)? }
+            if jobs { busy = work_once()? }
+        } catch { e => {
+            let text = "$e"
+            std.Log.error("cannot reach the database", [.Str("cause", text)])
+        } }
+        let wait: u64 = if busy { 0 } else { 500_000_000 }
+        if std.sys.Signals.wait(signals, .Some(wait))? is .Some(_) { return }
+    }
+}
+
+/// Prints the app's routes, with those of its mounted groups.
+pub fn print_routes() needs { http.App, std.sys.Stdio } fails { http.RouteConflict } {
+    let builder = http.RouterBuilder.new()
+    http.App.routes(mut builder)?
+    let router = builder.compile()?
+    for id in 0..router.len() {
+        let .Some(pattern) = router.route_pattern(id.to_u32()) else { continue }
+        let methods = ""
+        for method in [http.Method.Get, http.Method.Post, http.Method.Put, http.Method.Patch, http.Method.Delete] {
+            let hit = http.Hit { index: 0, params: [], query: "" }
+            if router.resolve(method, sample_path(pattern), "", mut hit) is .Some { index } && index == id {
+                if methods.len() > 0 { methods.push("|") }
+                methods.push(method_name(method))
+            }
+        }
+        while methods.len() < 10 { methods.push(" ") }
+        std.sys.Stdio.eprintln("$methods $pattern")
+    }
+}
+
+/// A path that `pattern` matches: `/notes/{note}` as `/notes/1`.
+priv fn sample_path(pattern: str) -> str {
+    let out = ""
+    let inside = false
+    for i in 0..pattern.len() {
+        let b = pattern.byte(i)
+        if b == '{' { inside = true; out.push("1") }
+        if !inside { out.push(pattern[i..i + 1]) }
+        if b == '}' { inside = false }
+    }
+    out
+}
