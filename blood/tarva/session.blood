@@ -89,7 +89,7 @@ priv fn random_token() -> str needs { std.sys.Random, std.Log } fails { http.Ans
 }
 
 /// The table holds a hash of each id, so reading it does not give anyone a working cookie.
-priv fn session_key(id: str) -> str {
+priv fn hashed_key(id: str) -> str {
     let raw: [u8] = id
     let digest = std.hash.blake3(raw)
     let out = ""
@@ -99,7 +99,7 @@ priv fn session_key(id: str) -> str {
 
 priv fn load_session(id: str) -> Option<SessionState> needs { sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
     if id.len() != 43 { return .None }
-    let key = session_key(id)
+    let key = hashed_key(id)
     let now = now_secs()
     let row: Option<SessionRow> = sql"SELECT payload, expires_at FROM tarva_sessions WHERE id = $key AND expires_at > $now".query_opt<SessionRow>() catch { e => fail db_error(e) }
     let .Some(found) = row else { return .None }
@@ -175,10 +175,10 @@ pub layer DatabaseSession(config: SessionConfig): Session needs { sql.Db, std.sy
     fn commit() -> Option<str> fails { http.Answered } {
         let s = state.with { mut held => std.mem.replace(mut held, SessionState {}) }
         if s.replaced is .Some(old) {
-            let old_key = session_key(old)
+            let old_key = hashed_key(old)
             let _ = sql"DELETE FROM tarva_sessions WHERE id = $old_key".exec() catch { e => fail db_error(e) }
         }
-        let key = session_key(s.id)
+        let key = hashed_key(s.id)
         let now = now_secs()
         let lifetime = config.lifetime_secs.to_i64()
         let expires_at = now + lifetime

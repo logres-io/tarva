@@ -15,6 +15,8 @@ pub fn migrate() needs { sql.Db } fails { sql.Error } {
     let id = if sql.Db.dialect() is .Postgres { "BIGSERIAL PRIMARY KEY" } else { "INTEGER PRIMARY KEY" }
     sql.exec_script("CREATE TABLE IF NOT EXISTS accounts (id $id, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, password TEXT NOT NULL)")?
     tarva.create_session_table()?
+    tarva.create_rate_limit_table()?
+    tarva.create_queue_tables()?
 }
 
 @derive(http.Api)
@@ -38,7 +40,7 @@ pub service Api {
     fn me() -> Account fails { http.Answered }
 }
 
-pub layer ApiLive: Api needs { sql.Db, std.Log, std.sys.Random, tarva.Session } {
+pub layer ApiLive: Api needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, tarva.Session } {
     fn csrf() -> Done { Done { message: "ok" } }
 
     fn register(body: [u8]) -> Account fails { http.Answered } {
@@ -52,6 +54,7 @@ pub layer ApiLive: Api needs { sql.Db, std.Log, std.sys.Random, tarva.Session } 
         input.validate()?
         let hash = tarva.hash_password(password)?
         let account = tarva.create<Account>(["name", "email", "password"], [sql.text(name), sql.text(email), sql.text(hash)])?
+        tarva.dispatch<Account>("welcome", account)?
         tarva.login(account.id)?
         account
     }
@@ -61,6 +64,7 @@ pub layer ApiLive: Api needs { sql.Db, std.Log, std.sys.Random, tarva.Session } 
         let email = input.required_email("email")
         let password = input.required_password("password", 1)
         input.validate()?
+        tarva.throttle("login:$email", 5, 60)?
         let found = credentials(email)?
         let hash: Option<str> = match found { .Some(c) => .Some(c.password.clone()), .None => .None }
         if !tarva.check_password(password, hash) {
@@ -68,6 +72,7 @@ pub layer ApiLive: Api needs { sql.Db, std.Log, std.sys.Random, tarva.Session } 
             input.validate()?
         }
         let .Some(user) = found else { fail tarva.unauthenticated() }
+        tarva.clear_attempts("login:$email")?
         tarva.login(user.id)?
         tarva.require_user<Account>()?
     }
@@ -83,3 +88,23 @@ pub layer ApiLive: Api needs { sql.Db, std.Log, std.sys.Random, tarva.Session } 
 priv fn credentials(email: str) -> Option<Credentials> needs { sql.Db, std.Log } fails { http.Answered } {
     sql"SELECT id, password FROM accounts WHERE email = $email".query_opt<Credentials>() catch { e => fail tarva.db_error(e) }
 }
+
+/// The app's background jobs.
+pub layer AccountJobs: tarva.Jobs needs { sql.Db, std.sys.Clock, std.sys.Stdio } {
+    fn handle(name: str, payload: str) fails { tarva.JobFailed, http.Answered } {
+        match name {
+            // Stands in for sending an email, which this port cannot do yet.
+            "welcome" => {
+                let account = tarva.job_payload<Account>(payload)?
+                std.sys.Stdio.eprintln("Welcome, ${account.name} <${account.email}>")
+            },
+            "prune" => {
+                let _ = tarva.prune_sessions() catch { e => fail tarva.JobFailed { reason: "$e" } }
+                let _ = tarva.prune_rate_limits() catch { e => fail tarva.JobFailed { reason: "$e" } }
+            },
+            _ => fail tarva.JobFailed { reason: "no such job: $name" },
+        }
+    }
+}
+
+pub fn schedule() -> Vec<tarva.Scheduled> { [tarva.Scheduled { cron: "*/15 * * * *", job: "prune" }] }

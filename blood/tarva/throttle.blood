@@ -1,0 +1,55 @@
+/// Rate limits, counted in the database so that every worker and server shares them. Blood's server
+/// does not tell an app the client's address, so a key names what is protected: an account, a user.
+namespace tarva
+
+@derive(sql.Row)
+priv struct RateWindow { hits: i64, reset_at_ms: i64 }
+
+/// Creates the `tarva_rate_limits` table if it is missing.
+pub fn create_rate_limit_table() needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("""
+        CREATE TABLE IF NOT EXISTS tarva_rate_limits (key VARCHAR(255) PRIMARY KEY, hits INTEGER NOT NULL DEFAULT 0, reset_at_ms BIGINT NOT NULL);
+        CREATE INDEX IF NOT EXISTS tarva_rate_limits_reset_at_ms ON tarva_rate_limits (reset_at_ms);
+        """)?
+}
+
+/// Counts one attempt at `key`, and answers 429 with `Retry-After` after `max` of them in
+/// `decay_secs`. Call it before the work it protects: counting afterwards lets requests that
+/// arrive together all through. [[clear_attempts]] forgets them, after a good login for example.
+pub fn throttle(key: str, max: i64, decay_secs: i64) needs { sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
+    let id = hashed_key(key)
+    let now = now_ms()
+    let reset = now + decay_secs * 1000
+    // One statement, so that attempts at the same moment are each counted. Counting stops at a
+    // million, well before the column could overflow.
+    let window: RateWindow = sql"""
+        INSERT INTO tarva_rate_limits (key, hits, reset_at_ms) VALUES ($id, 1, $reset)
+        ON CONFLICT (key) DO UPDATE SET
+            hits = CASE WHEN tarva_rate_limits.reset_at_ms <= $now THEN 1
+                        WHEN tarva_rate_limits.hits >= 1000000 THEN tarva_rate_limits.hits
+                        ELSE tarva_rate_limits.hits + 1 END,
+            reset_at_ms = CASE WHEN tarva_rate_limits.reset_at_ms <= $now THEN $reset ELSE tarva_rate_limits.reset_at_ms END
+        RETURNING hits, reset_at_ms
+        """.returning_one<RateWindow>() catch { e => fail db_error(e) }
+    if window.hits > max { fail too_many_requests(max, (window.reset_at_ms - now + 999) / 1000) }
+}
+
+/// Forgets the attempts counted at `key`.
+pub fn clear_attempts(key: str) needs { sql.Db, std.Log } fails { http.Answered } {
+    let id = hashed_key(key)
+    let _ = sql"DELETE FROM tarva_rate_limits WHERE key = $id".exec() catch { e => fail db_error(e) }
+}
+
+/// Deletes windows that have ended and returns how many there were. Run it on a schedule.
+pub fn prune_rate_limits() -> i64 needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let now = now_ms()
+    sql"DELETE FROM tarva_rate_limits WHERE reset_at_ms <= $now".exec()?
+}
+
+priv fn too_many_requests(limit: i64, retry_after_secs: i64) -> http.Answered {
+    let wait = if retry_after_secs < 1 { 1 } else { retry_after_secs }
+    let answer = error_response(429, "Too Many Requests").with_header("Retry-After", "$wait")
+    http.Answered { answer: answer.with_header("X-RateLimit-Limit", "$limit").with_header("X-RateLimit-Remaining", "0") }
+}
+
+priv fn now_ms() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }

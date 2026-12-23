@@ -1,0 +1,189 @@
+/// Jobs kept in the database and run by a worker outside the request. A job queued inside
+/// [[transaction]] exists only if the transaction commits. A job runs at least once: a worker that
+/// stops half way leaves it to be tried again, so handlers must cope with a repeat.
+namespace tarva
+
+@derive(Copy)
+pub struct JobOptions {
+    /// How long to wait before the first try.
+    pub delay_secs: i64 = 0,
+    pub max_attempts: i64 = 3,
+    /// The wait after the first failure. It doubles after each further one, up to an hour.
+    pub backoff_secs: i64 = 5,
+}
+
+/// Why a job did not finish. It is tried again until its attempts run out.
+@derive(Eq, Show)
+pub struct JobFailed { pub reason: str }
+
+/// The app's job handlers: match on `name`, decode `payload` with [[job_payload]] and do the work.
+pub service Jobs {
+    fn handle(name: str, payload: str) fails { JobFailed, http.Answered }
+}
+
+/// A job that used up its attempts.
+@derive(sql.Row, Eq, Show, std.Json)
+pub struct FailedJob { pub id: i64, pub queue: str, pub name: str, pub payload: str, pub error: str, pub failed_at_ms: i64 }
+
+@derive(sql.Row)
+priv struct ClaimedJob { id: i64, queue: str, name: str, payload: str, attempts: i64, max_attempts: i64, backoff_secs: i64 }
+
+// Another worker may take a job over when it has been running this long.
+priv const JOB_TIMEOUT_MS: i64 = 90_000
+
+/// Creates the queue's tables if they are missing. Their names are this port's own, since the other
+/// ports store jobs in another shape.
+pub fn create_queue_tables() needs { sql.Db } fails { sql.Error } {
+    let id = if sql.Db.dialect() is .Postgres { "BIGSERIAL PRIMARY KEY" } else { "INTEGER PRIMARY KEY AUTOINCREMENT" }
+    sql.exec_script("""
+        CREATE TABLE IF NOT EXISTS tarva_blood_jobs (id $id, queue VARCHAR(64) NOT NULL, name VARCHAR(191) NOT NULL, payload TEXT NOT NULL, attempts BIGINT NOT NULL DEFAULT 0, max_attempts BIGINT NOT NULL, backoff_secs BIGINT NOT NULL, available_at_ms BIGINT NOT NULL, reserved_at_ms BIGINT);
+        CREATE INDEX IF NOT EXISTS tarva_blood_jobs_next ON tarva_blood_jobs (queue, available_at_ms, id);
+        CREATE TABLE IF NOT EXISTS tarva_blood_failed_jobs (id $id, queue VARCHAR(64) NOT NULL, name VARCHAR(191) NOT NULL, payload TEXT NOT NULL, error TEXT NOT NULL, failed_at_ms BIGINT NOT NULL);
+        CREATE TABLE IF NOT EXISTS tarva_blood_schedule (name VARCHAR(191) PRIMARY KEY, last_run_ms BIGINT NOT NULL);
+        """)?
+}
+
+/// Queues the job `name` with `payload` as JSON.
+pub fn dispatch<T: std.Json>(name: str, payload: T, options: JobOptions = JobOptions {}, queue: str = "default") needs { sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
+    let body = std.json.encode(payload)
+    insert_job(queue, name, body, options) catch { e => fail db_error(e) }
+}
+
+priv fn insert_job(queue: str, name: str, payload: str, options: JobOptions) needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let at = now_ms() + options.delay_secs * 1000
+    let max = options.max_attempts
+    let backoff = options.backoff_secs
+    let _ = sql"INSERT INTO tarva_blood_jobs (queue, name, payload, max_attempts, backoff_secs, available_at_ms) VALUES ($queue, $name, $payload, $max, $backoff, $at)".exec()?
+}
+
+/// Reads a job's payload. One that does not decode fails the job.
+pub fn job_payload<T: std.Json>(payload: str) -> T fails { JobFailed } {
+    std.json.decode<T>(payload) catch { e => fail JobFailed { reason: "the payload does not decode: $e" } }
+}
+
+/// Runs the next due job on `queue`, if there is one, and says whether it did.
+pub fn work_once(queue: str = "default") -> bool needs { sql.Db, std.sys.Clock, std.Log, Jobs } fails { sql.Error } {
+    let .Some(job) = claim_job(queue)? else { return false }
+    // Already past its last attempt: the worker running it stopped before it could say so. In Blood
+    // that is what a trap does, and running the job again would stop this worker too.
+    if job.attempts > job.max_attempts {
+        bury_job(job, "the worker stopped during the last attempt")?
+        return true
+    }
+    match job_error(job.name, job.payload) {
+        .None => {
+            let _ = sql"DELETE FROM tarva_blood_jobs WHERE id = ${job.id} AND attempts = ${job.attempts}".exec()?
+        },
+        .Some(reason) => {
+            std.Log.warn("job failed", [.Str("job", job.name), .Str("cause", reason)])
+            if job.attempts >= job.max_attempts { bury_job(job, reason)? } else {
+                let again = now_ms() + backoff_ms(job.backoff_secs, job.attempts)
+                let _ = sql"UPDATE tarva_blood_jobs SET reserved_at_ms = NULL, available_at_ms = $again WHERE id = ${job.id} AND attempts = ${job.attempts}".exec()?
+            }
+        },
+    }
+    true
+}
+
+/// Runs jobs from `queue` until `stop` is set, finishing the one in hand. A database failure is
+/// logged and tried again.
+pub fn run_queue_worker(stop: std.sync.Atomic<bool>, queue: str = "default") needs { sql.Db, std.sys.Clock, std.Log, Jobs } {
+    while !stop.load(.Acquire) {
+        let worked = work_once(queue) catch { e => {
+            let text = "$e"
+            std.Log.error("the queue cannot reach the database", [.Str("cause", text)])
+            std.sys.Clock.sleep(std.time.seconds(1))
+            false
+        } }
+        if !worked { std.sys.Clock.sleep(std.time.millis(200)) }
+    }
+}
+
+priv fn job_error(name: str, payload: str) -> Option<str> needs { Jobs } {
+    try { Jobs.handle(name, payload)?; .None } catch {
+        JobFailed { reason } => .Some(reason.clone()),
+        http.Answered { answer } => .Some("answered ${answer.status}"),
+    }
+}
+
+priv fn backoff_ms(base_secs: i64, attempts: i64) -> i64 {
+    let wait = if base_secs < 0 { 0 } else if base_secs > 3600 { 3600 } else { base_secs }
+    for _ in 1..attempts { if wait < 3600 { wait = wait * 2 } }
+    if wait > 3600 { 3_600_000 } else { wait * 1000 }
+}
+
+priv fn claim_job(queue: str) -> Option<ClaimedJob> needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let now = now_ms()
+    let stale = now - JOB_TIMEOUT_MS
+    // SQLite has one writer at a time, so only PostgreSQL needs the lock.
+    let lock = if sql.Db.dialect() is .Postgres { sql.frag("FOR UPDATE SKIP LOCKED") } else { sql.frag("") }
+    sql"""
+        UPDATE tarva_blood_jobs SET reserved_at_ms = $now, attempts = attempts + 1
+        WHERE id = (
+            SELECT id FROM tarva_blood_jobs
+            WHERE queue = $queue AND available_at_ms <= $now AND (reserved_at_ms IS NULL OR reserved_at_ms <= $stale)
+            ORDER BY available_at_ms, id LIMIT 1 $lock
+        )
+        RETURNING id, queue, name, payload, attempts, max_attempts, backoff_secs
+        """.returning_opt<ClaimedJob>()?
+}
+
+/// Moves a job to the failed list, unless another worker has taken it over.
+priv fn bury_job(job: ClaimedJob, reason: str) needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let now = now_ms()
+    sql.tx { tx =>
+        let gone = tx.exec(sql"DELETE FROM tarva_blood_jobs WHERE id = ${job.id} AND attempts = ${job.attempts}")?
+        if gone > 0 {
+            let _ = tx.exec(sql"INSERT INTO tarva_blood_failed_jobs (queue, name, payload, error, failed_at_ms) VALUES (${job.queue}, ${job.name}, ${job.payload}, $reason, $now)")?
+        }
+    }?
+}
+
+/// Failed jobs, newest first, at most `limit`.
+pub fn failed_jobs(limit: i64 = 100) -> Vec<FailedJob> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT id, queue, name, payload, error, failed_at_ms FROM tarva_blood_failed_jobs ORDER BY id DESC LIMIT $limit".query_as<FailedJob>()?
+}
+
+/// Queues a failed job again, and says whether it was there.
+pub fn retry_failed_job(id: i64, options: JobOptions = JobOptions {}) -> bool needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let now = now_ms()
+    let max = options.max_attempts
+    let backoff = options.backoff_secs
+    sql.tx { tx =>
+        let moved = tx.exec(sql"INSERT INTO tarva_blood_jobs (queue, name, payload, max_attempts, backoff_secs, available_at_ms) SELECT queue, name, payload, $max, $backoff, $now FROM tarva_blood_failed_jobs WHERE id = $id")?
+        let _ = tx.exec(sql"DELETE FROM tarva_blood_failed_jobs WHERE id = $id")?
+        moved > 0
+    }?
+}
+
+/// A job to queue whenever `cron` (five fields, UTC) comes round. Its payload is `null`.
+pub struct Scheduled { pub cron: str, pub job: str }
+
+/// Queues every scheduled job that has come due since the last look. Several servers may call it:
+/// each time is queued once. After downtime a missed job is queued once, not once per time missed.
+/// The first look at a new job only starts its clock.
+pub fn run_due(tasks: [Scheduled]) -> u64 needs { sql.Db, std.sys.Clock, std.Log } fails { sql.Error } {
+    let queued: u64 = 0
+    for task in tasks {
+        let cron = schedule.CronSchedule.parse(task.cron) catch { _ => {
+            std.Log.error("a scheduled job has an invalid cron expression", [.Str("job", task.job), .Str("cron", task.cron)])
+            continue
+        } }
+        let now = now_ms()
+        let name = task.job
+        let _ = sql"INSERT INTO tarva_blood_schedule (name, last_run_ms) VALUES ($name, $now) ON CONFLICT (name) DO NOTHING".exec()?
+        let last: i64 = sql"SELECT last_run_ms FROM tarva_blood_schedule WHERE name = $name".scalar<i64>()?
+        let .Some(due) = cron.next_after_utc(last * 1_000_000) else { continue }
+        if due / 1_000_000 > now { continue }
+        let won = sql.tx { tx =>
+            // Whoever moves the clock on queues the job.
+            let moved = tx.exec(sql"UPDATE tarva_blood_schedule SET last_run_ms = $now WHERE name = $name AND last_run_ms = $last")?
+            if moved > 0 {
+                let _ = tx.exec(sql"INSERT INTO tarva_blood_jobs (queue, name, payload, max_attempts, backoff_secs, available_at_ms) VALUES ('default', $name, 'null', 3, 5, $now)")?
+            }
+            moved > 0
+        }?
+        if won { queued += 1 }
+    }
+    queued
+}
