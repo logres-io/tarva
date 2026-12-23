@@ -1,5 +1,5 @@
 Workspace {
-    members: ["tarva", "tarva_redis", "apps/*"]
+    members: ["actor", "tarva", "tarva_redis", "apps/*"]
     toolchain: "0.0.20"
     grants: [
         Grant { via: ["sql.sqlite", "bsqlite"], caps: [.Clock, .Fs, .Stdio] },
