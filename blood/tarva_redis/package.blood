@@ -1,0 +1,11 @@
+/// Tarva's cache in Redis. A package of its own, so apps without Redis do not build its client.
+Package {
+    name: "tarva.redis"
+    version: "0.1.0"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "tarva", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] },
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
+        Dep { name: "redis", source: .Blood, caps: [.Clock, .Fs, .Net, .Random] },
+    ]
+}

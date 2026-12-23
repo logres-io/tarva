@@ -1,0 +1,88 @@
+namespace tarva.redis
+
+/// A cache in Redis, over one connection for each worker, opened when it is first used and again
+/// after it breaks. `url` is `redis://127.0.0.1:6379/0`; keys start with `prefix`.
+pub layer RedisCache(url: str, prefix: str): tarva.Cache needs {
+    std.Log, std.sys.Clock, std.sys.Dns, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots,
+} {
+    let held: std.sync.Mutex<Option<redis.Client>> = std.sync.Mutex.new(.None)
+    defer hang_up(move held)
+
+    fn read(key: str) -> Option<str> fails { http.Answered } {
+        let reply = ask(held, url, true, ["GET", "$prefix$key"])?
+        redis.Value.into_opt_str(move reply) catch { e => fail refused(e) }
+    }
+
+    fn write(key: str, value: str, secs: i64) fails { http.Answered } {
+        let _ = ask(held, url, true, ["SET", "$prefix$key", value.clone(), "EX", "$secs"])?
+    }
+
+    fn add(key: str, value: str, secs: i64) -> bool fails { http.Answered } {
+        !ask(held, url, false, ["SET", "$prefix$key", value.clone(), "NX", "EX", "$secs"])?.is_null()
+    }
+
+    fn increment(key: str, by: i64, secs: i64) -> i64 fails { http.Answered } {
+        // A script, so that a number is never left without an end.
+        let script = "local n = redis.call('INCRBY', KEYS[1], ARGV[1]) if redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], ARGV[2]) end return n"
+        let reply = ask(held, url, false, ["EVAL", script, "1", "$prefix$key", "$by", "$secs"])?
+        redis.Value.into_i64(move reply) catch { e => fail refused(e) }
+    }
+
+    fn forget(key: str) fails { http.Answered } { let _ = ask(held, url, true, ["DEL", "$prefix$key"])? }
+
+    fn forget_if(key: str, value: str) fails { http.Answered } {
+        let script = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0"
+        let _ = ask(held, url, true, ["EVAL", script, "1", "$prefix$key", value.clone()])?
+    }
+}
+
+priv fn refused(cause: redis.Error) -> http.Answered needs { std.Log } {
+    let text = std.text.show(cause)
+    std.Log.error("the Redis cache failed", [.Str("cause", text)])
+    tarva.abort(500, "Internal Server Error")
+}
+
+/// Sends a command. With `again`, one that failed with the connection is sent once more on a new
+/// one, as after a restart of Redis; only for commands that may run twice.
+priv fn ask(held: std.sync.Mutex<Option<redis.Client>>, url: str, again: bool, args: [str]) -> redis.Value needs {
+    std.Log, std.sys.Clock, std.sys.Dns, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots,
+} fails { http.Answered } {
+    let first: Result<redis.Value, redis.Error> = try once(held, url, args)
+    match move first {
+        .Ok(reply) => return move reply,
+        .Err(e) => { if !again { fail refused(e) } }
+    }
+    once(held, url, args) catch { e => fail refused(e) }
+}
+
+priv fn once(held: std.sync.Mutex<Option<redis.Client>>, url: str, args: [str]) -> redis.Value needs {
+    std.sys.Clock, std.sys.Dns, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots,
+} fails { redis.Error } {
+    held.with { mut h => send(mut h, url, args)? }
+}
+
+priv fn send(mut held: Option<redis.Client>, url: str, args: [str]) -> redis.Value needs {
+    std.sys.Clock, std.sys.Dns, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots,
+} fails { redis.Error } {
+    let client = match move std.mem.replace(mut held, .None) {
+        .Some(open) => move open,
+        .None => redis.Client.connect_url(url)?,
+    }
+    let reply: Result<redis.Value, redis.Error> = try client.cmd_strs(args)
+    if client.is_closed() { redis.Client.close(move client) } else { put_back(mut held, move client) }
+    reply?
+}
+
+priv fn put_back(mut held: Option<redis.Client>, move client: redis.Client) needs { std.sys.Net, std.sys.Poll } {
+    match move std.mem.replace(mut held, .Some(move client)) {
+        .Some(old) => redis.Client.close(move old),
+        .None => {},
+    }
+}
+
+priv fn hang_up(move held: std.sync.Mutex<Option<redis.Client>>) needs { std.sys.Net, std.sys.Poll } {
+    match move std.sync.Mutex.into_inner(move held) {
+        .Some(open) => redis.Client.close(move open),
+        .None => {},
+    }
+}

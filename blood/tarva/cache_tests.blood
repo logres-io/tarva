@@ -1,0 +1,112 @@
+namespace tarva
+
+// What every cache has to do. The same function is run against PostgreSQL and Redis by hand.
+priv fn cache_contract() needs { Cache, std.sys.Random, std.Log } fails { http.Answered } {
+    assert cache_get<i64>("n")? is .None
+    cache_put<i64>("n", 7, 60)?
+    assert cache_get<i64>("n")? == .Some(7)
+    assert cache_get<Vec<str>>("n")? is .None
+    cache_put<str>("quote ' \" ☃", "it's \"☃\"", 60)?
+    assert cache_get<str>("quote ' \" ☃")? == .Some("it's \"☃\"")
+    Cache.forget("n")?
+    assert cache_get<i64>("n")? is .None
+
+    assert remember<i64>("made", 60, || 1)? == 1
+    assert remember<i64>("made", 60, || 2)? == 1
+    let failed: Result<i64, http.Answered> = try remember_or_fail()
+    assert failed is .Err(_) && cache_get<i64>("never")? is .None
+
+    assert Cache.increment("hits", 1, 60)? == 1
+    assert Cache.increment("hits", 5, 60)? == 6
+    assert Cache.increment("hits", -2, 60)? == 4
+
+    let mine = lock("job", 60)? ?? ""
+    assert mine.len() > 0 && lock("job", 60)? is .None
+    unlock("job", "someone else")?
+    assert lock("job", 60)? is .None
+    unlock("job", mine)?
+    assert lock("job", 60)? is .Some(_)
+    Cache.forget("lock:job")?
+    Cache.forget("hits")?
+    Cache.forget("made")?
+}
+
+priv fn remember_or_fail() -> i64 needs { Cache } fails { http.Answered } {
+    remember<i64>("never", 60, || { fail not_found() })?
+}
+
+priv fn cache_expiry() needs { Cache } fails { http.Answered } {
+    Cache.write("old", "1", 0)?
+    assert Cache.read("old")? is .None
+    assert Cache.add("old", "2", 60)? && !Cache.add("old", "3", 60)?
+    Cache.write("count", "9", 0)?
+    assert Cache.increment("count", 1, 60)? == 1
+}
+
+test "the database cache keeps, expires, counts and locks" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, Cache.Database } {
+        create_cache_table()?
+        cache_contract()?
+        cache_expiry()?
+        Cache.write("gone", "1", 0)?
+        assert prune_cache()? == 1
+    }
+}
+
+test "the memory cache does the same, up to its size" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, Cache.Memory(3) } {
+        cache_expiry()?
+        for i in 0..10 { Cache.write("k$i", "1", 60)? }
+        assert Cache.read("k9")? is .Some(_) && Cache.read("k0")? is .None
+    }
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, Cache.Memory(100) } { cache_contract()? }
+}
+
+priv fn storage_contract() needs { Storage } fails { http.Answered } {
+    assert !Storage.exists("a/b c+☃.txt")? && Storage.read("a/b c+☃.txt")? is .None
+    Storage.put("a/b c+☃.txt", b"one")?
+    Storage.put("a/b c+☃.txt", b"two\x00\xff")?
+    assert Storage.exists("a/b c+☃.txt")?
+    let bytes = Storage.read("a/b c+☃.txt")? ?? []
+    assert bytes.len() == 5 && bytes[4] == 255
+    let res = download("a/b c+☃.txt")?
+    assert res.status == 200 && res.header("Content-Disposition") == .Some("attachment")
+    Storage.put("empty", [])?
+    assert Storage.read("empty")? is .Some(none) && none.len() == 0
+    Storage.remove("a/b c+☃.txt")?
+    Storage.remove("a/b c+☃.txt")?
+    Storage.remove("empty")?
+    assert !Storage.exists("a/b c+☃.txt")?
+    for path in ["", "/etc/passwd", "../x", "a/../../x", "a//b", "a/.", "a\\b", "a\nb"] {
+        assert !is_safe_path(path)
+        assert (try Storage.read(path)) is .Err(_)
+        assert (try Storage.put(path, b"x")) is .Err(_)
+    }
+}
+
+test "local storage keeps files in its folder" {
+    provide { std.sys.Host, std.Log.Null } {
+        let root = "${env("TMPDIR", "/tmp")}/tarva-storage-${std.sys.Clock.wall().ns}"
+        defer { std.sys.Fs.remove_tree(root) ?? () }
+        provide { Storage.Local(root) } { storage_contract()? }
+    }
+}
+
+/// Counts what it hears in the cache.
+priv layer Listeners: Events needs { Cache, std.Log } {
+    fn handle(name: str, payload: str) fails { http.Answered } {
+        match name {
+            "order.paid" => { let _ = Cache.increment("paid", event_payload<i64>(payload)?, 60)? },
+            _ => {},
+        }
+    }
+}
+
+test "listeners hear events before emit returns, and can fail it" {
+    provide { std.sys.Clock.Live, std.Log.Null, Cache.Memory(10), Listeners } {
+        emit<i64>("order.paid", 30)?
+        emit<str>("nobody.listens", "x")?
+        assert Cache.read("paid")? == .Some("30")
+        assert (try emit<str>("order.paid", "x")) is .Err(_)
+    }
+}

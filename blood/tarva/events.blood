@@ -1,0 +1,22 @@
+/// Events: something happened, and other parts of the app want to know. The app has one `Events`
+/// layer, which matches on `name` like its `Jobs` layer does, so who listens to what is in one place.
+namespace tarva
+
+pub service Events {
+    /// Runs before [[emit]] returns, and a failure here fails the request. Slow work, or work that
+    /// must not fail it, belongs in a job: call [[dispatch]].
+    fn handle(name: str, payload: str) fails { http.Answered }
+}
+
+/// Tells the app's listeners that `name` happened, with `payload` as JSON.
+pub fn emit<T: std.Json>(name: str, payload: T) needs { Events } fails { http.Answered } {
+    Events.handle(name, std.json.encode(payload))?
+}
+
+/// Reads an event's payload.
+pub fn event_payload<T: std.Json>(payload: str) -> T needs { std.Log } fails { http.Answered } {
+    std.json.decode<T>(payload) catch { _ => {
+        std.Log.error("an event's payload does not match its listener", [])
+        fail abort(500, "Internal Server Error")
+    } }
+}
