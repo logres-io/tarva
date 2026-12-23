@@ -1,0 +1,26 @@
+{
+  "name": "tarva-ts-node-http",
+  "versions": "Tarva TS 0.1.0, Node.js 24, node:http, postgres.js 3.4",
+  "port": 8115,
+  "database": "bench_tarva_ts_node_http",
+  "clean": [
+    ["../apps/tarva-ts/bench-build.sh", "clean", "docker-node"]
+  ],
+  "build": [
+    ["../apps/tarva-ts/bench-build.sh", "docker-node", "docker-node"]
+  ],
+  "start": ["node", "/app/main.js"],
+  "env": {
+    "APP_ENV": "production",
+    "APP_DEBUG": "false",
+    "LOG_REQUESTS": "false",
+    "HTTP_HOST": "0.0.0.0",
+    "HTTP_PORT": "8115",
+    "DATABASE_URL": "postgres://postgres@${PG_HOST}:${PG_PORT}/bench_tarva_ts_node_http",
+    "DB_MAX_CONNECTIONS": "16",
+    "HTTP_ENGINE": "node"
+  },
+  "artifacts": ["../apps/tarva-ts/out/docker-node"],
+  "notes": "The tarva-ts-node image with HTTP_ENGINE=node: node:http instead of uWebSockets.js, the same HTTP path as tarva-ts-perry.",
+  "image": "tarva-ts-bench:node"
+}

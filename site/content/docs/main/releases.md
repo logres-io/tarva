@@ -5,6 +5,15 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
+### Faster `node:http` Requests Without a Body (TypeScript)
+- The `node:http` server no longer waits for a body on requests that have none. A plain-text `GET` handles about 18% more requests per second. `uWebSockets.js` and Bun are unaffected.
+
+### HTTP/3 Client Needs Java 27 (Java)
+- `http3()` throws `UnsupportedOperationException` on Java 25, which has no HTTP/3 client. The reference to it had also stopped GraalVM 25 native builds from compiling; they compile again. See [HTTP Client](/docs/http-client).
+
+### Experimental Perry Builds (TypeScript)
+- Tarva TypeScript applications can be compiled with [Perry](https://perryts.com) for evaluation. It is not a supported production target. See [Runtime Engines](/docs/runtimes).
+
 ### Closing an Application Twice (Java, v0.7.2)
 - `Application.close()` does its work only on the first call. An app that `serve` closes at shutdown can now also be in a try-with-resources block, without its close hooks running twice.
 
