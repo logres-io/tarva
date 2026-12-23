@@ -79,7 +79,7 @@ const CATALOG: readonly CatalogEntry[] = [
     name: "Tarva TS (Bun AOT, multi-core SO_REUSEPORT)",
     short: "Tarva TS Bun AOT",
     family: "tarva-ts",
-    badge: "Bun 1.4 AOT",
+    badge: "Bun 1.5 AOT",
     group: "tarva",
   },
   {
@@ -151,7 +151,7 @@ const CATALOG: readonly CatalogEntry[] = [
     name: "Seroni TS (Bun AOT, multi-core SO_REUSEPORT)",
     short: "Seroni TS Bun AOT",
     family: "seroni-ts-bun",
-    badge: "Bun 1.4 AOT",
+    badge: "Bun 1.5 AOT",
     group: "seroni",
   },
   {
@@ -234,7 +234,7 @@ const archs = [
 ];
 
 const meta = {
-  runDate: "2026-12-15",
+  runDate: "2026-12-23",
   host: archs[0]!.host,
   load: "wrk -t4 -c64 -d8s --latency after 10s warmup · HTTP_WORKERS=auto (SO_REUSEPORT) on TS · GOGC=400 GOMEMLIMIT=256MiB on Go · 0 errors across every reported run",
 };
@@ -261,9 +261,9 @@ const byArch = {
     "1": extractTier(["bench/results/gcp-linux-arm64-nvme/linux-1cpu/results.json"]),
   },
   amd64: {
-    "4": extractTier(["bench/results/gcp-linux-nvme-pass2/linux-4cpu/results.json"]),
-    "2": extractTier(["bench/results/gcp-linux-nvme-pass2/linux-2cpu/results.json"]),
-    "1": extractTier(["bench/results/gcp-linux-nvme-pass2/linux-1cpu/results.json"]),
+    "4": extractTier(["bench/results/gcp-linux-nvme/linux-4cpu/results.json"]),
+    "2": extractTier(["bench/results/gcp-linux-nvme/linux-2cpu/results.json"]),
+    "1": extractTier(["bench/results/gcp-linux-nvme/linux-1cpu/results.json"]),
   },
 };
 
@@ -297,7 +297,11 @@ const seroniOnlyDataset = {
   byTier: seroniByArch[defaultArch],
 };
 
-for (const outPath of [SERONI_DOCS_OUT_PATH, SERONI_WEB_OUT_PATH, LOGRES_SERONI_WEB_OUT_PATH]) {
+// `--tarva-only` updates this site and leaves the Seroni data in the other repositories alone.
+const seroniOutPaths = process.argv.includes("--tarva-only")
+  ? []
+  : [SERONI_DOCS_OUT_PATH, SERONI_WEB_OUT_PATH, LOGRES_SERONI_WEB_OUT_PATH];
+for (const outPath of seroniOutPaths) {
   mkdirSync(path.dirname(outPath), { recursive: true });
   writeFileSync(outPath, JSON.stringify(seroniOnlyDataset, null, 2) + "\n");
   console.log("Wrote Seroni-only Linux NVMe dataset ->", outPath);

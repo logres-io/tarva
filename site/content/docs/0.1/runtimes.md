@@ -84,7 +84,7 @@ On Node.js, `@tarva/runtime-node` uses `uWebSockets.js` by default and automatic
 
 ## Experimental: Perry (TypeScript)
 
-[Perry](https://perryts.com) compiles TypeScript ahead of time to a native binary, with no JavaScript engine inside. Tarva TypeScript applications compile with it unmodified and run on `@tarva/runtime-node`, but **it is not a supported production target**: it is slower than Node.js and Bun, and the features below do not work. For a single-file executable, use [Bun AOT](../deployment/).
+[Perry](https://perryts.com) compiles TypeScript ahead of time to a native binary, with no JavaScript engine inside. Tarva TypeScript applications compile with it unmodified and run on `@tarva/runtime-node`, but **it is not a supported production target**: it is slower than Node.js and Bun, and the features below do not work. For a single-file executable, use [Bun AOT](../deployment/). See the [measurements](../benchmarks/).
 
 ```sh
 npx @perryts/perry@0.5.1665 compile src/main.ts -o dist/myapp
