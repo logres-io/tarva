@@ -7,6 +7,7 @@ compatibility promise, and its cryptography and TLS are unaudited. **Do not use 
 | Path | What it holds |
 |---|---|
 | `tarva/` | The framework package, over Blood's own `http` and `sql` packages |
+| `tarva_redis/` | `tarva.redis`: the cache in Redis, apart so that other apps do not build its client |
 | `apps/posts/` | The posts API that [`bench/`](../bench/README.md) measures on every port |
 | `apps/accounts/` | Register, log in and log out: sessions, CSRF, passwords and reset links, as JSON on PostgreSQL, with queued and scheduled jobs |
 | `apps/notes/` | Pages, forms, a login and migrations on SQLite, so it needs no other server |
@@ -21,7 +22,7 @@ blood run notes.main   # http://localhost:8000
 
 To start a project of your own, run `tarva new my-app --blood` with the CLI in this branch
 ([`cli/`](../cli)), then `blood pkg lock` and `tarva dev`. It copies `apps/notes`, so after changing
-that app run `cp blood/apps/notes/{main,models,views,web,web_tests}.blood cli/internal/scaffold/blood/`.
+that app copy it again: `go test ./internal/scaffold` in `cli/` prints the command.
 
 `workspace.blood` pins the compiler. `blood` downloads that version if you have another.
 
@@ -49,8 +50,13 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 | Routes and controllers | A `service` with `@derive(http.Api)`, and a `layer` that implements it |
 | Middleware | A layer that wraps `http.App`. The last one listed is the outermost |
 | `abort(404)`, exceptions | `fail tarva.not_found()`, `fail tarva.abort(status, message)` |
-| Models | `@derive(sql.Table)`, plus `find_or_fail`, `create`, `paginate`, `find_many`, `count_by` |
+| Models | `@derive(sql.Table)`, plus `find_or_fail`, `get`, `first`, `count`, `paginate`, `create`, `update`, `delete` |
+| Timestamps, soft deletes | Filled and followed when the model has `created_at`, `updated_at` or `deleted_at` |
+| Optimistic locking | `update_if_version` (409) |
+| Relations | `has_many`, `belongs_to_many` with `attach`, `detach` and `sync`, `find_many`, `count_by`, `sum_by`: one query for a whole list |
+| Factories and seeders | Plain functions with `tarva.Fake` |
 | Validation | `tarva.Input`: read each field, then `input.validate()?` answers 422 with every error |
+| Form requests | `impl tarva.FormRequest`, then `tarva.form<T>(body)?` |
 | `DB.transaction` | `tarva.transaction`, with queries inside `provide { sql.InTx(tx) }` |
 | Sessions | `tarva.Session`, kept in the database by `tarva.DatabaseSession` and `tarva.StartSession` |
 | CSRF protection | `tarva.VerifyCsrf`, listed before `StartSession` |
@@ -65,8 +71,12 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 | Rate limits | `tarva.throttle(key, max, seconds)` (429) and `clear_attempts(key)` |
 | Queues | `tarva.dispatch(name, payload)`, a `tarva.Jobs` layer, and `run_queue_worker` |
 | Scheduler | `tarva.run_due` with a list of `tarva.Scheduled` cron lines, in UTC |
+| Cache and locks | `cache_get`, `cache_put`, `remember`, `lock`, `unlock`, over `Cache.Database`, `Cache.Memory` or `RedisCache` |
+| File storage | `Storage.put`, `read`, `exists`, `remove` and `download`, over `Storage.Local` or `Storage.S3` |
+| Events | `tarva.emit(name, payload)` and an `Events` layer, before `emit` returns; use a job for later |
+| Console | `tarva.command()`, `run_command` and `print_routes`; `tarva make:model` and `make:migration` in the CLI |
 | Password hashing | `tarva.hash_password`, `check_password`: Argon2id, compatible with the TypeScript port on Bun |
-| Fakes in tests | Provide another layer: `sql.sqlite.Memory`, `std.sys.Clock.Fixed` |
+| Tests | `tarva.Browser`, with `acting_as(user_id)`; for a fake, provide another layer such as `sql.sqlite.Memory` |
 
 ## Limits to know about
 
@@ -95,4 +105,8 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
   `SESSION_SECURE_COOKIE=false`.
 - Building on Linux needs Clang 19 or later, though Blood asks for 16: 0.0.20 emits an LLVM
   intrinsic without declaring it.
-- Not started: events, caching, file storage, broadcasting and relations beyond `find_many`.
+- **S3 and Redis hold the worker** until they answer. S3 opens a connection for each call and reads
+  the whole file into memory.
+- **A lock ends after its seconds**, even if its holder is still working, so give it enough.
+- Not started: broadcasting, workflows, Inertia, Datastar, metrics, API tokens, email verification
+  and two-factor logins.
