@@ -5,6 +5,15 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
+### Faster `node:http` Requests Without a Body (TypeScript)
+- The `node:http` server no longer waits for a body on requests that have none. A plain-text `GET` handles about 18% more requests per second. `uWebSockets.js` and Bun are unaffected.
+
+### HTTP/3 Client Needs Java 27 (Java)
+- `http3()` throws `UnsupportedOperationException` on Java 25, which has no HTTP/3 client. The reference to it had also stopped GraalVM 25 native builds from compiling; they compile again. See [HTTP Client](/docs/http-client).
+
+### Experimental Perry Builds (TypeScript)
+- Tarva TypeScript applications can be compiled with [Perry](https://perryts.com) for evaluation. It is not a supported production target. See [Runtime Engines](/docs/runtimes).
+
 ### Multi-Line `.env` Values (v0.7.1)
 - A quoted `.env` value may run over several lines, such as a PEM key in a Laravel `.env`. Before, **Tarva Java** refused the file, and the logger then silently ignored every `LOG_*` setting; **Tarva TypeScript** (`Env.parseDotEnv`) kept only the first line. See [Configuration](/docs/configuration).
 
