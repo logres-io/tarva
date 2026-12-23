@@ -1,0 +1,134 @@
+namespace tarva
+
+@derive(sql.Row)
+priv struct JobTimes { attempts: i64, available_at_ms: i64 }
+
+/// "ok" succeeds, "refuse" fails, "abort" fails as a handler does.
+priv layer TestJobs: Jobs needs { sql.Db } {
+    fn handle(name: str, payload: str) fails { JobFailed, http.Answered } {
+        match name {
+            "ok" => {
+                let text = job_payload<str>(payload)?
+                let _ = sql"INSERT INTO done (text) VALUES ($text)".exec() catch { e => fail JobFailed { reason: "$e" } }
+            },
+            "abort" => fail not_found(),
+            _ => fail JobFailed { reason: "refused" },
+        }
+    }
+}
+
+priv fn done() -> i64 needs { sql.Db } fails { sql.Error } { sql"SELECT count(*) FROM done".scalar<i64>()? }
+
+priv fn waiting() -> i64 needs { sql.Db } fails { sql.Error } { sql"SELECT count(*) FROM tarva_blood_jobs".scalar<i64>()? }
+
+test "a job runs once, and a delayed one waits" {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, TestJobs } {
+        sql.exec_script("CREATE TABLE done (text TEXT)")?
+        create_queue_tables()?
+        create_queue_tables()?
+        dispatch<str>("ok", "a")?
+        dispatch<str>("ok", "b", JobOptions { delay_secs: 60 })?
+        dispatch<str>("ok", "c", JobOptions {}, "other")?
+        assert work_once()?
+        assert !work_once()?
+        assert done()? == 1 && waiting()? == 2
+        assert work_once("other")?
+        assert done()? == 2
+    }
+}
+
+test "a failing job is tried again later, then kept as failed, and can be retried" {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, TestJobs } {
+        create_queue_tables()?
+        dispatch<str>("refuse", "x", JobOptions { max_attempts: 2, backoff_secs: 5 })?
+        let before = now_ms()
+        assert work_once()?
+        assert !work_once()?
+        let row = sql"SELECT attempts, available_at_ms FROM tarva_blood_jobs".query_one<JobTimes>()?
+        assert row.attempts == 1 && row.available_at_ms >= before + 5000
+        sql"UPDATE tarva_blood_jobs SET available_at_ms = 0".exec()?
+        assert work_once()?
+        assert waiting()? == 0
+        let failed = failed_jobs()?
+        assert failed.len() == 1 && failed[0].error == "refused" && failed[0].payload == "\"x\""
+        assert retry_failed_job(failed[0].id)?
+        assert !retry_failed_job(failed[0].id)?
+        assert waiting()? == 1 && failed_jobs()?.len() == 0
+
+        dispatch<i64>("ok", 5, JobOptions { max_attempts: 1 })?
+        dispatch<str>("abort", "", JobOptions { max_attempts: 1 })?
+        while work_once()? {}
+        let last = failed_jobs()?
+        assert last.len() == 2 && last[0].error == "answered 404" && last[1].error.starts_with("the payload does not decode")
+    }
+}
+
+test "a job whose worker died is taken over, but not for ever" {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, TestJobs } {
+        sql.exec_script("CREATE TABLE done (text TEXT)")?
+        create_queue_tables()?
+        dispatch<str>("ok", "a", JobOptions { max_attempts: 2 })?
+        let _ = claim_job("default")?
+        assert !work_once()?
+        sql"UPDATE tarva_blood_jobs SET reserved_at_ms = 1".exec()?
+        assert work_once()?
+        assert done()? == 1
+
+        dispatch<str>("ok", "b", JobOptions { max_attempts: 1 })?
+        let _ = claim_job("default")?
+        sql"UPDATE tarva_blood_jobs SET reserved_at_ms = 1".exec()?
+        assert work_once()?
+        assert done()? == 1 && failed_jobs()?.len() == 1
+    }
+}
+
+test "a job queued in a transaction that fails is not queued" {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory } {
+        create_queue_tables()?
+        let result = try transaction<()>(|tx: u64| -> () {
+            provide { sql.InTx(tx) } { dispatch_then_fail()? }
+        })
+        assert result is .Err(_)
+        assert waiting()? == 0
+    }
+}
+
+priv fn dispatch_then_fail() needs { sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
+    dispatch<str>("ok", "a")?
+    fail abort(422, "no")
+}
+
+test "the backoff doubles up to an hour" {
+    assert backoff_ms(5, 1) == 5000 && backoff_ms(5, 3) == 20_000
+    assert backoff_ms(5, 1000) == 3_600_000 && backoff_ms(0, 50) == 0 && backoff_ms(-5, 2) == 0
+}
+
+test "scheduled jobs are queued once for each time due" {
+    let tasks = [Scheduled { cron: "* * * * *", job: "ok" }, Scheduled { cron: "not cron", job: "never" }]
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory } {
+        create_queue_tables()?
+        assert run_due(tasks)? == 0
+        sql"UPDATE tarva_blood_schedule SET last_run_ms = last_run_ms - 600000".exec()?
+        assert run_due(tasks)? == 1
+        assert run_due(tasks)? == 0
+        assert waiting()? == 1
+    }
+}
+
+test "attempts over the limit answer 429 until the window ends or is cleared" {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory } {
+        create_rate_limit_table()?
+        for _ in 0..3 { throttle("login:ada", 3, 60)? }
+        let refused = try throttle("login:ada", 3, 60)
+        let .Err(stopped) = refused else { assert false; return }
+        assert stopped.answer.status == 429
+        let wait = std.num.parse_i64(stopped.answer.header("Retry-After") ?? "0")?
+        assert wait > 55 && wait <= 60
+        throttle("login:bob", 3, 60)?
+        clear_attempts("login:ada")?
+        throttle("login:ada", 1, 60)?
+        assert (try throttle("login:ada", 1, 60)) is .Err(_)
+        sql"UPDATE tarva_rate_limits SET reset_at_ms = 1".exec()?
+        throttle("login:ada", 1, 60)?
+    }
+}

@@ -1,0 +1,36 @@
+{
+  "name": "tarva-blood",
+  "versions": "Tarva Blood 0.1.0, Blood 0.0.19",
+  "port": 8121,
+  "database": "bench_tarva_blood",
+  "clean": [
+    [
+      "../apps/tarva-blood/bench-build.sh",
+      "clean"
+    ]
+  ],
+  "build": [
+    [
+      "../apps/tarva-blood/bench-build.sh",
+      "docker"
+    ]
+  ],
+  "start": [
+    "/app/posts"
+  ],
+  "env": {
+    "APP_ENV": "production",
+    "APP_DEBUG": "false",
+    "LOG_REQUESTS": "false",
+    "HTTP_HOST": "0.0.0.0",
+    "HTTP_PORT": "8121",
+    "HTTP_WORKERS": "16",
+    "DATABASE_URL": "postgres://postgres@${PG_HOST}:${PG_PORT}/bench_tarva_blood",
+    "DB_MAX_CONNECTIONS": "16"
+  },
+  "artifacts": [
+    "../apps/tarva-blood/out/docker/posts"
+  ],
+  "notes": "Experimental. Blood native binary: 16 server threads, each holding one connection of a 16-connection pool while its query runs. No flags.",
+  "image": "tarva-blood-bench"
+}

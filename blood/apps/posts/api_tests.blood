@@ -1,0 +1,67 @@
+/// The API's contract (docs/design/benchmarks.md) on an in-memory SQLite database.
+namespace posts
+
+priv fn seed() needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("""
+        CREATE TABLE users(id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+        CREATE TABLE posts(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, published_at TEXT, last_commented_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+        CREATE TABLE comments(id INTEGER PRIMARY KEY, post_id INTEGER NOT NULL, user_id INTEGER NOT NULL, body TEXT NOT NULL CHECK (body <> 'refused'), created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+        INSERT INTO users VALUES (1, 'Ada', 'ada@example.com', '2026-01-01 00:00:00', '2026-01-01 00:00:00');
+        """)?
+    for id in 1..=17 {
+        let at = "2026-01-01 00:00:${id + 10}"
+        sql"INSERT INTO posts VALUES ($id, 1, ${"Post $id"}, 'Text', ${if id == 17 { sql.Val.Null } else { sql.text(at) }}, NULL, $at, $at)".exec()?
+    }
+    sql.exec_script("INSERT INTO comments VALUES (1, 16, 1, 'a', '2026-01-01 00:00:00', '2026-01-01 00:00:00'), (2, 16, 1, 'b', '2026-01-01 00:00:00', '2026-01-01 00:00:00')")?
+}
+
+priv fn text_of(res: http.Response) -> str { match res.body { .Text(t) => t.clone(), _ => "" } }
+
+test "plain routes" {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, ApiLive, Api.App, tarva.JsonErrors } {
+        assert text_of(http.call(.Get, "/api/text")) == "Hello World"
+        assert text_of(http.call(.Get, "/api/json")) == r#"{"message":"Hello World"}"#
+        assert text_of(http.call(.Get, "/api/echo/ada/42")) == "name=ada number=42"
+        assert http.call(.Get, "/api/echo/ada/x").status == 404
+    }
+}
+
+test "the index pages published posts, newest first, with author and comment count" {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, ApiLive, Api.App, tarva.JsonErrors } {
+        seed()?
+        let first = std.json.Value.parse(text_of(http.call(.Get, "/api/posts")))?
+        assert first.get("total")?.as_i64() == .Some(16) && first.get("last_page")?.as_i64() == .Some(2)
+        let row = first.get("data")?.at(0)?
+        assert row.get("id")?.as_i64() == .Some(16)
+        assert row.get("comments_count")?.as_i64() == .Some(2)
+        assert row.get("user")?.get("name")?.as_str() == .Some("Ada")
+        assert row.get("published_at")?.as_str() == .Some("2026-01-01T00:00:26Z")
+        let second = std.json.Value.parse(text_of(http.call(.Get, "/api/posts?page=2")))?
+        assert second.get("data")?.at(0)?.get("comments_count")?.as_i64() == .Some(0)
+        assert http.call(.Get, "/api/posts?page=junk").status == 200
+    }
+}
+
+test "a comment is stored and stamps its post" {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, ApiLive, Api.App, tarva.JsonErrors } {
+        seed()?
+        assert text_of(http.call(.Get, "/api/posts/7")).contains(r#""last_commented_at":null"#)
+        let made = http.call(.Post, "/api/posts/7/comments", "", r#"{"body":"hi","user_id":1}"#)
+        assert made.status == 201
+        assert text_of(made).contains(r#""post_id":7,"user_id":1,"body":"hi""#)
+        assert !text_of(http.call(.Get, "/api/posts/7")).contains(r#""last_commented_at":null"#)
+    }
+}
+
+test "invalid comments answer 422 or 404 and a failed insert leaves the post alone" {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, ApiLive, Api.App, tarva.JsonErrors } {
+        seed()?
+        let invalid = http.call(.Post, "/api/posts/7/comments", "", r#"{"user_id":999}"#)
+        assert invalid.status == 422
+        assert text_of(invalid).contains(r#""body":["The body field is required."]"#)
+        assert text_of(invalid).contains(r#""user_id":["The selected user id is invalid."]"#)
+        assert http.call(.Post, "/api/posts/999/comments", "", r#"{"body":"hi","user_id":1}"#).status == 404
+        assert http.call(.Post, "/api/posts/7/comments", "", r#"{"body":"refused","user_id":1}"#).status == 500
+        assert text_of(http.call(.Get, "/api/posts/7")).contains(r#""last_commented_at":null"#)
+    }
+}

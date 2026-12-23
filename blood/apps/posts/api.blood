@@ -1,0 +1,82 @@
+namespace posts
+
+@derive(std.Json)
+pub struct Message { pub message: str }
+
+@derive(http.Api)
+@http.api(prefix: "/api")
+pub service Api {
+    @http.get(path: "/text")
+    fn text() -> str
+
+    @http.get(path: "/json")
+    fn json() -> Message
+
+    @http.get(path: "/echo/{name}/{number}")
+    fn echo(name: str, number: str) -> str fails { http.Answered }
+
+    @http.get(path: "/posts")
+    @http.query_params(page)
+    fn index(page: Option<str>) -> tarva.Page<PostSummary> fails { http.Answered }
+
+    @http.get(path: "/posts/{post}")
+    fn show(post: str) -> Post fails { http.Answered }
+
+    @http.post(path: "/posts/{post}/comments", status: 201)
+    @http.raw_body(body)
+    fn store_comment(post: str, body: [u8]) -> Comment fails { http.Answered }
+}
+
+pub layer ApiLive: Api needs { sql.Db, std.Log, std.sys.Clock } {
+    fn text() -> str { "Hello World" }
+
+    fn json() -> Message { Message { message: "Hello World" } }
+
+    fn echo(name: str, number: str) -> str fails { http.Answered } {
+        "name=$name number=${tarva.digits(number)?}"
+    }
+
+    fn index(page: Option<str>) -> tarva.Page<PostSummary> fails { http.Answered } {
+        let number: i64 = std.num.parse_i64(page ?? "1") ?? 1
+        let published = sql.where_all([sql.is_not_null(Post.c().published_at)])
+        let newest = tarva.latest(Post.c().published_at)
+        let found = tarva.paginate<Post>(published, newest, number)?
+
+        let user_ids: Vec<i64> = [p.user_id for p in found.data]
+        let post_ids: Vec<i64> = [p.id for p in found.data]
+        let users = tarva.find_many<User>(user_ids)?
+        let counts = tarva.count_by<Comment>("post_id", post_ids)?
+        let rows: Vec<PostSummary> = []
+        for post in found.data {
+            rows.push(PostSummary {
+                post: post.clone(),
+                user: users.find({ u => u.id == post.user_id }),
+                comments_count: counts.lookup(post.id) ?? 0,
+            })
+        }
+        found.with_data(move rows)
+    }
+
+    fn show(post: str) -> Post fails { http.Answered } { tarva.find_or_fail<Post>(tarva.route_id(post)?)? }
+
+    fn store_comment(post: str, body: [u8]) -> Comment fails { http.Answered } {
+        let found = tarva.find_or_fail<Post>(tarva.route_id(post)?)?
+        let input = tarva.Input.json(body)?
+        let text = input.required_str("body")
+        let user_id = input.required_id<User>("user_id")?
+        input.validate()?
+        tarva.transaction<Comment>(|tx: u64| -> Comment {
+            provide { sql.InTx(tx) } { add_comment(found.id, user_id, text)? }
+        })?
+    }
+}
+
+priv fn add_comment(post_id: i64, user_id: i64, text: str) -> Comment needs { sql.Db, std.Log, std.sys.Clock } fails { http.Answered } {
+    let now = sql.text(tarva.Timestamp.now().to_iso())
+    let comment = tarva.create<Comment>(
+        ["post_id", "user_id", "body", "created_at", "updated_at"],
+        [sql.int(post_id), sql.int(user_id), sql.text(text), now.clone(), now.clone()],
+    )?
+    sql"UPDATE posts SET last_commented_at = $now, updated_at = $now WHERE id = $post_id".exec() catch { e => fail tarva.db_error(e) }
+    comment
+}

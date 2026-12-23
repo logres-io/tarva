@@ -1,0 +1,89 @@
+/// Passwords and session login. The hash is Argon2id in the usual `$argon2id$...` text form, which
+/// the TypeScript port reads and writes on Bun. Blood's Argon2 is unaudited.
+namespace tarva
+
+// OWASP's Argon2id setting: 19 MiB, two passes, one lane.
+priv const HASH_MEMORY_KIB: u32 = 19456
+priv const HASH_PASSES: u32 = 2
+priv const HASH_LANES: u32 = 1
+
+// Hashed when there is no user, so a wrong email takes as long to refuse as a wrong password.
+priv const ABSENT_USER_HASH: str = "$$argon2id$$v=19$$m=19456,t=2,p=1$$dGFydmEtdGltaW5nLXBhZA$$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
+priv const USER_KEY: str = "_user_id"
+
+/// A new salted hash of `password`. It is slow on purpose, and the worker waits for it.
+pub fn hash_password(password: str) -> str needs { std.sys.Random, std.Log } fails { http.Answered } {
+    let salt = std.sys.Random.bytes(16) catch { _ => fail hash_failed() }
+    let raw: [u8] = password
+    let tag = std.crypto.argon2id(raw, salt, HASH_MEMORY_KIB, HASH_PASSES, HASH_LANES, 32) catch { _ => fail hash_failed() }
+    let salt_text = std.enc.base64_str(salt, .StandardNoPad)
+    let tag_text = std.enc.base64_str(tag, .StandardNoPad)
+    "$$argon2id$$v=19$$m=$HASH_MEMORY_KIB,t=$HASH_PASSES,p=$HASH_LANES$$$salt_text$$$tag_text"
+}
+
+priv fn hash_failed() -> http.Answered needs { std.Log } {
+    std.Log.error("password hashing failed", [])
+    abort(500, "Internal Server Error")
+}
+
+/// Whether `password` matches `stored`. Pass `.None` when no user was found: it answers false after
+/// the same work, so timing does not show which emails have accounts.
+pub fn check_password(password: str, stored: Option<str>) -> bool {
+    match stored {
+        .Some(hash) => verify_argon2id(password, hash),
+        .None => { let _ = verify_argon2id(password, ABSENT_USER_HASH); false },
+    }
+}
+
+/// False for anything that is not an Argon2id hash with settings this server is willing to run.
+priv fn verify_argon2id(password: str, stored: str) -> bool {
+    let parts = stored.split("$$")
+    if parts.len() != 6 || parts[1] != "argon2id" || parts[2] != "v=19" { return false }
+    let settings = parts[3].split(",")
+    if settings.len() != 3 { return false }
+    let memory = setting(settings[0], "m=")
+    let passes = setting(settings[1], "t=")
+    let lanes = setting(settings[2], "p=")
+    // The limits keep a planted hash from using up the machine.
+    if memory < 8 || memory > 262_144 || passes < 1 || passes > 10 || lanes < 1 || lanes > 16 { return false }
+    try {
+        let salt = std.enc.base64_decode_vec(parts[4], .StandardNoPad)?
+        let expected = std.enc.base64_decode_vec(parts[5], .StandardNoPad)?
+        if expected.len() < 16 || expected.len() > 64 { return false }
+        let raw: [u8] = password
+        let actual = std.crypto.argon2id(raw, salt, memory.to_u32(), passes.to_u32(), lanes.to_u32(), expected.len())?
+        std.crypto.ct_eq(actual, expected)
+    } catch { _ => false }
+}
+
+/// The number after `name` in `text`, or 0.
+priv fn setting(text: str, name: str) -> u64 {
+    if !text.starts_with(name) { return 0 }
+    std.num.parse_u64(text.replace(name, "")) ?? 0
+}
+
+/// Logs `user_id` in. The session gets a new id, so one fixed before the login is worthless.
+pub fn login(user_id: i64) needs { Session } fails { http.Answered } {
+    Session.regenerate()?
+    Session.put(USER_KEY, "$user_id")
+}
+
+/// Logs out and empties the session.
+pub fn logout() needs { Session } fails { http.Answered } { Session.invalidate()? }
+
+/// The logged-in user's id.
+pub fn user_id() -> Option<i64> needs { Session } {
+    let .Some(text) = Session.get(USER_KEY) else { return .None }
+    try std.num.parse_i64(text)
+}
+
+pub fn unauthenticated() -> http.Answered { abort(401, "Unauthenticated.") }
+
+pub fn require_user_id() -> i64 needs { Session } fails { http.Answered } { user_id() ?? fail unauthenticated() }
+
+/// The logged-in user's row, or a 401, also when the user has since been deleted.
+pub fn require_user<T: sql.Table + sql.Row>() -> T needs { Session, sql.Db, std.Log } fails { http.Answered } {
+    let id = require_user_id()?
+    find<T>(id)? ?? fail unauthenticated()
+}

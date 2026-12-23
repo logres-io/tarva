@@ -1,0 +1,40 @@
+/// A UTC date and time as models hold it: ISO 8601 in JSON, a timestamp column in SQL.
+namespace tarva
+
+@derive(Eq, Show)
+pub struct Timestamp { priv iso: str }
+
+pub fn Timestamp.now() -> Timestamp needs { std.sys.Clock } {
+    let wall = std.sys.Clock.wall()
+    let whole = std.time.Timestamp { ns: wall.ns - wall.ns % 1_000_000_000 }
+    Timestamp { iso: std.time.format_rfc3339(whole) }
+}
+
+pub fn Timestamp.to_iso(t: Timestamp) -> str { t.iso.clone() }
+
+impl sql.FromVal for Timestamp {
+    fn from_val(v: sql.Val) -> Timestamp fails { sql.Error } {
+        let text: str = sql.FromVal.from_val(v)?
+        if text.len() < 19 { fail sql.Error.Decode }
+        let iso = text.replace(" ", "T")
+        if !iso.ends_with("Z") { iso.push("Z") }
+        Timestamp { iso }
+    }
+}
+
+impl sql.ToVal for Timestamp {
+    fn to_val(v: Timestamp) -> sql.Val fails { sql.Error } { sql.Val.Text(v.iso.clone()) }
+}
+
+impl std.Json for Timestamp {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.iso) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } {
+        Timestamp { iso: std.json.get_str(bytes, mut at)? }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Self fails { std.json.Bad } {
+        Timestamp { iso: std.json.get_str(bytes, mut at)? }
+    }
+    fn absent() -> Self fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "Timestamp", found: .End }
+    }
+}

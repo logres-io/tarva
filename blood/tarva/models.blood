@@ -1,0 +1,163 @@
+/// Model queries over any struct with `@derive(sql.Table)`. `Post.find(id)`, `Post.update(p)` and
+/// `Post.delete(id)` come from that derive; this module adds what Tarva has on top of them.
+namespace tarva
+
+// Blood 0.0.19 refuses `T.table()` when `T` has two trait bounds, so each call goes through a
+// helper with one bound.
+priv fn table_of<T: sql.Table>() -> sql.Query { T.table() }
+priv fn cols_of<T: sql.Table>() -> sql.Query { T.cols() }
+priv fn pk_of<T: sql.Table>() -> str { T.pk_column() }
+
+// Blood prepares a statement only when its text cannot vary, and counts a quoted name or an `IN`
+// list as varying. These queries have one text per model, so they ask for it with `.Always`.
+
+/// The row with primary key `id`, if there is one.
+pub fn find<T: sql.Table + sql.Row>(id: i64) -> Option<T> needs { sql.Db, std.Log } fails { http.Answered } {
+    let table = table_of<T>()
+    let cols = cols_of<T>()
+    let pk = sql.ident(pk_of<T>())
+    sql"SELECT $cols FROM $table WHERE $pk = $id".with_prepare(.Always).query_opt<T>() catch { e => fail db_error(e) }
+}
+
+/// The row with primary key `id`, or a 404.
+pub fn find_or_fail<T: sql.Table + sql.Row>(id: i64) -> T needs { sql.Db, std.Log } fails { http.Answered } {
+    find<T>(id)? ?? fail not_found()
+}
+
+pub fn exists<T: sql.Table>(id: i64) -> bool needs { sql.Db, std.Log } fails { http.Answered } {
+    let table = table_of<T>()
+    let pk = sql.ident(pk_of<T>())
+    let hit: Option<i64> = sql"SELECT 1 FROM $table WHERE $pk = $id".with_prepare(.Always).scalar_opt<i64>() catch { e => fail db_error(e) }
+    hit is .Some(_)
+}
+
+/// Inserts one row and returns it as the database stored it, generated columns included.
+pub fn create<T: sql.Table + sql.Row>(columns: [str], values: [sql.Val]) -> T needs { sql.Db, std.Log } fails { http.Answered } {
+    if columns.len == 0 || columns.len != values.len { fail db_error(sql.Error.Usage) }
+    let table = table_of<T>()
+    let cols = cols_of<T>()
+    let names: Vec<sql.Query> = [sql.ident(c) for c in columns]
+    let into = sql.join_queries(names, ", ")
+    let row = sql.list(values)
+    sql"INSERT INTO $table ($into) VALUES $row RETURNING $cols".with_prepare(.Always).returning_one<T>() catch { e => fail db_error(e) }
+}
+
+/// `ORDER BY column DESC`, newest first. Blood's own `sql.desc` adds `NULLS LAST`, which stops
+/// PostgreSQL from reading the order out of an ordinary index.
+pub fn latest<C: sql.Column>(column: C) -> sql.Query { ordered(column, " DESC") }
+
+/// `ORDER BY column ASC`, oldest first.
+pub fn oldest<C: sql.Column>(column: C) -> sql.Query { ordered(column, " ASC") }
+
+priv fn ordered<C: sql.Column>(column: C, direction: str) -> sql.Query {
+    let b = sql.begin(1, 0)
+    b.lit("ORDER BY ")
+    b.col(column)
+    b.lit(direction)
+    b.finish()
+}
+
+/// Every row whose primary key is in `ids`: the query behind an eager-loaded `belongs to`.
+pub fn find_many<T: sql.Table + sql.Row>(ids: [i64]) -> Vec<T> needs { sql.Db, std.Log } fails { http.Answered } {
+    if ids.len == 0 { return [] }
+    let table = table_of<T>()
+    let cols = cols_of<T>()
+    let among = one_of(pk_of<T>(), ids)
+    sql"SELECT $cols FROM $table WHERE $among".with_prepare(list_prepare()).query_as<T>() catch { e => fail db_error(e) }
+}
+
+/// `column` is one of `ids`. PostgreSQL takes them as one array, so the text is the same for any
+/// number of ids and the statement stays prepared.
+priv fn one_of(column: str, ids: [i64]) -> sql.Query needs { sql.Db } {
+    let name = sql.ident(column)
+    if !(sql.Db.dialect() is .Postgres) { return sql.in_list(name, ids) }
+    let array = "{"
+    for i in 0..ids.len {
+        if i > 0 { array.push(",") }
+        array.push_i64(ids[i])
+    }
+    array.push("}")
+    sql"$name = ANY($array::bigint[])"
+}
+
+priv fn list_prepare() -> sql.PrepareMode needs { sql.Db } {
+    if sql.Db.dialect() is .Postgres { .Always } else { .Never }
+}
+
+@derive(sql.Row)
+priv struct RowTotal { total: i64 }
+
+@derive(sql.Row, Copy)
+priv struct KeyCount { key: i64, total: i64 }
+
+/// How many rows of `T` have each of `ids` in `column`: a `withCount` in one query. An id with no
+/// rows is not in the map.
+pub fn count_by<T: sql.Table>(column: str, ids: [i64]) -> Map<i64, i64> needs { sql.Db, std.Log } fails { http.Answered } {
+    let out: Map<i64, i64> = Map.new()
+    if ids.len == 0 { return out }
+    let table = table_of<T>()
+    let key = sql.ident(column)
+    let among = one_of(column, ids)
+    let rows = sql"SELECT $key AS key, count(*) AS total FROM $table WHERE $among GROUP BY $key".with_prepare(list_prepare()).query_as<KeyCount>() catch { e => fail db_error(e) }
+    for r in rows { out.insert(r.key, r.total) }
+    out
+}
+
+/// One page of results, in the shape Tarva's other ports answer.
+@derive(std.Json)
+pub struct Page<T> {
+    pub data: Vec<T>,
+    pub current_page: i64,
+    pub per_page: i64,
+    pub total: i64,
+    pub last_page: i64,
+    pub from: Option<i64>,
+    pub to: Option<i64>,
+}
+
+/// Page `page` (from 1) of the rows matching `filter`. Build `filter` with `sql.where_all` and
+/// `order` with [[latest]] or [[oldest]], naming columns as `T.c().column` so the statements stay prepared.
+/// The count and the rows go to the database together.
+pub fn paginate<T: sql.Table + sql.Row>(filter: sql.Query, order: sql.Query, page: i64, per_page: i64 = 15) -> Page<T> needs { sql.Db, std.Log } fails { http.Answered } {
+    if per_page < 1 { fail db_error(sql.Error.Usage) }
+    let table = table_of<T>()
+    let cols = cols_of<T>()
+    let current = if page < 1 { 1 } else { page }
+    // An offset too large to compute is past the end of any table.
+    let offset = if current - 1 > std.i64.MAX / per_page { std.i64.MAX } else { (current - 1) * per_page }
+
+    let queries = sql.batch()
+    let total_slot = queries.query_one<RowTotal>(sql"SELECT count(*) AS total FROM $table $filter")
+    let rows_slot = queries.query_all<T>(sql"SELECT $cols FROM $table $filter $order LIMIT $per_page OFFSET $offset")
+    let results = queries.run() catch { e => fail db_error(e) }
+    let total = (results.one(total_slot) catch { e => fail db_error(e) }).total
+    let data = results.rows(rows_slot) catch { e => fail db_error(e) }
+
+    let count = data.len().to_i64()
+    Page {
+        data, current_page: current, per_page, total,
+        last_page: if total == 0 { 1 } else { (total - 1) / per_page + 1 },
+        from: if count == 0 { .None } else { .Some(offset + 1) },
+        to: if count == 0 { .None } else { .Some(offset + count) },
+    }
+}
+
+/// The same page holding `data` instead, for turning models into resources.
+pub fn Page.with_data<T, U>(page: Page<T>, move data: Vec<U>) -> Page<U> {
+    Page {
+        data, current_page: page.current_page, per_page: page.per_page, total: page.total,
+        last_page: page.last_page, from: page.from, to: page.to,
+    }
+}
+
+/// Runs `body` in a transaction that commits when it returns and rolls back when it fails. Queries
+/// join it inside `provide { sql.InTx(tx) } { ... }`, in a function of their own.
+pub fn transaction<T>(body: |u64| -> T from { body } fails E) -> T needs { sql.Db, std.Log } fails { http.Answered, E } {
+    let tx = sql.Db.begin(sql.TxMode.Immediate) catch { e => fail db_error(e) }
+    let committed = false
+    defer { if !committed { let _ = (try sql.Db.rollback(tx)).ok() } }
+    let out = body(tx)?
+    sql.Db.commit(tx) catch { e => fail db_error(e) }
+    committed = true
+    out
+}

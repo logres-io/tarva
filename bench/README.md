@@ -101,6 +101,7 @@ does not.
 | `apps/<app>/bench.json` | How to build, start and size the app, and every setting it runs with |
 | `apps/tarva` | The Tarva app and `bench-build.sh`, which builds each variant into `out/<variant>/`: `bench.json` (JDBC, lean JVM settings, AOT cache), `bench.vertx.json` (the Vert.x SQL client), `bench.default-jvm.json` (no JVM flags), `bench.native.json` (GraalVM native image, metadata in `native/`) |
 | `apps/seroni-go`, `apps/seroni-java`, `apps/seroni-rust`, `apps/seroni-ts` | The same routes on [Seroni](https://seroni.logres.io) |
+| `apps/tarva-blood` | Builds `blood/apps/posts`, the experimental Blood port: `bench.json` on the Mac, `docker/tarva-blood.json` for the pinned run |
 | `gcp/` | The same run on a Google Cloud VM with local NVMe storage: `GCP_PROJECT=... ./run-gcp-bench.sh`; results in `results/gcp-*` |
 | `apps/laravel-go`, `apps/laravel-rust`, `apps/laravel-php` | `laravel new` apps plus the six routes |
 | `docker/` | The pinned run: one manifest per app, the Dockerfiles for the Rust and PHP images and the helper image, and `build.sh`, which builds the three stock apps' images (`apps/tarva/bench-build.sh` builds Tarva's; `build.sh seroni` and the `apps/seroni-*` scripts build Seroni's from a checkout beside this one) |

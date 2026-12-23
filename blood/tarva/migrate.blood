@@ -1,0 +1,23 @@
+namespace tarva
+
+/// Applies the app's `migrations` that have not run yet, and creates the tables this package uses
+/// for sessions, rate limits, queues and password resets.
+///
+/// Servers that start together race to create the same tables, which PostgreSQL refuses even with
+/// `IF NOT EXISTS`. The loser rolls back and finds them made on its next try, up to five in all.
+pub fn migrate(migrations: [sql.Migration]) needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    for _ in 0u64..4 {
+        let done = try { migrate_once(migrations)?; true } catch { _ => false }
+        if done { return }
+        std.sys.Clock.sleep(std.time.millis(250))
+    }
+    migrate_once(migrations)?
+}
+
+priv fn migrate_once(migrations: [sql.Migration]) needs { sql.Db } fails { sql.Error } {
+    create_session_table()?
+    create_rate_limit_table()?
+    create_queue_tables()?
+    create_reset_table()?
+    let _ = sql.migrate(migrations)?
+}

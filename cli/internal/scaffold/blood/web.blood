@@ -1,0 +1,112 @@
+namespace notes
+
+@derive(http.Api)
+pub service Web {
+    @http.get(path: "/")
+    fn home() -> http.Response
+
+    @http.get(path: "/register")
+    fn register_page() -> http.Response
+
+    @http.post(path: "/register")
+    @http.raw_body(body)
+    fn register(body: [u8]) -> http.Response fails { http.Answered }
+
+    @http.get(path: "/login")
+    fn login_page() -> http.Response
+
+    @http.post(path: "/login")
+    @http.raw_body(body)
+    fn login(body: [u8]) -> http.Response fails { http.Answered }
+
+    @http.post(path: "/logout")
+    fn logout() -> http.Response fails { http.Answered }
+
+    /// Every route in `NoteRoutes` is behind the login.
+    @http.mount(path: "/notes")
+    fn notes(mut r: http.At<NoteRoutes.Routes>) -> http.Response
+}
+
+@derive(http.Api)
+pub service NoteRoutes {
+    @http.get(path: "/")
+    fn index() -> http.Response fails { http.Answered }
+
+    @http.post(path: "/")
+    @http.raw_body(body)
+    fn store(body: [u8]) -> http.Response fails { http.Answered }
+
+    @http.post(path: "/{note}/delete")
+    fn delete(note: str) -> http.Response fails { http.Answered }
+}
+
+pub layer WebLive: Web needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, tarva.Session } {
+    fn home() -> http.Response { tarva.redirect("/notes") }
+
+    fn register_page() -> http.Response { sign_in_page(true) }
+
+    fn register(body: [u8]) -> http.Response fails { http.Answered } {
+        let input = tarva.Input.form(body)?
+        let name = input.required_str("name", 255)
+        let email = input.required_email("email")
+        let password = input.required_password("password")
+        if !input.has_error("email") && credentials(email)? is .Some(_) { input.error("email", "The email has already been taken.") }
+        input.validate_or_back("/register")?
+        let hash = tarva.hash_password(password)?
+        let user = tarva.create<User>(["name", "email", "password"], [sql.text(name), sql.text(email), sql.text(hash)])?
+        tarva.login(user.id)?
+        tarva.redirect_intended("/notes")
+    }
+
+    fn login_page() -> http.Response { sign_in_page(false) }
+
+    fn login(body: [u8]) -> http.Response fails { http.Answered } {
+        let input = tarva.Input.form(body)?
+        let email = input.required_email("email")
+        let password = input.required_password("password", 1)
+        input.validate_or_back("/login")?
+        tarva.throttle("login:$email", 5, 60)?
+        let found = credentials(email)?
+        let hash: Option<str> = match found { .Some(c) => .Some(c.password.clone()), .None => .None }
+        if !tarva.check_password(password, hash) { input.error("email", "These credentials do not match our records.") }
+        input.validate_or_back("/login")?
+        let .Some(user) = found else { fail tarva.unauthenticated() }
+        tarva.clear_attempts("login:$email")?
+        tarva.login(user.id)?
+        tarva.redirect_intended("/notes")
+    }
+
+    fn logout() -> http.Response fails { http.Answered } {
+        tarva.logout()?
+        tarva.redirect("/login")
+    }
+
+    fn notes(mut r: http.At<NoteRoutes.Routes>) -> http.Response {
+        let user_id = tarva.require_login(r.req, "/login") catch { stopped => return stopped.answer.clone() }
+        provide { NotesOf(user_id) } { NoteRoutes.handle(mut r) }
+    }
+}
+
+/// The notes of one user, who is logged in.
+pub layer NotesOf(user_id: i64): NoteRoutes needs { sql.Db, std.Log, tarva.Session } {
+    fn index() -> http.Response fails { http.Answered } {
+        let user = tarva.require_user<User>()?
+        notes_page(user, notes_of(user_id)?)
+    }
+
+    fn store(body: [u8]) -> http.Response fails { http.Answered } {
+        let input = tarva.Input.form(body)?
+        let text = input.required_str("text", 500)
+        input.validate_or_back("/notes")?
+        let _ = tarva.create<Note>(["user_id", "text"], [sql.int(user_id), sql.text(text)])?
+        tarva.redirect("/notes")
+    }
+
+    fn delete(note: str) -> http.Response fails { http.Answered } {
+        let found = tarva.find_or_fail<Note>(tarva.route_id(note)?)?
+        tarva.authorize(owns(user_id, found))?
+        let id = found.id
+        let _ = sql"DELETE FROM notes WHERE id = $id".exec() catch { e => fail tarva.db_error(e) }
+        tarva.redirect("/notes")
+    }
+}

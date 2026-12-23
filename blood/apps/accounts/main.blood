@@ -1,0 +1,114 @@
+/// `accounts` serves the API, creating its tables first. `accounts work` runs queued and scheduled
+/// jobs, in a process of its own because a job that traps ends the process. Settings: `DATABASE_URL`, `DB_MAX_CONNECTIONS`,
+/// `HTTP_HOST`, `HTTP_PORT`, `HTTP_WORKERS`, `LOG_REQUESTS`, `SESSION_*`, `APP_URL`, and `MAIL_HOST`,
+/// `MAIL_PORT` and `MAIL_FROM_ADDRESS` (without `MAIL_HOST`, mail is printed instead). A worker waits while its query
+/// runs, so there is one for each database connection unless `HTTP_WORKERS` says otherwise.
+namespace accounts
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null, log.Stderr(log.Stderr.Config { min_level: .Warn }) } {
+        try { run()?; 0 } catch {
+            Stopped { reason } => { std.sys.Stdio.eprintln("accounts: $reason"); 1 },
+        }
+    }
+}
+
+/// Why the server could not start or keep running.
+priv struct Stopped { reason: str }
+
+priv fn run() needs {
+    std.Log, std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Random,
+    std.sys.Signals, std.sys.Stdio, std.sys.TlsRoots, std.tasks.Tasks,
+} fails { Stopped } {
+    let connections = tarva.env_u64("DB_MAX_CONNECTIONS", 16)
+    let config = tarva.ServerConfig.from_env()
+    if tarva.env("HTTP_WORKERS", "") == "" { config.workers = connections }
+
+    let url = tarva.env("DATABASE_URL", "postgres://postgres@127.0.0.1:55432/tarva_accounts")
+    let server = pg.Config.from_url(url) catch { _ => fail Stopped { reason: "DATABASE_URL is not valid" } }
+    let pool_config = sql.pg.PoolConfig.from_pg(server)
+    pool_config.max_size = connections
+    let pool = sql.pg.Pool.open(pool_config) catch { e => fail Stopped { reason: "cannot open the database pool: $e" } }
+    defer pool.close()
+    provide { sql.pg.Pooled(pool) } { migrate() catch { e => fail Stopped { reason: "cannot create the tables: $e" } } }
+
+    // Before the workers start, so every thread leaves the signals to this watcher.
+    let signals = tarva.watch_signals() catch { e => fail Stopped { reason: "cannot watch for signals: $e" } }
+    defer { std.sys.SignalWatcher.close(move signals) ?? () }
+
+    let stop = std.sync.Atomic.new<bool>(false)
+    if (std.sys.Env.arg(0) ?? "") == "work" { work(pool, signals, stop)?; return }
+
+    let session = tarva.SessionConfig.from_env()
+    let log_requests = tarva.env("LOG_REQUESTS", "false") == "true"
+    let failure: Option<str> = .None
+    scope {
+        let tasks: Vec<std.tasks.Task<(), Stopped>> = Vec.new_linear()
+        for _ in 0..config.workers {
+            tasks.push_linear(fork { worker(config, pool, stop, session, log_requests)? })
+        }
+        if (try tarva.wait_for_stop(signals, stop)) is .Err(e) { failure = .Some("cannot watch for signals: $e") }
+        for task in move tasks {
+            if std.tasks.Task.join(move task) is .Err(e) { failure = .Some(e.reason.clone()) }
+        }
+    }
+    if failure is .Some(reason) { fail Stopped { reason: reason.clone() } }
+}
+
+/// One thread's server. Its layers are its own; the pool behind them is shared.
+priv fn worker(config: tarva.ServerConfig, pool: sql.pg.Pool, stop: std.sync.Atomic<bool>, session: tarva.SessionConfig, log_requests: bool) needs {
+    std.Log, std.sys.Clock, std.sys.Dns, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots,
+} fails { Stopped } {
+    // However this worker ends, the others stop too.
+    defer stop.store(true, .Release)
+    try {
+        if log_requests {
+            provide { sql.pg.Pooled(pool), tarva.DatabaseSession(session), ApiLive, Api.App, tarva.VerifyCsrf(session), tarva.StartSession(session), tarva.JsonErrors, tarva.RequestLog } { tarva.serve_worker(config, stop)? }
+        } else {
+            provide { sql.pg.Pooled(pool), tarva.DatabaseSession(session), ApiLive, Api.App, tarva.VerifyCsrf(session), tarva.StartSession(session), tarva.JsonErrors } { tarva.serve_worker(config, stop)? }
+        }
+    } catch {
+        std.sys.IoError { kind, .. } => fail Stopped { reason: "cannot serve on port ${config.port}: $kind" },
+        _ => fail Stopped { reason: "two routes conflict" },
+    }
+}
+
+/// Queue workers, and the schedule on this thread.
+priv fn work(pool: sql.pg.Pool, signals: std.sys.SignalWatcher, stop: std.sync.Atomic<bool>) needs {
+    std.Log, std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.sys.Stdio, std.sys.TlsRoots, std.tasks.Tasks,
+} fails { Stopped } {
+    let tasks = schedule()
+    let url = tarva.env("APP_URL", "http://localhost:8000")
+    let smtp: Option<tarva.SmtpConfig> = if tarva.env("MAIL_HOST", "") == "" { .None } else { .Some(tarva.SmtpConfig.from_env()) }
+    let failure: Option<str> = .None
+    scope {
+        let workers: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear()
+        for _ in 0..tarva.env_u64("QUEUE_WORKERS", 2) {
+            workers.push_linear(fork { queue_worker(pool, stop, url, smtp) })
+        }
+        provide { sql.pg.Pooled(pool) } {
+            while !stop.load(.Acquire) {
+                let _ = tarva.run_due(tasks) catch { e => {
+                    let text = "$e"
+                    std.Log.error("the schedule cannot reach the database", [.Str("cause", text)])
+                    0u64
+                } }
+                let waited = try std.sys.Signals.wait(signals, .Some(1_000_000_000))
+                if waited is .Err(e) { failure = .Some("cannot watch for signals: $e") }
+                if waited is .Ok(.None) { continue }
+                stop.store(true, .Release)
+            }
+        }
+        for worker in move workers { let _ = std.tasks.Task.join(move worker) }
+    }
+    if failure is .Some(reason) { fail Stopped { reason: reason.clone() } }
+}
+
+priv fn queue_worker(pool: sql.pg.Pool, stop: std.sync.Atomic<bool>, url: str, smtp: Option<tarva.SmtpConfig>) needs {
+    std.Log, std.sys.Clock, std.sys.Dns, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots,
+} {
+    match smtp {
+        .Some(config) => { provide { sql.pg.Pooled(pool), tarva.Mailer.Smtp(config), AccountJobs(url) } { tarva.run_queue_worker(stop) } },
+        .None => { provide { sql.pg.Pooled(pool), tarva.Mailer.Log, AccountJobs(url) } { tarva.run_queue_worker(stop) } },
+    }
+}

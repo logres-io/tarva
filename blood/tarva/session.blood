@@ -1,0 +1,274 @@
+/// Sessions, and the check that a state-changing request came from this app's own pages. A worker
+/// answers one request at a time, so it has one [[Session]] that [[StartSession]] loads before each
+/// request and saves after it. List `DatabaseSession`, the app, `VerifyCsrf`, then `StartSession`.
+namespace tarva
+
+pub struct SessionConfig {
+    pub cookie: str = "tarva_session",
+    pub lifetime_secs: u64 = 7200,
+    /// Browsers send a `Secure` cookie over HTTPS only (most also allow `http://localhost`).
+    pub secure: bool = true,
+}
+
+/// `SESSION_COOKIE`, `SESSION_LIFETIME` (minutes) and `SESSION_SECURE_COOKIE`.
+pub fn SessionConfig.from_env() -> SessionConfig needs { std.sys.Env } {
+    let minutes = env_u64("SESSION_LIFETIME", 120)
+    SessionConfig {
+        cookie: env("SESSION_COOKIE", "tarva_session"),
+        // Out-of-range values would overflow the arithmetic below, which stops the process.
+        lifetime_secs: if minutes == 0 || minutes > 5_256_000 { 7200 } else { minutes * 60 },
+        secure: env("SESSION_SECURE_COOKIE", "true") != "false",
+    }
+}
+
+/// The current request's session. Values are strings.
+pub service Session {
+    /// A value from `put`, or one the previous request left with `flash`.
+    fn get(key: str) -> Option<str>
+    fn put(key: str, value: str)
+    fn forget(key: str)
+    /// Keeps `value` for the next request only.
+    fn flash(key: str, value: str)
+    /// The token [[VerifyCsrf]] expects back.
+    fn token() -> str
+    /// A new id and token with the same values. The old id stops working.
+    fn regenerate() fails { http.Answered }
+    /// A new id and token with no values. The old id stops working.
+    fn invalidate() fails { http.Answered }
+    /// Loads the session `id` names, or starts an empty one. [[StartSession]] calls it.
+    fn begin(id: Option<str>) fails { http.Answered }
+    /// Saves what changed, and returns the id to send when the browser needs a cookie.
+    /// [[StartSession]] calls it.
+    fn commit() -> Option<str> fails { http.Answered }
+}
+
+/// What a row's `payload` holds.
+@derive(std.Json)
+priv struct SessionPayload { values: Map<str, str>, flash: Map<str, str>, csrf_token: str }
+
+@derive(sql.Row)
+priv struct SessionRow { payload: str, expires_at: i64 }
+
+priv struct SessionState {
+    id: str = "",
+    values: Map<str, str> = Map.new(),
+    /// Left by the previous request, dropped after this one.
+    flashed: Map<str, str> = Map.new(),
+    flash: Map<str, str> = Map.new(),
+    csrf_token: str = "",
+    /// Has a row already.
+    stored: bool = false,
+    dirty: bool = false,
+    /// The id this session had before it was regenerated.
+    replaced: Option<str> = .None,
+}
+
+/// Creates the `tarva_sessions` table if it is missing.
+pub fn create_session_table() needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("""
+        CREATE TABLE IF NOT EXISTS tarva_sessions (id VARCHAR(64) PRIMARY KEY, payload TEXT NOT NULL, expires_at BIGINT NOT NULL);
+        CREATE INDEX IF NOT EXISTS tarva_sessions_expires_at ON tarva_sessions (expires_at);
+        """)?
+}
+
+/// Deletes expired sessions and returns how many there were. Run it on a schedule.
+pub fn prune_sessions() -> i64 needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let now = now_secs()
+    sql"DELETE FROM tarva_sessions WHERE expires_at <= $now".exec()?
+}
+
+priv fn now_secs() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000 }
+
+/// 256 random bits as 43 URL-safe characters.
+priv fn random_token() -> str needs { std.sys.Random, std.Log } fails { http.Answered } {
+    let bytes = std.sys.Random.bytes(32) catch { _ => {
+        std.Log.error("the system random source failed", [])
+        fail abort(500, "Internal Server Error")
+    } }
+    std.enc.base64_str(bytes, .UrlNoPad)
+}
+
+/// The table holds a hash of each id, so reading it does not give anyone a working cookie.
+priv fn hashed_key(id: str) -> str {
+    let raw: [u8] = id
+    let digest = std.hash.blake3(raw)
+    let out = ""
+    std.enc.push_hex(mut out, digest, 32)
+    out
+}
+
+priv fn load_session(id: str) -> Option<SessionState> needs { sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
+    if id.len() != 43 { return .None }
+    let key = hashed_key(id)
+    let now = now_secs()
+    let row: Option<SessionRow> = sql"SELECT payload, expires_at FROM tarva_sessions WHERE id = $key AND expires_at > $now".query_opt<SessionRow>() catch { e => fail db_error(e) }
+    let .Some(found) = row else { return .None }
+    let payload: SessionPayload = std.json.decode<SessionPayload>(found.payload) catch { _ => return .None }
+    let SessionPayload { values, flash, csrf_token } = move payload
+    let had_flash = flash.len() > 0
+    .Some(SessionState { id: id.clone(), values, flashed: flash, csrf_token, stored: true, dirty: had_flash })
+}
+
+/// Sessions in the `tarva_sessions` table ([[create_session_table]]).
+pub layer DatabaseSession(config: SessionConfig): Session needs { sql.Db, std.sys.Clock, std.sys.Random, std.Log } {
+    let state: std.sync.Mutex<SessionState> = std.sync.Mutex.new(SessionState {})
+
+    fn get(key: str) -> Option<str> {
+        state.with { mut s => read_value(s, key) }
+    }
+
+    fn put(key: str, value: str) {
+        state.with { mut s => { s.values.insert(key.clone(), value.clone()); s.dirty = true } }
+    }
+
+    fn forget(key: str) {
+        state.with { mut s => {
+            let _ = s.values.remove(key)
+            let _ = s.flash.remove(key)
+            let _ = s.flashed.remove(key)
+            s.dirty = true
+        } }
+    }
+
+    fn flash(key: str, value: str) {
+        state.with { mut s => { s.flash.insert(key.clone(), value.clone()); s.dirty = true } }
+    }
+
+    fn token() -> str {
+        let out = ""
+        state.with { mut s => out = s.csrf_token.clone() }
+        out
+    }
+
+    fn regenerate() fails { http.Answered } {
+        let id = random_token()?
+        let token = random_token()?
+        state.with { mut s => renew(mut s, id, token) }
+    }
+
+    fn invalidate() fails { http.Answered } {
+        let id = random_token()?
+        let token = random_token()?
+        state.with { mut s => {
+            renew(mut s, id, token)
+            s.values = Map.new()
+            s.flash = Map.new()
+            s.flashed = Map.new()
+        } }
+    }
+
+    fn begin(id: Option<str>) fails { http.Answered } {
+        // First, so that a failure below cannot leave the previous request's session in place.
+        state.with { mut s => s = SessionState {} }
+        let loaded: Option<SessionState> = match id {
+            .Some(given) => load_session(given)?,
+            .None => .None,
+        }
+        let next = match move loaded {
+            .Some(found) => found,
+            // Never the id the browser sent: one we did not issue could be an attacker's.
+            .None => SessionState { id: random_token()?, csrf_token: random_token()?, dirty: true },
+        }
+        state.with { mut s => s = std.mem.replace(mut next, SessionState {}) }
+    }
+
+    fn commit() -> Option<str> fails { http.Answered } {
+        let s = state.with { mut held => std.mem.replace(mut held, SessionState {}) }
+        if s.replaced is .Some(old) {
+            let old_key = hashed_key(old)
+            let _ = sql"DELETE FROM tarva_sessions WHERE id = $old_key".exec() catch { e => fail db_error(e) }
+        }
+        let key = hashed_key(s.id)
+        let now = now_secs()
+        let lifetime = config.lifetime_secs.to_i64()
+        let expires_at = now + lifetime
+        if s.dirty {
+            let payload = std.json.encode(SessionPayload { values: s.values.clone(), flash: s.flash.clone(), csrf_token: s.csrf_token.clone() })
+            if s.stored {
+                // Not an upsert: a logout may have deleted the row since, and must stay final.
+                let _ = sql"UPDATE tarva_sessions SET payload = $payload, expires_at = $expires_at WHERE id = $key".exec() catch { e => fail db_error(e) }
+            } else {
+                let _ = sql"INSERT INTO tarva_sessions (id, payload, expires_at) VALUES ($key, $payload, $expires_at)".exec() catch { e => fail db_error(e) }
+            }
+            return .Some(s.id.clone())
+        }
+        // An unchanged session is extended once half its life is gone, not written every time.
+        let renew_before = now + lifetime / 2
+        let extended = sql"UPDATE tarva_sessions SET expires_at = $expires_at WHERE id = $key AND expires_at < $renew_before".exec() catch { e => fail db_error(e) }
+        if extended > 0 { .Some(s.id.clone()) } else { .None }
+    }
+}
+
+priv fn read_value(s: SessionState, key: str) -> Option<str> {
+    if s.values.get_cloned(key) is .Some(kept) { return .Some(kept.clone()) }
+    if s.flash.get_cloned(key) is .Some(new) { return .Some(new.clone()) }
+    s.flashed.get_cloned(key)
+}
+
+priv fn renew(mut s: SessionState, id: str, token: str) {
+    if s.stored { s.replaced = .Some(s.id.clone()) }
+    s.id = id.clone()
+    s.csrf_token = token.clone()
+    s.stored = false
+    s.dirty = true
+}
+
+/// Middleware: loads the session before the app and saves it after, whatever the app answered.
+pub layer StartSession(config: SessionConfig): http.App needs { http.App, Session } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        let sent: Option<str> = match req.header("Cookie") {
+            .Some(header) => http.Cookie.get(header, config.cookie),
+            .None => .None,
+        }
+        if (try Session.begin(sent)) is .Err(stopped) { return stopped.answer.clone() }
+        let res = http.App.handle(mut req)
+        let id = Session.commit() catch { stopped => return stopped.answer.clone() }
+        if id is .Some(value) {
+            let attrs = http.CookieOptions { secure: config.secure, max_age: .Some(config.lifetime_secs) }
+            if http.Cookie.format(config.cookie, value, attrs) is .Some(cookie) { return res.with_added_header("Set-Cookie", cookie) }
+        }
+        res
+    }
+}
+
+/// Middleware, inside [[StartSession]]: a request that changes state must come from this origin
+/// (`Sec-Fetch-Site: same-origin`) or carry the session's token in `X-CSRF-TOKEN`, `X-XSRF-TOKEN`
+/// or a form or JSON body's `_token`. Otherwise 419. The token goes out in a readable `XSRF-TOKEN` cookie.
+/// A request with a bearer token is let through, since a browser never adds one by itself.
+pub layer VerifyCsrf(config: SessionConfig): http.App needs { http.App, Session } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if !csrf_allows(req, Session.token()) {
+            return error_response(419, "CSRF token mismatch.").with_header("X-CSRF-Error", "token-mismatch")
+        }
+        let res = http.App.handle(mut req)
+        let attrs = http.CookieOptions { http_only: false, secure: config.secure, max_age: .Some(config.lifetime_secs) }
+        if http.Cookie.format("XSRF-TOKEN", Session.token(), attrs) is .Some(cookie) { return res.with_added_header("Set-Cookie", cookie) }
+        res
+    }
+}
+
+priv fn csrf_allows(req: http.Request, expected: str) -> bool {
+    if req.method() is .Get || req.method() is .Head || req.method() is .Options { return true }
+    if req.bearer() is .Some(_) { return true }
+    if req.header("Sec-Fetch-Site") is .Some(site) {
+        if site.eq_ignore_ascii_case("same-origin") { return true }
+    }
+    let given = req.header("X-CSRF-TOKEN") ?? req.header("X-XSRF-TOKEN") ?? body_token(req) ?? ""
+    // An unset token must never match an absent one.
+    expected.len() > 0 && std.crypto.ct_eq(given, expected)
+}
+
+priv fn body_token(req: http.Request) -> Option<str> {
+    if (req.header("Content-Type") ?? "").starts_with("application/x-www-form-urlencoded") {
+        let text = std.bytes.to_str(req.body_bytes()) ?? ""
+        return http.Form.get_cloned(http.Form.parse(text), "_token")
+    }
+    let value: Option<std.json.Value> = try std.json.Value.parse_bytes(req.body_bytes())
+    let .Some(body) = value else { return .None }
+    let .Some(token) = body.get_view("_token") else { return .None }
+    token.as_str()
+}

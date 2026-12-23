@@ -1,8 +1,9 @@
 # Working rules for Tarva
 
 Monorepo containing **Tarva Java** (`java/`, Java 27 + Vert.x 5 + Gradle), **Tarva TypeScript**
-(`typescript/`, dual-target Bun + Node.js/uWebSockets.js), the **Tarva CLI** (`cli/`, Go), and the
-versioned **website & documentation** (`site/`, Bun build deployed to <https://tarva.logres.io>).
+(`typescript/`, dual-target Bun + Node.js/uWebSockets.js), the **Tarva CLI** (`cli/`, Go), an
+experimental **Tarva Blood** (`blood/`, Blood 0.0.19), and the versioned
+**website & documentation** (`site/`, Bun build deployed to <https://tarva.logres.io>).
 
 ## Java style & `var` guidelines
 
@@ -58,4 +59,5 @@ a generic `Result<T, E>` wrapper into Tarva's core HTTP, ORM, auth, validation, 
 - **Tarva Java**: `cd java && mise exec -- ./gradlew test --console=plain`
 - **Tarva TypeScript**: `cd typescript && pnpm run typecheck && pnpm run test:bun && pnpm run test:node`
 - **Tarva CLI**: `cd cli && go test ./...`
+- **Tarva Blood** (experimental): `cd blood && blood check && blood test`
 - **Site**: `cd site && bun scripts/build.ts`

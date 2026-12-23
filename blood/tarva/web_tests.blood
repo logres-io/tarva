@@ -1,0 +1,16 @@
+namespace tarva
+
+test "a redirect never leaves the site" {
+    for path in ["/", "/notes?page=2", "/a//b"] { assert redirect(path).header("Location") == .Some(path.clone()) }
+    for path in ["", "notes", "//evil.example", "/\\evil.example", "https://evil.example", "/a\r\nSet-Cookie: x=1", "/\t/evil.example"] {
+        assert redirect(path).header("Location") == .Some("/")
+    }
+}
+
+test "a form body is read like a JSON one" {
+    let raw: [u8] = "name=Ada+L&age=36&name=Grace&blank="
+    let input = Input.form(raw)?
+    assert input.required_str("name") == "Grace" && input.required_int("age") == 36
+    let _ = input.required_str("blank")
+    assert input.errors().len == 1
+}

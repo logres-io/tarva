@@ -1,0 +1,70 @@
+/// Serving. Blood's `http.App` belongs to one thread, so an app that wants several gives each its
+/// own layers and calls [[serve_worker]] in it; the kernel shares connections between them.
+namespace tarva
+
+@derive(Copy)
+pub struct ServerConfig {
+    pub any_address: bool = false,
+    pub port: u16 = 8000,
+    pub workers: u64 = 1,
+}
+
+/// `HTTP_HOST` (`127.0.0.1`, or `0.0.0.0` for every interface), `HTTP_PORT` and `HTTP_WORKERS`.
+pub fn ServerConfig.from_env() -> ServerConfig needs { std.sys.Env } {
+    let port = env_u64("HTTP_PORT", 8000)
+    let workers = env_u64("HTTP_WORKERS", 1)
+    ServerConfig {
+        any_address: env("HTTP_HOST", "127.0.0.1") == "0.0.0.0",
+        port: if port > 65535 { 8000 } else { port.to_u16() },
+        workers: if workers == 0 { 1 } else { workers },
+    }
+}
+
+/// The environment variable `name`, or `fallback` when it is unset or empty.
+pub fn env(name: str, fallback: str) -> str needs { std.sys.Env } {
+    let value = std.sys.Env.var(name) ?? ""
+    if value.len() == 0 { fallback.clone() } else { value }
+}
+
+/// `name` as a whole number, or `fallback` when it is unset or not one.
+pub fn env_u64(name: str, fallback: u64) -> u64 needs { std.sys.Env } {
+    std.num.parse_u64(env(name, "")) ?? fallback
+}
+
+/// Serves the provided app on this thread until `stop` is set, then lets open requests finish.
+pub fn serve_worker(config: ServerConfig, stop: std.sync.Atomic<bool>) needs { http.App, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, http.RouteConflict } {
+    let address = if config.any_address { http.ANY_ADDR } else { http.LOOPBACK }
+    let listener = http.listen_reuseport_on(address, config.port)?
+    defer { std.sys.Net.close(move listener) ?? () }
+    let options = http.ServeOptions { tick_ms: .Some(100) }
+    http.serve_on(listener, options, { _ => if stop.load(.Acquire) { http.TickAction.Stop } else { http.TickAction.Continue } })?
+}
+
+/// Serves the provided app on this thread until Ctrl-C or SIGTERM: all an app with one worker needs.
+/// Fails if another process has the port.
+pub fn serve(config: ServerConfig) needs { http.App, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals } fails { std.sys.IoError, http.RouteConflict } {
+    let signals = watch_signals()?
+    defer { std.sys.SignalWatcher.close(move signals) ?? () }
+    let address = if config.any_address { http.ANY_ADDR } else { http.LOOPBACK }
+    let listener = http.listen_on(address, config.port)?
+    defer { std.sys.Net.close(move listener) ?? () }
+    let options = http.ServeOptions { tick_ms: .Some(100) }
+    http.serve_on(listener, options, { _ => {
+        let waited = (try std.sys.Signals.wait(signals, .Some(0))).ok() ?? .None
+        if waited is .Some(_) { http.TickAction.Stop } else { http.TickAction.Continue }
+    } })?
+}
+
+/// Watches for Ctrl-C and SIGTERM. Open this before starting any worker: on Linux a thread that is
+/// already running keeps the default action, which ends the process without draining.
+pub fn watch_signals() -> std.sys.SignalWatcher needs { std.sys.Signals } fails { std.sys.IoError } {
+    std.sys.Signals.open([.Int, .Term])?
+}
+
+/// Blocks until a signal arrives or `stop` is set elsewhere, and leaves `stop` set.
+pub fn wait_for_stop(signals: std.sys.SignalWatcher, stop: std.sync.Atomic<bool>) needs { std.sys.Signals } fails { std.sys.IoError } {
+    defer stop.store(true, .Release)
+    while !stop.load(.Acquire) {
+        if std.sys.Signals.wait(signals, .Some(200_000_000))? is .Some(_) { break }
+    }
+}

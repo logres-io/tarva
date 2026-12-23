@@ -1,0 +1,187 @@
+/// Request input and validation. Each reader records an error and returns a placeholder, so every
+/// field is checked before [[Input.validate]] answers 422 with all of them.
+namespace tarva
+
+@derive(Eq, Show)
+pub struct FieldError { pub field: str, pub message: str }
+
+pub struct Input {
+    priv value: std.json.Value,
+    priv errors: Vec<FieldError>,
+}
+
+/// Reads a JSON object body. An empty body is an empty object, so `required` rules report it.
+pub fn Input.json(body: [u8]) -> Input fails { http.Answered } {
+    if body.len == 0 { return Input { value: std.json.Value.parse("{}") ?? fail abort(400, "Malformed JSON."), errors: [] } }
+    let value = std.json.Value.parse_bytes(body) ?? fail abort(400, "Malformed JSON.")
+    if !(value is .Object { .. }) { fail abort(400, "The request body must be a JSON object.") }
+    Input { value, errors: [] }
+}
+
+/// Reads a form body (`application/x-www-form-urlencoded`). The last of a repeated field counts.
+pub fn Input.form(body: [u8]) -> Input fails { http.Answered } {
+    let text = std.bytes.to_str(body) ?? fail abort(400, "Malformed form.")
+    let fields: Map<str, str> = Map.new()
+    for (name, value): (str, str) in http.Form.parse(text) { fields.insert(name.clone(), value.clone()) }
+    let value = std.json.Value.parse(std.json.encode(fields)) ?? fail abort(400, "Malformed form.")
+    Input { value, errors: [] }
+}
+
+/// The input's string fields.
+priv fn form_fields(input: Input) -> Vec<(str, str)> {
+    let fields: Map<str, str> = std.json.decode<Map<str, str>>(std.json.encode(input.value)) catch { _ => return [] }
+    fields.entries()
+}
+
+/// Records `message` against `field`, for rules this module does not have.
+pub fn Input.error(mut input: Input, field: str, message: str) {
+    input.errors.push(FieldError { field: field.clone(), message: message.clone() })
+}
+
+pub fn Input.errors(input: Input) -> [FieldError] from { input } { input.errors.view_of() }
+
+/// Whether `field` has failed a rule already.
+pub fn Input.has_error(input: Input, field: str) -> bool {
+    for e in input.errors { if e.field == field { return true } }
+    false
+}
+
+/// A required, non-blank string of at most `max` characters, trimmed. `max: 0` is no limit.
+pub fn Input.required_str(mut input: Input, field: str, max: u64 = 0) -> str {
+    let found: Option<str> = match input.value.get_view(field) {
+        .Some(v) => {
+            if v.is_null() { .None } else {
+                let .Some(s) = v.as_str() else {
+                    input.error(field, "The ${label(field)} field must be a string.")
+                    return ""
+                }
+                .Some(s.trim())
+            }
+        },
+        .None => .None,
+    }
+    let text = found ?? ""
+    if text.len() == 0 {
+        input.error(field, "The ${label(field)} field is required.")
+        return ""
+    }
+    if max > 0 && char_count(text) > max {
+        input.error(field, "The ${label(field)} field must not be greater than $max characters.")
+    }
+    text
+}
+
+/// A required password: not trimmed, and at least `min` characters. Longer than 1,024 bytes is
+/// refused, so nobody can make the server hash megabytes.
+pub fn Input.required_password(mut input: Input, field: str, min: u64 = 8) -> str {
+    let found: Option<str> = match input.value.get_view(field) {
+        .Some(v) => v.as_str(),
+        .None => .None,
+    }
+    let text = found ?? ""
+    if text.len() == 0 {
+        input.error(field, "The ${label(field)} field is required.")
+    } else if char_count(text) < min {
+        input.error(field, "The ${label(field)} field must be at least $min characters.")
+    } else if text.len() > 1024 {
+        input.error(field, "The ${label(field)} field is too long.")
+    }
+    text
+}
+
+/// A required email address, lower-cased: one `@` with text on both sides and no spaces.
+pub fn Input.required_email(mut input: Input, field: str) -> str {
+    let text = std.text.lower(input.required_str(field, 255))
+    if input.has_error(field) { return text }
+    let halves = text.split("@")
+    if halves.len() != 2 || halves[0].len() == 0 || halves[1].len() == 0 || text.contains(" ") {
+        input.error(field, "The ${label(field)} field must be a valid email address.")
+    }
+    text
+}
+
+/// A required integer: a JSON number, or a string of digits.
+pub fn Input.required_int(mut input: Input, field: str) -> i64 {
+    let .Some(v) = input.value.get_view(field) else {
+        input.error(field, "The ${label(field)} field is required.")
+        return 0
+    }
+    if v.is_null() {
+        input.error(field, "The ${label(field)} field is required.")
+        return 0
+    }
+    if v.as_i64() is .Some(n) { return n }
+    if v.as_str() is .Some(s) {
+        let parsed: Option<i64> = try std.num.parse_i64(s)
+        if parsed is .Some(n) { return n }
+    }
+    input.error(field, "The ${label(field)} field must be an integer.")
+    0
+}
+
+/// A required id of a row in `T`'s table. The database is asked only when the id is an integer.
+pub fn Input.required_id<T: sql.Table>(mut input: Input, field: str) -> i64 needs { sql.Db, std.Log } fails { http.Answered } {
+    let id = input.required_int(field)
+    if !input.has_error(field) && !exists<T>(id)? {
+        input.error(field, "The selected ${label(field)} is invalid.")
+    }
+    id
+}
+
+/// Answers 422 with every recorded error, or does nothing when there are none.
+pub fn Input.validate(input: Input) fails { http.Answered } {
+    if input.errors.len() > 0 {
+        fail http.Answered { answer: http.Response.text(422, validation_body(input.errors)).with_content_type("application/json") }
+    }
+}
+
+/// `{"message": "...", "errors": {"field": ["..."]}}`, fields in the order they first failed.
+priv fn validation_body(errors: [FieldError]) -> str {
+    let message = errors[0].message.clone()
+    let more = errors.len - 1
+    if more == 1 { message.push(" (and 1 more error)") }
+    if more > 1 { message.push(" (and $more more errors)") }
+
+    let out = "{\"message\":${std.json.encode(message)},\"errors\":{"
+    for i in 0..errors.len {
+        let field: str = errors[i].field.clone()
+        if first_index(errors, field) != i { continue }
+        if i > 0 { out.push(",") }
+        out.push("${std.json.encode(field)}:[")
+        for j in i..errors.len {
+            if errors[j].field != field { continue }
+            if j > i { out.push(",") }
+            out.push(std.json.encode(errors[j].message))
+        }
+        out.push("]")
+    }
+    out.push("}}")
+    out
+}
+
+priv fn first_index(errors: [FieldError], field: str) -> u64 {
+    for i in 0..errors.len { if errors[i].field == field { return i } }
+    errors.len
+}
+
+/// `user_id` reads as `user id` in a message.
+priv fn label(field: str) -> str { field.replace("_", " ") }
+
+priv fn char_count(s: str) -> u64 {
+    let n: u64 = 0
+    for _c in s.chars() { n += 1 }
+    n
+}
+
+/// A route parameter that must be all digits. Anything else is a 404, as if no route matched.
+pub fn digits(raw: str) -> str fails { http.Answered } {
+    let bytes: [u8] = raw
+    if bytes.len == 0 { fail not_found() }
+    for b in bytes { if b < '0' || b > '9' { fail not_found() } }
+    raw.clone()
+}
+
+/// A route parameter that is a row id.
+pub fn route_id(raw: str) -> i64 fails { http.Answered } {
+    std.num.parse_i64(digits(raw)?) ?? fail not_found()
+}
