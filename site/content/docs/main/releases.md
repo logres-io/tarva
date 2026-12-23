@@ -5,6 +5,9 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
+### Closing an Application Twice (Java, v0.7.2)
+- `Application.close()` does its work only on the first call. An app that `serve` closes at shutdown can now also be in a try-with-resources block, without its close hooks running twice.
+
 ### Multi-Line `.env` Values (v0.7.1)
 - A quoted `.env` value may run over several lines, such as a PEM key in a Laravel `.env`. Before, **Tarva Java** refused the file, and the logger then silently ignored every `LOG_*` setting; **Tarva TypeScript** (`Env.parseDotEnv`) kept only the first line. See [Configuration](/docs/configuration).
 

@@ -286,4 +286,17 @@ class ApplicationTest {
     app = configure(Map.of()).build();
     assertThatThrownBy(app::serve).hasMessageContaining("tarva-http-vertx");
   }
+
+  @Test
+  void closingTwiceRunsTheCloseHooksOnce() {
+    app = configure(Map.of()).build();
+    StringBuilder trail = new StringBuilder();
+    app.onClose(() -> trail.append("first "));
+    app.onClose(() -> trail.append("second "));
+
+    app.close();
+    app.close();
+
+    assertThat(trail).hasToString("second first ");
+  }
 }
