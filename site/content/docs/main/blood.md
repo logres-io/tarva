@@ -1,0 +1,144 @@
+---
+title: Tarva Blood (Experimental)
+lead: Tarva's conventions on Blood, a native-code language without a garbage collector. A preview to try, not a port to depend on.
+---
+
+> [!WARNING]
+> Blood is a pre-alpha language with no compatibility promise, and its cryptography and TLS have not been audited. Do not run Tarva Blood in production. It is not part of a Tarva release, and it does not follow the version of these docs.
+
+## Start a Project
+
+You need [Blood](https://blood-lang.org) (macOS 15 or later on Apple Silicon, or Linux with Clang 19), and the `tarva` CLI built from the repository's `cli/` folder until the next release has `--blood`:
+
+```sh
+tarva new my-app --blood
+cd my-app
+blood pkg lock     # once, and after changing package.blood
+tarva dev          # http://localhost:8000, rebuilt on every change
+```
+
+The project is a small notes app: pages, forms, a login, a queue, a schedule and a SQLite database.
+
+| Command | What it does |
+|---|---|
+| `tarva test` | Runs the tests |
+| `tarva make:model Tag name:string -m` | Writes a model and the migration for its table |
+| `tarva make:migration add_slug_to_tags_table` | Writes a migration to fill in |
+| `tarva migrate`, `tarva db:seed` | Updates the database, or adds data for development |
+| `tarva route:list` | Prints the routes |
+| `tarva queue:work`, `tarva schedule:work` | Runs jobs, or queues the scheduled ones, until you stop it |
+| `tarva build` | Builds one executable, which takes the same commands: `dist/my-app queue:work` |
+
+An app applies its migrations when it starts and refuses one that has changed since. So `make:migration` adds its line to `migrations.blood` as a comment: write the migration first, then uncomment it.
+
+## Routes and Handlers
+
+Routes are a `service`, and a `layer` implements it. A function lists the services it needs and the ways it can fail, and the compiler checks both:
+
+```blood
+@derive(http.Api)
+@http.api(prefix: "/api")
+pub service Api {
+    @http.get(path: "/posts/{post}")
+    fn show(post: str) -> Post fails { http.Answered }
+}
+
+pub layer ApiLive: Api needs { sql.Db, std.Log } {
+    fn show(post: str) -> Post fails { http.Answered } {
+        tarva.find_or_fail<Post>(tarva.route_id(post)?)?
+    }
+}
+```
+
+`fail tarva.abort(status, message)` stops a request, as `abort()` does in the other ports. Middleware is a layer around the app, and the last one listed is the outermost.
+
+## Models and Relations
+
+```blood
+@derive(sql.Table, std.Json)
+@sql.Table(name: "posts")
+pub struct Post { id: i64, user_id: i64, title: str }
+
+fn rename(id: i64, title: str) -> Post needs { sql.Db, std.Log, std.sys.Clock } fails { http.Answered } {
+    tarva.update<Post>(id, ["title"], [sql.text(title)])?
+}
+
+fn posts_by_user(ids: [i64]) -> Map<i64, Vec<Post>> needs { sql.Db, std.Log } fails { http.Answered } {
+    tarva.has_many<Post>("user_id", ids, |p| p.user_id)?
+}
+```
+
+- `find`, `find_or_fail`, `get`, `first`, `count`, `paginate`, `create`, `update` and `delete` work on any model.
+- `create` and `update` fill `created_at` and `updated_at` if the model has them. A `deleted_at` field turns on soft deletes.
+- `update_if_version` answers 409 when someone else saved the row first.
+- `has_many`, `belongs_to_many` and `find_many` load a relation for a whole list with one query. There is no lazy loading.
+
+## Validation
+
+A form request decides who may send a form and what it must hold. All errors come back together, as a 422:
+
+```blood
+pub struct StorePost { title: str, tags: Vec<str> }
+
+impl tarva.FormRequest for StorePost {
+    fn authorize(user_id: Option<i64>) -> bool { user_id is .Some(_) }
+    fn read(mut input: tarva.Input) -> StorePost {
+        StorePost { title: input.required_str("title", 200), tags: input.strings("tags", 5) }
+    }
+}
+
+fn store(body: [u8]) -> str needs { tarva.Session } fails { http.Answered } {
+    let form = tarva.form<StorePost>(body)?
+    form.title.clone()
+}
+```
+
+## Cache, Locks, Files and Events
+
+```blood
+fn top_posts() -> Vec<i64> needs { tarva.Cache, sql.Db, std.Log } fails { http.Answered } {
+    tarva.remember<Vec<i64>>("top-posts", 60, || { slow_query()? })?
+}
+
+fn save_avatar(user_id: i64, bytes: [u8]) needs { tarva.Storage, tarva.Events } fails { http.Answered } {
+    tarva.Storage.put("avatars/$user_id.png", bytes)?
+    tarva.emit<i64>("avatar.changed", user_id)?
+}
+```
+
+Choose where they live once, where the app starts:
+
+| Service | Layers |
+|---|---|
+| `tarva.Cache` | `Cache.Database`, `Cache.Memory(max)`, or `RedisCache` from the `tarva.redis` package |
+| `tarva.Storage` | `Storage.Local(folder)`, or `Storage.S3(config)` for S3, R2 and other compatible buckets |
+| `tarva.Events` | A layer you write, with a `handle` function. It runs before `emit` returns |
+| `tarva.Mailer` | `Mailer.Smtp(config)`, or `Mailer.Log` to print mail |
+
+`tarva.lock(name, seconds)` returns a token when the lock is free, and `tarva.unlock(name, token)` releases only your own.
+
+## Testing
+
+A test provides other layers, so there is nothing to mock. The `Browser` keeps cookies and sends the CSRF token:
+
+```blood
+test "a guest is sent to the login page" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(tarva.SessionConfig {}), WebLive, Web.App, tarva.StartSession(tarva.SessionConfig {}) } {
+        migrate()?
+        let guest = tarva.Browser.new()
+        assert guest.get("/notes").status == 303
+    }
+}
+```
+
+## What Is Missing
+
+Compared with the Java and TypeScript ports, there is no Inertia, Datastar, broadcasting, workflows, feature flags, localization, tracing dashboard, API tokens, email verification, remember-me login or two-factor login. Mail is plain text through a relay on a trusted network.
+
+Three differences matter when you run it:
+
+- **A trap ends the process.** An integer overflow or an index out of range in a handler stops the server, so run it under a supervisor.
+- **Each worker handles one request at a time**, and waits for its query, S3 request or Redis command.
+- **Rate limits cannot use the client's address**, because Blood's HTTP server does not pass it on.
+
+The full list of limits is in the [README](https://github.com/logres-io/tarva/tree/main/blood).

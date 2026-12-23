@@ -13,6 +13,7 @@ pub layer AppJobs: tarva.Jobs needs { sql.Db, std.sys.Clock, tarva.Mailer } {
             "prune" => {
                 let _ = tarva.prune_sessions() catch { e => fail tarva.JobFailed { reason: "$e" } }
                 let _ = tarva.prune_rate_limits() catch { e => fail tarva.JobFailed { reason: "$e" } }
+                let _ = tarva.prune_cache() catch { e => fail tarva.JobFailed { reason: "$e" } }
             },
             _ => fail tarva.JobFailed { reason: "no such job: $name" },
         }

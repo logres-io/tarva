@@ -37,7 +37,8 @@
       "items": [
         { "slug": "lifecycle", "title": "Request Lifecycle" },
         { "slug": "scope", "title": "Service Scope & Context" },
-        { "slug": "runtimes", "title": "Runtime Engines" }
+        { "slug": "runtimes", "title": "Runtime Engines" },
+        { "slug": "blood", "title": "Tarva Blood (Experimental)" }
       ]
     },
     {
