@@ -143,7 +143,7 @@ await Http.withToken(token)
 :::
 
 :::note Java-Only Transport Options
-`http3()` (opting into JDK 27's HTTP/3 transport) and `withoutVerifying()` (disabling TLS verification for local self-signed endpoints) are available on Tarva Java's `PendingRequest`.
+`http3()` (opting into JDK 27's HTTP/3 transport) and `withoutVerifying()` (disabling TLS verification for local self-signed endpoints) are available on Tarva Java's `PendingRequest`. `http3()` needs Java 27: on Java 25, which includes GraalVM 25 native images, it throws `UnsupportedOperationException`.
 :::
 
 ## Timeouts, Retries & Error Handling

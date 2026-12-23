@@ -81,3 +81,31 @@ You can also create standalone pools with `createCpuPool({ size: 4, maxQueue: 12
 :::tip Controlling the Node.js HTTP Engine
 On Node.js, `@tarva/runtime-node` uses `uWebSockets.js` by default and automatically falls back to `node:http` with a warning if a host platform lacks a prebuilt binary. Set `HTTP_ENGINE=node` to opt into `node:http` explicitly. See [Deployment](../deployment/) for multi-core `HTTP_WORKERS` tuning.
 :::
+
+## Experimental: Perry (TypeScript)
+
+[Perry](https://perryts.com) compiles TypeScript ahead of time to a native binary, with no JavaScript engine inside. Tarva TypeScript applications compile with it unmodified and run on `@tarva/runtime-node`, but **it is not a supported production target**: it is slower than Node.js and Bun, and the features below do not work. For a single-file executable, use [Bun AOT](../deployment/). See the [measurements](../benchmarks/).
+
+```sh
+npx @perryts/perry@0.5.1665 compile src/main.ts -o dist/myapp
+HTTP_ENGINE=node ./dist/myapp
+```
+
+Tested with Perry 0.5.1665:
+
+| Area | On Perry |
+|---|---|
+| Routing, middleware, validation, sessions, Datastar SSE | Works |
+| HTTP server | `node:http` only; Perry cannot load `uWebSockets.js`, a V8 addon |
+| `HTTP_WORKERS` | Works |
+| SQLite (`node:sqlite`) and PostgreSQL (`postgres.js`) | Works |
+| Encryption, signed URLs, `scrypt` password hashing | Works |
+| Reverb WebSocket server | Accepts clients and broadcasts to them |
+| WebSocket client | Does not work: receives no messages |
+| `CpuPool` and isolated workers | Simple synchronous tasks only; `async` tasks fail |
+| OIDC sign-in (RS256) | Does not work: valid ID tokens are rejected |
+| Token signing keys (`SigningKeyPair`) | Unreliable: exporting a public key failed in one test run and passed in another |
+| Inertia v3, outbound HTTP client | Some tests fail |
+| MySQL, Redis | Not tested against a live server |
+
+Perry's own Bun mode (`--platform bun`) is not usable with Tarva: `Bun.serve` cuts streamed responses short, and `Bun.SQL` does not support PostgreSQL.

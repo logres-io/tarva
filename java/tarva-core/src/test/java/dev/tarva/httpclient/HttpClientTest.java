@@ -20,6 +20,20 @@ import org.junit.jupiter.api.Test;
 class HttpClientTest {
 
   @Test
+  void http3NeedsAJdkThatHasIt() {
+    PendingRequest request = PendingRequest.defaults();
+    if (Runtime.version().feature() >= 26) {
+      assertThat(HttpClientService.requireHttp3().name()).isEqualTo("HTTP_3");
+      assertThat(request.http3()).isNotNull();
+    } else {
+      assertThatThrownBy(request::http3)
+          .isInstanceOf(UnsupportedOperationException.class)
+          .hasMessageContaining("HTTP/3 is not available on Java");
+    }
+    assertThat(HttpClientService.findVersion("HTTP_9")).isNull();
+  }
+
+  @Test
   void fakeResponsesUrlParamsHeadersAuthMultipartHooksAndAssertions() {
     Application app = Application.configure(Env.of(Map.of())).build();
     try (app) {

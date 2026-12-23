@@ -72,8 +72,14 @@ export class NodeHttpServerAdapter implements ServerAdapter {
       const server = http.createServer(async (nodeReq, nodeRes) => {
         try {
           const chunks: Buffer[] = [];
-          for await (const chunk of nodeReq) {
-            chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : (chunk as Buffer));
+          // A request with neither header has no body (RFC 9112 §6.3), so skip the async read.
+          if (
+            nodeReq.headers["content-length"] !== undefined ||
+            nodeReq.headers["transfer-encoding"] !== undefined
+          ) {
+            for await (const chunk of nodeReq) {
+              chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : (chunk as Buffer));
+            }
           }
           const body = chunks.length > 0 ? new Uint8Array(Buffer.concat(chunks)) : new Uint8Array(0);
           const headers: Record<string, string | readonly string[]> = {};

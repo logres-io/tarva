@@ -100,6 +100,7 @@ does not.
 | `db/` | `schema.sql` and `seed.sql` |
 | `apps/<app>/bench.json` | How to build, start and size the app, and every setting it runs with |
 | `apps/tarva` | The Tarva app and `bench-build.sh`, which builds each variant into `out/<variant>/`: `bench.json` (JDBC, lean JVM settings, AOT cache), `bench.vertx.json` (the Vert.x SQL client), `bench.default-jvm.json` (no JVM flags), `bench.native.json` (GraalVM native image, metadata in `native/`) |
+| `apps/tarva-ts` | The Tarva TypeScript app, built by `bench-build.sh` for Node, Bun, Bun AOT and, as an experiment, [Perry](https://perryts.com). `docker/tarva-ts-node-http.json` is Node without uWebSockets.js, the same HTTP path as Perry |
 | `apps/seroni-go`, `apps/seroni-java`, `apps/seroni-rust`, `apps/seroni-ts` | The same routes on [Seroni](https://seroni.logres.io) |
 | `apps/tarva-blood` | Builds `blood/apps/posts`, the experimental Blood port: `bench.json` on the Mac, `docker/tarva-blood.json` for the pinned run |
 | `gcp/` | The same run on a Google Cloud VM with local NVMe storage: `GCP_PROJECT=... ./run-gcp-bench.sh`; results in `results/gcp-*` |

@@ -35,7 +35,7 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-echo "» Creating ephemeral VM $VM_NAME ($MACHINE, 90m hard auto-delete failsafe)..."
+echo "» Creating ephemeral VM $VM_NAME ($MACHINE, 180m hard auto-delete failsafe)..."
 gcloud compute instances create "$VM_NAME" \
   --project="$PROJECT" \
   --zone="$ZONE" \
@@ -44,7 +44,7 @@ gcloud compute instances create "$VM_NAME" \
   --image-project=ubuntu-os-cloud \
   --boot-disk-size=40GB \
   --boot-disk-type=pd-balanced \
-  --max-run-duration=90m \
+  --max-run-duration=180m \
   --instance-termination-action=DELETE \
   --quiet
 VM_CREATED=1

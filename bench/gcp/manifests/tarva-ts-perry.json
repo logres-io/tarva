@@ -1,0 +1,21 @@
+{
+  "name": "tarva-ts-perry",
+  "versions": "Tarva TS 0.2.0, Perry 0.5.1665 (LLVM), node:http, HTTP_WORKERS=auto, postgres.js 3.4",
+  "port": 8114,
+  "database": "bench_tarva_ts_perry",
+  "image": "tarva-ts-bench:perry",
+  "start": ["/app/tarva-ts-bench"],
+  "env": {
+    "APP_ENV": "production",
+    "APP_DEBUG": "false",
+    "LOG_REQUESTS": "false",
+    "HTTP_HOST": "0.0.0.0",
+    "HTTP_PORT": "8114",
+    "HTTP_WORKERS": "auto",
+    "HTTP_ENGINE": "node",
+    "DATABASE_URL": "postgres://postgres@${PG_HOST}:${PG_PORT}/bench_tarva_ts_perry",
+    "DB_MAX_CONNECTIONS": "16"
+  },
+  "artifacts": ["../../apps/tarva-ts/out/docker-perry"],
+  "notes": "Experimental: Tarva TypeScript compiled to a native binary by Perry, on node:http + postgres.js (16-connection pool)."
+}

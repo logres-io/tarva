@@ -3,6 +3,7 @@ set -euo pipefail
 
 mode="${1:-}"
 variant="${2:-$mode}"
+perry_version="${PERRY_VERSION:-0.5.1665}"
 cd "$(dirname "$0")"
 
 case "$mode" in
@@ -101,8 +102,47 @@ EOF
     fi
     ;;
 
+  perry)
+    # Perry (https://perryts.com) compiles the app ahead of time to a native binary.
+    # HTTP goes through node:http, because uWebSockets.js is a V8 addon Perry cannot load.
+    (cd ../../../typescript && pnpm run typecheck)
+    if [[ ! -d node_modules ]]; then
+      bun install
+    fi
+    rm -rf out/perry
+    mkdir -p out/perry
+    PERRY_NO_TELEMETRY=1 npx --yes "@perryts/perry@$perry_version" \
+      compile src/main.ts -o out/perry/tarva-ts-bench
+    ;;
+
+  docker-perry)
+    (cd ../../../typescript && pnpm run typecheck)
+    if [[ ! -d node_modules ]]; then
+      bun install
+    fi
+    rm -rf out/docker-perry
+    mkdir -p out/docker-perry
+    docker build -q -t "tarva-perry-builder:$perry_version" \
+      --build-arg "PERRY_VERSION=$perry_version" \
+      -f ../../docker/perry-builder.Dockerfile ../../docker/tools >/dev/null
+    # Compile a copy inside the container: Perry writes its caches into node_modules.
+    docker run --rm -v "$PWD:/app:ro" -v "$PWD/out/docker-perry:/out" \
+      "tarva-perry-builder:$perry_version" sh -euc '
+        mkdir /work/app
+        cd /app && cp -RL package.json tsconfig.json src node_modules /work/app/
+        cd /work/app && perry compile src/main.ts -o /out/tarva-ts-bench'
+    cat << 'EOF' > out/docker-perry/Dockerfile
+FROM debian:trixie-slim
+WORKDIR /app
+COPY tarva-ts-bench /app/tarva-ts-bench
+EOF
+    if [[ "${SKIP_DOCKER_BUILD:-0}" != "1" ]]; then
+      docker build -q -t tarva-ts-bench:perry out/docker-perry >/dev/null
+    fi
+    ;;
+
   *)
-    echo "Usage: $0 {clean|node|bun|bun-aot|docker-node|docker-bun|docker-bun-aot} [variant]" >&2
+    echo "Usage: $0 {clean|node|bun|bun-aot|perry|docker-node|docker-bun|docker-bun-aot|docker-perry} [variant]" >&2
     exit 2
     ;;
 esac
