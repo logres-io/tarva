@@ -1,0 +1,30 @@
+/// Middleware. A Blood layer can wrap the service it provides, so middleware is a layer over
+/// `http.App`, listed after the app; the last one listed is the outermost.
+namespace tarva
+
+/// Gives every error Tarva's `{"message": "..."}` shape: an unmatched route, a wrong method, a
+/// body that does not decode, a failure with only a status.
+pub layer JsonErrors: http.App needs { http.App } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        let res = http.App.handle(mut req)
+        if res.status < 400 || res.content_type.starts_with("application/json") { return res }
+        let shaped = error_response(res.status, http.reason(res.status))
+        if res.header("Allow") is .Some(allow) { return shaped.with_header("Allow", allow) }
+        shaped
+    }
+}
+
+/// Writes `GET /api/posts 200 3ms` to standard error for each request.
+pub layer RequestLog: http.App needs { http.App, std.sys.Clock, std.sys.Stdio } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        let started = std.sys.Clock.now()
+        let res = http.App.handle(mut req)
+        let ms = (std.sys.Clock.now() - started) / 1_000_000
+        std.sys.Stdio.eprintln("${req.method()} ${std.bytes.to_str(req.path()) ?? "?"} ${res.status} ${ms}ms")
+        res
+    }
+}

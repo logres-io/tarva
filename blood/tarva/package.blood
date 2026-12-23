@@ -1,0 +1,16 @@
+/// Tarva Blood: Tarva's conventions (errors, validation, models, middleware, serving) over Blood's
+/// own `http` and `sql` packages. Experimental: Blood is pre-alpha and its cryptography and TLS
+/// are unaudited.
+Package {
+    name: "tarva"
+    version: "0.1.0"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
+        Dep { name: "sql", source: .Blood, caps: [.Clock] },
+    ]
+    test_deps: [
+        Dep { name: "log", source: .Blood, caps: [.Clock, .Env, .Fs, .Stdio] },
+        Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] },
+    ]
+}

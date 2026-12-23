@@ -1,0 +1,156 @@
+namespace tarva
+
+@derive(sql.Table, Eq, Show, std.Json)
+@sql.Table(name: "notes")
+priv struct Note {
+    id: i64,
+    owner_id: i64,
+    text: str,
+    @sql.Table(sql_type: "TEXT") created_at: Option<Timestamp>,
+}
+
+priv fn seed(rows: i64) needs { sql.Db, std.Log } fails { http.Answered, sql.Error } {
+    sql.exec_script("CREATE TABLE notes(id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, text TEXT NOT NULL, created_at TEXT)")?
+    for i in 1..=rows {
+        let _ = create<Note>(["owner_id", "text"], [sql.int(i % 3), sql.text("note $i")])?
+    }
+}
+
+@derive(http.Api)
+priv service Notes {
+    @http.get(path: "/notes/{note}")
+    fn show(note: str) -> Note fails { http.Answered }
+
+    @http.post(path: "/notes", status: 201)
+    @http.raw_body(body)
+    fn store(body: [u8]) -> Note fails { http.Answered }
+
+    @http.get(path: "/broken")
+    fn broken() -> Note fails { http.Answered }
+}
+
+priv layer NotesLive: Notes needs { sql.Db, std.Log } {
+    fn show(note: str) -> Note fails { http.Answered } { find_or_fail<Note>(route_id(note)?)? }
+
+    fn store(body: [u8]) -> Note fails { http.Answered } {
+        let input = Input.json(body)?
+        let text = input.required_str("text", 5)
+        let owner_id = input.required_id<Note>("owner_id")?
+        input.validate()?
+        create<Note>(["owner_id", "text"], [sql.int(owner_id), sql.text(text)])?
+    }
+
+    fn broken() -> Note fails { http.Answered } {
+        sql"SELECT * FROM no_such_table".query_one<Note>() catch { e => fail db_error(e) }
+    }
+}
+
+priv fn body_of(res: http.Response) -> str {
+    match res.body { .Text(t) => t.clone(), _ => "" }
+}
+
+test "find_or_fail returns the row or answers 404" {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, NotesLive, Notes.App, JsonErrors } {
+        seed(2)?
+        let found = http.call(.Get, "/notes/2")
+        assert found.status == 200
+        assert body_of(found) == r#"{"id":2,"owner_id":2,"text":"note 2","created_at":null}"#
+        for path in ["/notes/99", "/notes/abc", "/notes/99999999999999999999", "/nowhere"] {
+            let missing = http.call(.Get, path)
+            assert missing.status == 404
+            assert body_of(missing) == r#"{"message":"Not Found"}"#
+        }
+    }
+}
+
+test "every error has the message shape and hides its cause" {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, NotesLive, Notes.App, JsonErrors } {
+        let broken = http.call(.Get, "/broken")
+        assert broken.status == 500
+        assert body_of(broken) == r#"{"message":"Internal Server Error"}"#
+        let wrong = http.call(.Delete, "/broken")
+        assert wrong.status == 405
+        assert wrong.header("Allow") is .Some(_)
+        assert body_of(wrong) == r#"{"message":"Method Not Allowed"}"#
+    }
+}
+
+test "validation reports every field at once" {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, NotesLive, Notes.App, JsonErrors } {
+        seed(1)?
+        let empty = http.call(.Post, "/notes", "", "{}")
+        assert empty.status == 422
+        assert body_of(empty) == r#"{"message":"The text field is required. (and 1 more error)","errors":{"text":["The text field is required."],"owner_id":["The owner id field is required."]}}"#
+        let bad = http.call(.Post, "/notes", "", r#"{"text":"far too long","owner_id":77}"#)
+        assert bad.status == 422
+        assert body_of(bad).contains("must not be greater than 5 characters")
+        assert body_of(bad).contains("The selected owner id is invalid.")
+        assert http.call(.Post, "/notes", "", "{oops").status == 400
+        assert http.call(.Post, "/notes", "", "[1]").status == 400
+        let made = http.call(.Post, "/notes", "", r#"{"text":" hi ","owner_id":"1"}"#)
+        assert made.status == 201
+        assert body_of(made).contains(r#""text":"hi""#)
+    }
+}
+
+test "paginate counts pages and handles the edges" {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory } {
+        seed(7)?
+        let order = sql.order_by([sql.desc(sql.ident("id"))])
+        let all = sql.where_all([])
+        let first = paginate<Note>(all, order, 1, 3)?
+        assert first.total == 7 && first.last_page == 3 && first.data.len() == 3
+        assert first.data[0].id == 7
+        assert first.from == .Some(1) && first.to == .Some(3)
+        let last = paginate<Note>(all, order, 3, 3)?
+        assert last.data.len() == 1 && last.from == .Some(7) && last.to == .Some(7)
+        let past = paginate<Note>(all, order, std.i64.MAX, 3)?
+        assert past.data.len() == 0 && past.from is .None
+        let none = paginate<Note>(sql.where_all([sql.eq(sql.ident("owner_id"), 9i64)]), order, 0, 3)?
+        assert none.total == 0 && none.last_page == 1 && none.current_page == 1
+    }
+}
+
+test "eager loading helpers" {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory } {
+        seed(7)?
+        assert find_many<Note>([2, 4, 99])?.len() == 2
+        assert find_many<Note>([])?.len() == 0
+        let counts = count_by<Note>("owner_id", [0, 1, 9])?
+        assert counts.lookup(0) == .Some(2) && counts.lookup(1) == .Some(3) && counts.lookup(9) is .None
+    }
+}
+
+test "timestamps read from SQL and write as ISO 8601" {
+    let t: Timestamp = sql.FromVal.from_val(sql.text("2026-01-01 07:00:00"))?
+    assert std.json.encode(t) == "\"2026-01-01T07:00:00Z\""
+    provide { std.sys.Clock.Fixed } { assert Timestamp.now().to_iso() == "1970-01-01T00:00:00Z" }
+}
+
+priv fn add_then(fail_after: bool) -> i64 needs { sql.Db, std.Log } fails { http.Answered } {
+    let made = create<Note>(["owner_id", "text"], [sql.int(1), sql.text("in tx")])?
+    if fail_after { fail forbidden() }
+    made.id
+}
+
+priv fn add_in_tx(fail_after: bool) -> i64 needs { sql.Db, std.Log } fails { http.Answered } {
+    transaction<i64>(|tx: u64| -> i64 { provide { sql.InTx(tx) } { add_then(fail_after)? } })?
+}
+
+test "a transaction commits on return and rolls back on failure" {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory } {
+        seed(1)?
+        assert add_in_tx(false)? == 2
+        assert (try add_in_tx(true)) is .Err(_)
+        assert sql"SELECT count(*) FROM notes".scalar<i64>()? == 2
+    }
+}
+
+test "a database failure is logged with its cause" {
+    let seen = log.Ring.Buffer.new(8)
+    defer seen.close()
+    provide { std.sys.Clock.Live, std.Log.Null, log.Ring(seen), sql.sqlite.Memory, NotesLive, Notes.App } {
+        assert http.call(.Get, "/broken").status == 500
+        assert seen.len() == 1
+    }
+}

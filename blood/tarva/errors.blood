@@ -1,0 +1,29 @@
+/// Control-flow failures. A handler that `fails { http.Answered }` stops with
+/// `fail tarva.not_found()` and the response inside goes to the client, so handlers stay flat.
+namespace tarva
+
+@derive(std.Json)
+priv struct MessageBody { message: str }
+
+/// A failure that answers `status` with `{"message": "..."}`.
+pub fn abort(status: u16, message: str) -> http.Answered {
+    http.Answered { answer: error_response(status, message) }
+}
+
+pub fn not_found(message: str = "Not Found") -> http.Answered { abort(404, message) }
+
+pub fn forbidden(message: str = "This action is unauthorized.") -> http.Answered { abort(403, message) }
+
+/// The response [[abort]] carries.
+pub fn error_response(status: u16, message: str) -> http.Response {
+    http.Response.json(status, MessageBody { message: message.clone() })
+}
+
+/// Reports a database failure to `std.Log` and answers 500. The client never sees the cause.
+/// Every query in this package already does this; use it for SQL you run yourself:
+/// `sql"...".exec() catch { e => fail tarva.db_error(e) }`.
+pub fn db_error(cause: sql.Error) -> http.Answered needs { std.Log } {
+    let text = "$cause"
+    std.Log.error("database query failed", [.Str("cause", text)])
+    abort(500, "Internal Server Error")
+}
