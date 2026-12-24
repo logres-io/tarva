@@ -69,6 +69,14 @@ public final class DatabasePasswordTokenStore implements PasswordTokenStore {
     conn().table(table).whereEq("email", email).delete();
   }
 
+  @Override
+  public boolean consume(String email, PasswordTokenEntry entry) {
+    return conn().table(table)
+        .whereEq("email", email)
+        .whereEq("token_hash", entry.tokenHash())
+        .delete() > 0;
+  }
+
   private Database conn() {
     return db != null ? db : DB.connection();
   }

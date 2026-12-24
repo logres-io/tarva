@@ -63,6 +63,7 @@ public final class AuthSession<U extends Authenticatable> implements Middleware 
       }
       // User was deleted, suspended, or their password changed on another device -> clear auth.
       session.forget(Auth.SESSION_USER_ID, Auth.SESSION_PASSWORD_FP);
+      TwoFactor.forget(session);
       session.setUserId(null);
       return null;
     }
@@ -101,6 +102,7 @@ public final class AuthSession<U extends Authenticatable> implements Middleware 
     }
     // Re-hydrate the session cleanly from the valid remember-me cookie.
     session.regenerate();
+    TwoFactor.beforeLogin(session, user.authIdentifier());
     session.put(Auth.SESSION_USER_ID, user.authIdentifier());
     session.put(Auth.SESSION_PASSWORD_FP, Auth.passwordFingerprint(user.authPassword()));
     session.setUserId(user.authIdentifier());

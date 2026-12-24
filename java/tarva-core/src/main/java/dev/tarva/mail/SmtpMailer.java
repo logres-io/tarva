@@ -14,8 +14,10 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
+import org.jspecify.annotations.Nullable;
 
 /// Pure-Java RFC 5321 SMTP [Mailer] supporting plain SMTP, `STARTTLS`, implicit TLS (`ssl`/`smtps`),
 /// `AUTH PLAIN`, and RFC 5321 dot-stuffed MIME delivery via [MimeBuilder]. Runs cleanly on virtual
@@ -24,10 +26,16 @@ public final class SmtpMailer implements Mailer {
 
   private final SmtpConfig config;
   private final InstantSource clock;
+  private final @Nullable SSLSocketFactory tlsFactory;
 
   public SmtpMailer(SmtpConfig config, InstantSource clock) {
+    this(config, clock, null);
+  }
+
+  SmtpMailer(SmtpConfig config, InstantSource clock, @Nullable SSLSocketFactory tlsFactory) {
     this.config = config;
     this.clock = clock;
+    this.tlsFactory = tlsFactory;
   }
 
   @Override
@@ -125,8 +133,14 @@ public final class SmtpMailer implements Mailer {
   }
 
   private Socket upgradeTls(Socket plain) throws IOException {
-    SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
+    SSLSocketFactory factory =
+        tlsFactory != null ? tlsFactory : (SSLSocketFactory) SSLSocketFactory.getDefault();
     SSLSocket tls = (SSLSocket) factory.createSocket(plain, config.host(), config.port(), true);
+    // A socket checks only that the certificate is trusted. This also checks that it is for this host,
+    // without which anyone with a certificate of their own could read the password.
+    SSLParameters params = tls.getSSLParameters();
+    params.setEndpointIdentificationAlgorithm("HTTPS");
+    tls.setSSLParameters(params);
     tls.startHandshake();
     return tls;
   }

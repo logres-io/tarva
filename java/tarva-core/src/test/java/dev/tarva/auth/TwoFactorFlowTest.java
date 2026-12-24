@@ -98,4 +98,49 @@ final class TwoFactorFlowTest {
       assertThat(storedRecoveryHashes.get()).hasSize(2);
     }
   }
+
+  @Test
+  void theNextUserInTheSameSessionNeedsTheirOwnCode() {
+    InMemoryUserProvider users = new InMemoryUserProvider();
+    users.save(new TestUser(1L, "Mallory", "mallory@tarva.dev", "hash-1", false, null, null));
+    users.save(new TestUser(2L, "Alice", "alice@tarva.dev", "hash-2", false, null, null));
+    try (Application app = Application.configure(Env.of(Map.of(
+            "APP_ENV", "testing",
+            "APP_KEY", Encrypter.generateKey())))
+        .withServices(Encrypter.KEY, Encrypter::boot)
+        .withServices(SessionManager.KEY, SessionManager::boot)
+        .withMiddleware(m -> m.append(StartSession.INSTANCE).append(AuthSession.of(users)))
+        .withRouting(r -> {
+          r.get("/login/{id}", req -> {
+            Auth.login(users.findById(req.param("id")));
+            return Response.text("in");
+          });
+          r.get("/pass", req -> {
+            TwoFactor.markVerified(req.session(), CLOCK);
+            return Response.text("passed");
+          });
+          r.get("/vault", req -> Response.text("gold"))
+              .middleware(RequireTwoFactor.whenEnrolled(u -> true));
+        })
+        .build()) {
+      TestClient browser = TestClient.of(app);
+      browser.get("/login/1");
+      browser.get("/vault").assertStatus(302);
+      browser.get("/pass");
+      browser.get("/vault").assertOk();
+      browser.get("/login/1");
+      browser.get("/vault").assertOk();
+
+      browser.get("/login/2");
+      browser.get("/vault").assertStatus(302);
+
+      // A code given just before the login counts for that login only.
+      TestClient other = TestClient.of(app);
+      other.get("/pass");
+      other.get("/login/2");
+      other.get("/vault").assertOk();
+      other.get("/login/1");
+      other.get("/vault").assertStatus(302);
+    }
+  }
 }

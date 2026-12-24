@@ -203,6 +203,25 @@ describe("@tarvajs/async — Redis, AWS SigV4, S3/R2, SMTP/Resend/SES, Notificat
 
       // RedisSessionStore
       const sessions = new RedisSessionStore(client, "sess:");
+
+      // Logging out other devices, also when the client has a key prefix of its own
+      const withPrefix = new RedisClient({ host: "127.0.0.1", port: redisSrv.port, keyPrefix: "app:" });
+      try {
+        for (const store of [sessions, new RedisSessionStore(withPrefix, "sess:")]) {
+          const of = (userId: string) => ({ values: {}, flash: {}, csrfToken: "t", userId });
+          for (const id of ["phone", "laptop", "tablet"]) await store.write(id, of("u1"), 60);
+          await store.write("other", of("u2"), 60);
+          assert.equal(await store.destroyOthers("laptop", "u1"), 2);
+          assert.equal(await store.read("phone"), undefined);
+          assert.equal(await store.read("tablet"), undefined);
+          assert.ok(await store.read("laptop"));
+          assert.ok(await store.read("other"));
+          assert.equal(await store.destroyOthers("laptop", "u1"), 0);
+        }
+      } finally {
+        await withPrefix.close();
+      }
+
       await sessions.write("sid-1", { values: { userId: 7 }, flash: {}, csrfToken: "tok" }, 60);
       assert.deepEqual((await sessions.read("sid-1"))?.values, { userId: 7 });
 

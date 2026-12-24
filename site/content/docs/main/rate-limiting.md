@@ -88,7 +88,7 @@ router.post("/api/login", AuthHandlers.login).middleware(
 );
 
 // Apply across a route group
-router.group({ prefix: "/api/v1", middleware: [throttle({ cache: redisCache, maxAttempts: 60, decaySeconds: 60 })] }, (r) => {
+router.prefix("/api/v1").middleware(throttle({ cache: redisCache, maxAttempts: 60, decaySeconds: 60 })).group((r) => {
   r.get("/orders", OrderHandlers.index);
   r.post("/orders", OrderHandlers.store);
 });

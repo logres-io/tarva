@@ -10,4 +10,15 @@ public interface PasswordTokenStore {
   @Nullable PasswordTokenEntry find(String email);
 
   void delete(String email);
+
+  /// Deletes `entry` and returns whether this call was the one that did, so that of two requests with
+  /// the same reset link only one succeeds. The default is not safe against that: a store shared by
+  /// several requests should do it in one atomic step.
+  default boolean consume(String email, PasswordTokenEntry entry) {
+    if (!entry.equals(find(email))) {
+      return false;
+    }
+    delete(email);
+    return true;
+  }
 }

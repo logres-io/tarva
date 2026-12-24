@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 import { Current, HttpException, TarvaResponse, type Middleware } from "@tarvajs/core";
 import { Schema, type Database } from "@tarvajs/database";
 import { constantTimeEquals } from "./crypto.js";
+import { Auth, type Principal } from "./principal.js";
 import { Session } from "./session.js";
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -105,20 +106,52 @@ export const Totp = {
 } as const;
 
 const TWO_FACTOR_KEY = "_tarva_2fa_confirmed_at";
+/** The user who passed the check, so that it does not count for the next one to log in here. */
+const TWO_FACTOR_USER_KEY = "_tarva_2fa_user";
+
+function principalKey(principal: Principal): string {
+  return `${principal.kind}:${principal.id}`;
+}
+
+/**
+ * Called before `principal` is logged in to `session`. Drops a confirmation that belongs to someone
+ * else, and keeps one made just before the login, as in "ask for the code, then log in".
+ */
+export function keepTwoFactorOnlyFor(
+  session: Session,
+  principal: Principal,
+  previousId: string | undefined,
+): void {
+  if (session.get(TWO_FACTOR_KEY) === undefined) return;
+  const owner = session.get<string>(TWO_FACTOR_USER_KEY);
+  const same =
+    owner === undefined
+      ? previousId === undefined || previousId === principal.id
+      : owner === principalKey(principal);
+  if (same) session.put(TWO_FACTOR_USER_KEY, principalKey(principal));
+  else TwoFactor.clear(session);
+}
 
 export const TwoFactor = {
   markConfirmed(session: Session = Session.current()): void {
     const now = Current.hasApp() ? Current.app().clock.now().getTime() : Date.now();
     session.put(TWO_FACTOR_KEY, now);
+    const principal = Auth.principal();
+    if (principal) session.put(TWO_FACTOR_USER_KEY, principalKey(principal));
+    else session.forget(TWO_FACTOR_USER_KEY);
   },
 
   clear(session: Session = Session.current()): void {
     session.forget(TWO_FACTOR_KEY);
+    session.forget(TWO_FACTOR_USER_KEY);
   },
 
   isConfirmed(session: Session = Session.current(), maxAgeSeconds?: number): boolean {
     const ts = session.get<number>(TWO_FACTOR_KEY);
     if (typeof ts !== "number") return false;
+    const owner = session.get<string>(TWO_FACTOR_USER_KEY);
+    const principal = Auth.principal();
+    if (owner !== undefined && principal && owner !== principalKey(principal)) return false;
     if (maxAgeSeconds === undefined) return true;
     const now = Current.hasApp() ? Current.app().clock.now().getTime() : Date.now();
     return now - ts <= maxAgeSeconds * 1000;
@@ -197,8 +230,13 @@ export class DatabasePasswordTokenStore {
     }
     const hash = createHash("sha256").update(rawToken).digest("hex");
     if (!constantTimeEquals(hash, String(row["token_hash"]))) return false;
-    await this.db.table(this.tableName).where("email", normalized).delete();
-    return true;
+    // Two requests with the same link can both get here, but only one deletes the row.
+    const deleted = await this.db
+      .table(this.tableName)
+      .where("email", normalized)
+      .where("token_hash", hash)
+      .delete();
+    return deleted > 0;
   }
 
   async delete(email: string): Promise<void> {

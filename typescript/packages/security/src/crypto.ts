@@ -1,3 +1,4 @@
+import * as nodeCrypto from "node:crypto";
 import {
   createCipheriv,
   createDecipheriv,
@@ -130,6 +131,49 @@ function parseAppKey(input: string | Uint8Array): Buffer {
   return raw;
 }
 
+interface NodeArgon2Options {
+  readonly message: string;
+  readonly nonce: Uint8Array;
+  readonly parallelism: number;
+  readonly tagLength: number;
+  readonly memory: number;
+  readonly passes: number;
+}
+
+type NodeArgon2 = (
+  algorithm: "argon2id",
+  options: NodeArgon2Options,
+  callback: (error: Error | null, derived: Uint8Array) => void,
+) => void;
+
+/** Verifies a hash made by `Bun.password` (`$argon2id$v=19$m=65536,t=2,p=1$salt$hash`) on Node.js. */
+async function verifyArgon2id(password: string, storedHash: string): Promise<boolean> {
+  const match =
+    /^\$argon2id\$v=19\$m=(\d+),t=(\d+),p=(\d+)\$([A-Za-z0-9+/]+)\$([A-Za-z0-9+/]+)$/.exec(storedHash);
+  if (!match) return false;
+  const argon2 = (nodeCrypto as unknown as { argon2?: NodeArgon2 }).argon2;
+  if (!argon2) {
+    // Answering "wrong password" would hide why nobody can log in.
+    throw new Error("Verifying an argon2id password hash needs Node.js 24.7 or later, or Bun.");
+  }
+  const expected = Buffer.from(match[5]!, "base64");
+  const actual = await new Promise<Uint8Array>((resolve, reject) => {
+    argon2(
+      "argon2id",
+      {
+        message: password,
+        nonce: Buffer.from(match[4]!, "base64"),
+        parallelism: Number(match[3]),
+        tagLength: expected.byteLength,
+        memory: Number(match[1]),
+        passes: Number(match[2]),
+      },
+      (error, derived) => (error ? reject(error) : resolve(derived)),
+    );
+  });
+  return actual.byteLength === expected.byteLength && timingSafeEqual(actual, expected);
+}
+
 interface BunPasswordApi {
   hash(password: string, opts?: { algorithm?: "argon2id" | "bcrypt" }): Promise<string>;
   verify(password: string, hash: string): Promise<boolean>;
@@ -144,8 +188,8 @@ function getBunPassword(): BunPasswordApi | undefined {
  * Dual-target password hasher:
  * - On Bun: uses native Zig `Bun.password` (`argon2id`).
  * - On Node.js: uses built-in `node:crypto.scrypt` (`$tarva-scrypt$...`).
- * Both verify `$tarva-scrypt$` hashes cross-runtime so a database migrated between
- * Node and Bun stays 100% compatible!
+ * Each verifies the other's hashes, so an app can move between the two. Node.js needs 24.7 or later
+ * to verify `argon2id`.
  */
 export const Hasher = {
   async hash(password: string): Promise<string> {
@@ -171,6 +215,7 @@ export const Hasher = {
     if (bunPw) {
       return bunPw.verify(password, storedHash);
     }
+    if (storedHash.startsWith("$argon2id$")) return verifyArgon2id(password, storedHash);
     return false;
   },
 } as const;

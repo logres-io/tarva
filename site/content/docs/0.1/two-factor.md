@@ -218,8 +218,7 @@ RequireTwoFactor twoFactor = RequireTwoFactor
     .whenEnrolled(u -> u instanceof User user && user.hasTwoFactorEnabled())
     .challengePath("/two-factor-challenge");
 
-router.group(sensitive -> {
-    sensitive.middleware(Authenticate.INSTANCE, twoFactor);
+router.middleware(Authenticate.INSTANCE, twoFactor).group(sensitive -> {
     sensitive.get("/vault", VaultController::index);
     sensitive.post("/settings/api-keys", ApiKeyController::store);
 });
@@ -227,14 +226,13 @@ router.group(sensitive -> {
 ```ts TypeScript
 import { authenticate, requireTwoFactor } from "@tarvajs/security";
 
-router.group((sensitive) => {
-  sensitive.middleware(
-    authenticate(auth),
-    requireTwoFactor({
-      redirectTo: "/two-factor-challenge",
-      maxAgeSeconds: 1_800, // require confirmation within the last 30 minutes
-    }),
-  );
+router.middleware(
+  authenticate(auth),
+  requireTwoFactor({
+    redirectTo: "/two-factor-challenge",
+    maxAgeSeconds: 1_800, // require confirmation within the last 30 minutes
+  }),
+).group((sensitive) => {
   sensitive.get("/vault", VaultController.index);
   sensitive.post("/settings/api-keys", ApiKeyController.store);
 });

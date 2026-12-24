@@ -147,10 +147,10 @@ Mount `dev.tarva.cookie.EncryptCookies` (Java 27) or `encryptCookies(encrypter, 
 import dev.tarva.cookie.EncryptCookies;
 import dev.tarva.session.StartSession;
 
-router.group(web -> {
-    web.middleware(
-        EncryptCookies.except("theme", "locale"),
-        StartSession.INSTANCE);
+router.middleware(
+    EncryptCookies.except("theme", "locale"),
+    StartSession.INSTANCE
+).group(web -> {
     // All other cookies (including session and remember_web) are encrypted automatically.
 });
 ```
@@ -159,11 +159,10 @@ import { Encrypter, encryptCookies, startSession } from "@tarvajs/security";
 
 const encrypter = new Encrypter(process.env.APP_KEY!);
 
-router.group((web) => {
-  web.middleware(
-    encryptCookies(encrypter, { except: ["theme", "locale"] }),
-    startSession({ store: sessionStore }),
-  );
+router.middleware(
+  encryptCookies(encrypter, { except: ["theme", "locale"] }),
+  startSession({ store: sessionStore }),
+).group((web) => {
   // All other cookies are encrypted with name-bound CookieCipher HMAC automatically.
 });
 ```

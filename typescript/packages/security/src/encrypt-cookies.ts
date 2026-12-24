@@ -88,7 +88,8 @@ export function encryptCookies(
   encrypter: Encrypter,
   options: EncryptCookiesOptions = {},
 ): Middleware {
-  const exceptSet = new Set(options.except ?? []);
+  // Scripts read this one and send it back, and it is checked as they send it.
+  const exceptSet = new Set(["XSRF-TOKEN", ...(options.except ?? [])]);
 
   return async (req: TarvaRequest, next): Promise<TarvaResponse> => {
     const incoming = req.cookies();
