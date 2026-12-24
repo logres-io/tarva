@@ -4,6 +4,7 @@ import dev.tarva.config.Config;
 import dev.tarva.httpclient.ClientResponse;
 import dev.tarva.httpclient.Http;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
@@ -123,6 +124,15 @@ public final class SmsNotificationChannel implements NotificationChannel {
     ClientResponse res = Http.acceptJson().json(payload).post(url);
     if (!res.successful()) {
       throw new NotificationException("Vonage SMS failed with HTTP " + res.status());
+    }
+    // Vonage answers 200 and gives the result of each part of the message.
+    if (res.json(Map.class).get("messages") instanceof List<?> parts) {
+      for (Object part : parts) {
+        if (part instanceof Map<?, ?> result && !"0".equals(String.valueOf(result.get("status")))) {
+          throw new NotificationException(
+              "Vonage SMS failed with status " + result.get("status") + ": " + result.get("error-text"));
+        }
+      }
     }
   }
 }

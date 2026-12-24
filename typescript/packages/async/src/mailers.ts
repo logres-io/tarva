@@ -5,65 +5,22 @@ import { Current, SystemClock, type Clock } from "@tarvajs/core";
 import { Schema, toSqlTimestamp, type Database } from "@tarvajs/database";
 import { signAwsRequest, type AwsCredentials } from "./aws-sigv4.js";
 import { QUEUE_KEY, type JobHandler, type QueueManager } from "./queue.js";
+import { attachmentBytes, attachmentType, buildMime, parseAddress } from "./mime.js";
 import type { MailAttachment, MailMessage, Mailer } from "./storage-mail.js";
 
 export interface SmtpMailerOptions {
   readonly host: string;
   readonly port?: number;
   readonly secure?: boolean;
+  /** Encrypts the connection before logging in. On by default on port 587. */
   readonly starttls?: boolean;
   readonly username?: string;
   readonly password?: string;
   readonly defaultFrom?: string;
   readonly ehloDomain?: string;
+  /** Gives up when the server is silent for this long (default 30 seconds). */
+  readonly timeoutMs?: number;
   readonly clock?: Clock;
-}
-
-function sanitizeHeader(v: string): string {
-  return v.replace(/[\r\n]+/g, " ").trim();
-}
-
-function formatRfc5322(msg: MailMessage, defaultFrom: string, now: Date): string {
-  const from = sanitizeHeader(msg.from ?? defaultFrom);
-  const to = msg.to.map(sanitizeHeader).join(", ");
-  const headers: string[] = [
-    `From: ${from}`,
-    `To: ${to}`,
-    `Subject: ${sanitizeHeader(msg.subject)}`,
-    `Date: ${now.toUTCString()}`,
-    `Message-ID: <${randomUUID()}@tarva.local>`,
-    "MIME-Version: 1.0",
-  ];
-  if (msg.cc && msg.cc.length > 0) {
-    headers.push(`Cc: ${msg.cc.map(sanitizeHeader).join(", ")}`);
-  }
-  if (msg.replyTo) {
-    headers.push(`Reply-To: ${sanitizeHeader(msg.replyTo)}`);
-  }
-
-  let body: string;
-  if (msg.html && msg.text) {
-    const boundary = `tarva_${randomUUID().replace(/-/g, "")}`;
-    headers.push(`Content-Type: multipart/alternative; boundary="${boundary}"`);
-    body =
-      `--${boundary}\r\n` +
-      `Content-Type: text/plain; charset="utf-8"\r\n\r\n` +
-      `${msg.text}\r\n` +
-      `--${boundary}\r\n` +
-      `Content-Type: text/html; charset="utf-8"\r\n\r\n` +
-      `${msg.html}\r\n` +
-      `--${boundary}--`;
-  } else if (msg.html) {
-    headers.push('Content-Type: text/html; charset="utf-8"');
-    body = msg.html;
-  } else {
-    headers.push('Content-Type: text/plain; charset="utf-8"');
-    body = msg.text ?? "";
-  }
-
-  // RFC 5321 dot-stuffing
-  const stuffed = body.replace(/\r?\n/g, "\r\n").replace(/^\./gm, "..");
-  return `${headers.join("\r\n")}\r\n\r\n${stuffed}\r\n.`;
 }
 
 /**
@@ -82,50 +39,47 @@ export class SmtpMailer implements Mailer {
     const from = message.from ?? defaultFrom;
     const ehlo = this.opts.ehloDomain ?? "localhost";
 
-    let sock: net.Socket | tls.TLSSocket = await new Promise((resolve, reject) => {
-      const s = this.opts.secure
-        ? tls.connect({ host: this.opts.host, port, servername: this.opts.host })
-        : net.createConnection({ host: this.opts.host, port });
-      s.once("error", reject);
-      s.once(this.opts.secure ? "secureConnect" : "connect", () => {
-        s.off("error", reject);
-        resolve(s);
-      });
-    });
+    const starttls = !this.opts.secure && (this.opts.starttls ?? port === 587);
+    const timeoutMs = this.opts.timeoutMs ?? 30_000;
 
+    let sock: net.Socket | tls.TLSSocket;
     let buffer = "";
-    const readResponse = (): Promise<{ code: number; lines: string[] }> =>
-      new Promise((resolve, reject) => {
-        const tryRead = () => {
-          const lines = buffer.split("\r\n");
-          for (let i = 0; i < lines.length - 1; i++) {
-            const line = lines[i]!;
-            if (/^\d{3} /.test(line)) {
-              const collected = lines.slice(0, i + 1);
-              buffer = lines.slice(i + 1).join("\r\n");
-              cleanup();
-              resolve({ code: Number.parseInt(line.slice(0, 3), 10), lines: collected });
-              return true;
-            }
-          }
-          return false;
-        };
-        const onData = (chunk: Buffer) => {
-          buffer += chunk.toString("utf8");
-          tryRead();
-        };
-        const onError = (err: Error) => {
-          cleanup();
-          reject(err);
-        };
-        const cleanup = () => {
-          sock.off("data", onData);
-          sock.off("error", onError);
-        };
-        if (tryRead()) return;
-        sock.on("data", onData);
-        sock.once("error", onError);
+    let failure: Error | undefined;
+    let wake: () => void = () => {};
+    const fail = (error: Error) => {
+      failure ??= error;
+      wake();
+    };
+    /** Listens until the end: an error that nobody listens for would stop the process. */
+    const listen = (socket: net.Socket) => {
+      socket.on("error", fail);
+      socket.on("close", () => fail(new Error("The SMTP server closed the connection.")));
+      socket.setTimeout(timeoutMs, () => {
+        fail(new Error(`The SMTP server did not answer for ${timeoutMs} ms.`));
+        socket.destroy();
       });
+      socket.on("data", (chunk: Buffer) => {
+        buffer += chunk.toString("utf8");
+        wake();
+      });
+    };
+    const connected = (socket: net.Socket, event: "connect" | "secureConnect") =>
+      new Promise<void>((resolve, reject) => {
+        wake = () => failure && reject(failure);
+        socket.once(event, () => resolve());
+      });
+    const readResponse = async (): Promise<{ code: number; lines: string[] }> => {
+      for (;;) {
+        const lines = buffer.split("\r\n");
+        const last = lines.slice(0, -1).findIndex((line) => /^\d{3}( |$)/.test(line));
+        if (last >= 0) {
+          buffer = lines.slice(last + 1).join("\r\n");
+          return { code: Number.parseInt(lines[last]!.slice(0, 3), 10), lines: lines.slice(0, last + 1) };
+        }
+        if (failure) throw failure;
+        await new Promise<void>((resolve) => (wake = resolve));
+      }
+    };
 
     const expect = async (cmd: string | null, expectedCodes: number[]): Promise<void> => {
       if (cmd !== null) {
@@ -137,21 +91,23 @@ export class SmtpMailer implements Mailer {
       }
     };
 
+    sock = this.opts.secure
+      ? tls.connect({ host: this.opts.host, port, servername: tlsName(this.opts.host) })
+      : net.createConnection({ host: this.opts.host, port });
     try {
+      listen(sock);
+      await connected(sock, this.opts.secure ? "secureConnect" : "connect");
       await expect(null, [220]);
       await expect(`EHLO ${ehlo}`, [250]);
 
-      if (!this.opts.secure && this.opts.starttls) {
+      if (starttls) {
         await expect("STARTTLS", [220]);
-        sock = await new Promise<tls.TLSSocket>((resolve, reject) => {
-          const upgraded = tls.connect({ socket: sock, servername: this.opts.host });
-          upgraded.once("error", reject);
-          upgraded.once("secureConnect", () => {
-            upgraded.off("error", reject);
-            resolve(upgraded);
-          });
-        });
-        buffer = "";
+        sock.removeAllListeners("data");
+        sock.removeAllListeners("timeout");
+        buffer = ""; // anything sent before the encryption cannot be trusted
+        sock = tls.connect({ socket: sock, servername: tlsName(this.opts.host) });
+        listen(sock);
+        await connected(sock, "secureConnect");
         await expect(`EHLO ${ehlo}`, [250]);
       }
 
@@ -162,19 +118,35 @@ export class SmtpMailer implements Mailer {
         await expect(`AUTH PLAIN ${token}`, [235]);
       }
 
-      await expect(`MAIL FROM:<${sanitizeHeader(from)}>`, [250]);
+      await expect(`MAIL FROM:<${envelopeAddress(from)}>`, [250]);
       for (const rcpt of [...message.to, ...(message.cc ?? []), ...(message.bcc ?? [])]) {
-        await expect(`RCPT TO:<${sanitizeHeader(rcpt)}>`, [250, 251]);
+        await expect(`RCPT TO:<${envelopeAddress(rcpt)}>`, [250, 251]);
       }
       const activeClock =
         this.clock ?? (Current.hasApp() ? Current.app().clock : SystemClock);
       await expect("DATA", [354]);
-      await expect(formatRfc5322(message, defaultFrom, activeClock.now()), [250]);
-      await expect("QUIT", [221, 250]);
+      const mime = buildMime(message, defaultFrom, activeClock.now());
+      // RFC 5321: a line that starts with a dot gets another one.
+      await expect(`${mime.replace(/^\./gm, "..")}\r\n.`, [250]);
+      // The server has the message, so a failure from here on must not make the caller send it again.
+      sock.write("QUIT\r\n");
     } finally {
-      sock.destroy();
+      if (failure) sock.destroy();
+      else sock.end();
+      sock.setTimeout(1000, () => sock.destroy());
     }
   }
+}
+
+/** TLS names are host names: an address has no server name to send. */
+function tlsName(host: string): string | undefined {
+  return net.isIP(host) ? undefined : host;
+}
+
+function envelopeAddress(address: string): string {
+  const { email } = parseAddress(address);
+  if (!email || /[\s<>]/.test(email)) throw new Error(`Invalid email address: "${email}"`);
+  return email;
 }
 
 export interface ResendMailerOptions {
@@ -209,6 +181,11 @@ export class ResendMailer implements Mailer {
         subject: message.subject,
         html: message.html,
         text: message.text,
+        attachments: message.attachments?.map((attachment) => ({
+          filename: attachment.filename,
+          content: attachmentBytes(attachment).toString("base64"),
+          content_type: attachmentType(attachment),
+        })),
       }),
     });
     if (!res.ok) {
@@ -237,6 +214,7 @@ export class SesMailer implements Mailer {
     const url =
       this.opts.endpoint ??
       `https://email.${this.opts.region}.amazonaws.com/v2/email/outbound-emails`;
+    const now = Current.hasApp() ? Current.app().clock.now() : new Date();
     const body = JSON.stringify({
       FromEmailAddress: message.from ?? this.opts.defaultFrom,
       ...(message.replyTo ? { ReplyToAddresses: [message.replyTo] } : {}),
@@ -245,15 +223,22 @@ export class SesMailer implements Mailer {
         CcAddresses: message.cc,
         BccAddresses: message.bcc,
       },
-      Content: {
-        Simple: {
-          Subject: { Data: message.subject, Charset: "UTF-8" },
-          Body: {
-            ...(message.text ? { Text: { Data: message.text, Charset: "UTF-8" } } : {}),
-            ...(message.html ? { Html: { Data: message.html, Charset: "UTF-8" } } : {}),
-          },
-        },
-      },
+      Content:
+        message.attachments && message.attachments.length > 0
+          ? {
+              Raw: {
+                Data: Buffer.from(buildMime(message, this.opts.defaultFrom, now)).toString("base64"),
+              },
+            }
+          : {
+              Simple: {
+                Subject: { Data: message.subject, Charset: "UTF-8" },
+                Body: {
+                  ...(message.text ? { Text: { Data: message.text, Charset: "UTF-8" } } : {}),
+                  ...(message.html ? { Html: { Data: message.html, Charset: "UTF-8" } } : {}),
+                },
+              },
+            },
     });
 
     const headers = signAwsRequest({
@@ -264,7 +249,7 @@ export class SesMailer implements Mailer {
       credentials: this.opts.credentials,
       headers: { "content-type": "application/json" },
       body,
-      now: Current.hasApp() ? Current.app().clock.now() : new Date(),
+      now,
     });
 
     const res = await this.fetchFn(url, { method: "POST", headers, body });
@@ -496,6 +481,21 @@ function deserializeMailFromQueue(payload: QueuedMailPayload): MailMessage {
   };
 }
 
+function queuedMailHandler(mailer: Mailer): JobHandler<QueuedMailPayload> {
+  return {
+    name: "tarva.mail.send",
+    handle: (payload) => mailer.send(deserializeMailFromQueue(payload)),
+  };
+}
+
+/**
+ * Lets the workers of `queue` send mail that was queued with `PendingMail.queue()`. Call it where a
+ * separate worker process starts: only the process that queues mail knows its mailer by itself.
+ */
+export function registerQueuedMail(queue: QueueManager, mailer: Mailer): void {
+  queue.register(queuedMailHandler(mailer));
+}
+
 export interface PendingMailOptions {
   readonly queue?: QueueManager;
   readonly defaultFrom?: string;
@@ -638,14 +638,7 @@ export class PendingMail {
     }
 
     const msg = await this.buildMessage(mailable);
-    const mailer = this.mailer;
-    const jobHandler: JobHandler<QueuedMailPayload> = {
-      name: "tarva.mail.send",
-      async handle(payload) {
-        await mailer.send(deserializeMailFromQueue(payload));
-      },
-    };
-    return qm.dispatch(jobHandler, serializeMailForQueue(msg), {
+    return qm.dispatch(queuedMailHandler(this.mailer), serializeMailForQueue(msg), {
       queue: opts?.queue,
       delaySeconds: opts?.delaySeconds,
     });

@@ -107,7 +107,7 @@ public final class SmtpMailer implements Mailer {
       writeLine(out, "DATA");
       expectCode(readReply(in), 354, "DATA");
 
-      byte[] mime = MimeBuilder.build(email);
+      byte[] mime = MimeBuilder.build(email, clock.instant());
       writeDotStuffed(out, mime);
       out.write("\r\n.\r\n".getBytes(StandardCharsets.US_ASCII));
       out.flush();

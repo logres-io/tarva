@@ -43,6 +43,22 @@ await new PendingMail(mailer).to("ada@tarva.dev").send(new InvoicePaidMail(1042)
 ```
 :::
 
+Addresses can have a name, as in `Ada Lovelace <ada@tarva.dev>`, and every mailer sends attachments. In TypeScript, `SmtpMailer` uses STARTTLS by default on port 587, and gives up after 30 seconds without an answer (`timeoutMs`).
+
+### Failover (Java)
+
+`MAIL_MAILER=failover` tries the mailers in `MAIL_FAILOVER_MAILERS` in order. By default these are the ones you configured of `smtp`, `resend` and `ses`. If all fail, sending throws, so queued mail is tried again. Add `log` at the end only if losing mail is acceptable: it counts as sent.
+
+### Queued Mail in a Separate Worker (TypeScript)
+
+`new PendingMail(mailer, { queue }).to(...).queue(mail)` sends mail from a queue worker. When the worker is a process of its own, tell it which mailer to use:
+
+```ts TypeScript
+import { registerQueuedMail } from "@tarvajs/async";
+
+registerQueuedMail(queue, mailer);
+```
+
 ## Multi-Channel Notifications
 
 Route notifications across mail, database, Slack, and SMS channels from a single notification object:

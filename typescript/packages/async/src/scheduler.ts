@@ -1,5 +1,5 @@
 import { Current, shouldRunBackgroundWorkers } from "@tarvajs/core";
-import type { CacheStore } from "./cache.js";
+import { MemoryCacheStore, type CacheStore } from "./cache.js";
 import { QUEUE_KEY, type JobHandler, type QueueManager } from "./queue.js";
 import { ProcessRunner } from "./storage-mail.js";
 
@@ -425,6 +425,19 @@ export class ScheduledTask {
   }
 }
 
+function pause(ms: number, signal: AbortSignal, keepAlive: boolean): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(done, ms);
+    if (!keepAlive) timer.unref?.();
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    }
+    signal.addEventListener("abort", done, { once: true });
+  });
+}
+
 export interface SchedulerOptions {
   readonly queue?: QueueManager;
   readonly processRunner?: ProcessRunner;
@@ -433,6 +446,8 @@ export interface SchedulerOptions {
 
 export class Scheduler {
   private readonly tasks: ScheduledTask[] = [];
+  /** Keeps tasks from overlapping in this process when no shared cache was given. */
+  private readonly ownLocks = new MemoryCacheStore();
 
   constructor(
     private readonly cache?: CacheStore,
@@ -482,49 +497,88 @@ export class Scheduler {
     });
   }
 
-  /** Evaluates due tasks at `at` (defaults to injected Clock), preventing overlap & enforcing one-server locks. */
+  /**
+   * Runs the tasks that are due at `at` (defaults to the injected Clock) and returns the names of
+   * those that succeeded. A task that fails without an `onFailure` hook does not stop the others:
+   * this throws its error when all have run, or an `AggregateError` for several.
+   */
   async runDue(at?: Date): Promise<readonly string[]> {
     const now = at ?? (Current.hasApp() ? Current.app().clock.now() : new Date());
     const executed: string[] = [];
     const minuteBucket = Math.floor(now.getTime() / 60_000);
 
+    const failures: unknown[] = [];
     for (const t of this.tasks) {
-      if (!(await t.shouldRun(now, this.options.environment))) continue;
-
-      if (t.isOneServer) {
-        const lockStore = t.oneServerStore ?? this.cache;
-        if (!lockStore) {
-          throw new Error(
-            `Scheduled task "${t.name}" uses onOneServer() but no CacheStore lock store was provided.`,
-          );
-        }
-        const serverLock = await lockStore.acquireLock(
-          `schedule:one-server:${t.name}:${minuteBucket}`,
-          t.oneServerLockTtlSeconds,
-        );
-        if (!serverLock) continue;
-        // Intentionally kept locked for the minute slot TTL so other servers skip this tick
+      try {
+        if (await this.runTask(t, now, minuteBucket)) executed.push(t.name);
+      } catch (error) {
+        failures.push(error);
       }
-
-      if (t.preventsOverlap && this.cache) {
-        const lock = await this.cache.acquireLock(`schedule:${t.name}`, t.lockTtlSeconds);
-        if (!lock) continue;
-        try {
-          const ok = await t._executeWithHooks();
-          if (ok) executed.push(t.name);
-        } finally {
-          await lock.release();
-        }
-      } else {
-        const ok = await t._executeWithHooks();
-        if (ok) executed.push(t.name);
-      }
+    }
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) {
+      throw new AggregateError(failures, `${failures.length} scheduled tasks failed.`);
     }
     return executed;
   }
 
+  private async runTask(t: ScheduledTask, now: Date, minuteBucket: number): Promise<boolean> {
+    if (!(await t.shouldRun(now, this.options.environment))) return false;
+
+    if (t.isOneServer) {
+      const lockStore = t.oneServerStore ?? this.cache;
+      if (!lockStore) {
+        throw new Error(
+          `Scheduled task "${t.name}" uses onOneServer() but no CacheStore lock store was provided.`,
+        );
+      }
+      const serverLock = await lockStore.acquireLock(
+        `schedule:one-server:${t.name}:${minuteBucket}`,
+        t.oneServerLockTtlSeconds,
+      );
+      if (!serverLock) return false;
+      // Intentionally kept locked for the minute slot TTL so other servers skip this tick
+    }
+
+    if (!t.preventsOverlap) return t._executeWithHooks();
+    const lock = await (this.cache ?? this.ownLocks).acquireLock(`schedule:${t.name}`, t.lockTtlSeconds);
+    if (!lock) return false;
+    try {
+      return await t._executeWithHooks();
+    } finally {
+      await lock.release();
+    }
+  }
+
   /**
-   * Starts a periodic scheduler loop (default: 60s tick). Automatically skips inside
+   * Calls `tick` at the start of each minute until `signal` aborts, then waits for the calls that are
+   * still running. A tick does not wait for the one before it, so a long task delays no other: use
+   * `withoutOverlapping()` for tasks that must not run twice at once.
+   */
+  async everyMinute(
+    tick: (minute: Date) => Promise<void>,
+    signal: AbortSignal,
+    /** Whether waiting for the next minute keeps the process running. */
+    keepAlive = true,
+  ): Promise<void> {
+    const running = new Set<Promise<void>>();
+    let next = (Math.floor(Date.now() / 60_000) + 1) * 60_000;
+    while (!signal.aborted) {
+      const wait = next - Date.now();
+      if (wait > 0) {
+        await pause(wait, signal, keepAlive);
+        continue;
+      }
+      const run = tick(new Date(next)).finally(() => running.delete(run));
+      running.add(run);
+      // After a pause, as when a laptop sleeps, go on with the current minute.
+      next = (Math.floor(Math.max(Date.now(), next) / 60_000) + 1) * 60_000;
+    }
+    await Promise.allSettled(running);
+  }
+
+  /**
+   * Runs due tasks at the start of each minute, or every `intervalMs` when given. Automatically skips inside
    * HTTP worker processes (`TARVA_HTTP_WORKER_ID >= 1`) so scheduled tasks run once
    * rather than duplicating across all `N` HTTP workers.
    */
@@ -541,17 +595,33 @@ export class Scheduler {
       };
     }
 
-    const intervalMs = Math.max(50, options?.intervalMs ?? 60_000);
+    const onError = (error: unknown) => {
+      const failure = error instanceof Error ? error : new Error(String(error));
+      if (options?.onError) options.onError(failure);
+      else console.error(`Scheduled task failed: ${failure.message}`);
+    };
+    if (options?.intervalMs === undefined) {
+      const ac = new AbortController();
+      const tick = (minute: Date) => this.runDue(minute).then(() => {}, onError);
+      const done = this.everyMinute(tick, ac.signal, false);
+      return {
+        active: true,
+        skipped: false,
+        async close(): Promise<void> {
+          ac.abort();
+          await done;
+        },
+      };
+    }
+
+    const intervalMs = Math.max(50, options.intervalMs);
     let stopped = false;
     let inFlight: Promise<void> | undefined;
 
     const timer = setInterval(() => {
       if (stopped || inFlight) return;
       inFlight = this.runDue()
-        .then(() => {})
-        .catch((err) => {
-          options?.onError?.(err instanceof Error ? err : new Error(String(err)));
-        })
+        .then(() => {}, onError)
         .finally(() => {
           inFlight = undefined;
         });

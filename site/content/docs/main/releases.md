@@ -14,6 +14,18 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 - **Password hashes:** Node.js 24.7 and later verify the `argon2id` hashes that Bun makes, so an app can move from Bun to Node.js.
 - `encryptCookies` (TypeScript) leaves `XSRF-TOKEN` readable, as clients such as Axios need.
 
+### Mail and Notifications (Java & TypeScript, next release)
+- **Attachments (TypeScript):** SMTP, Resend and SES left them out without an error. They are now sent.
+- **Names and alphabets:** addresses such as `Ada <ada@example.com>` work with TypeScript's SMTP mailer. Subjects, names and file names outside ASCII are encoded in both languages. Java mail now has a `Date` and a `Message-ID`, which spam filters look for.
+- **SMTP (TypeScript):** sending fails when the server hangs up or is silent for 30 seconds; before, it could wait forever. **Changed:** port 587 uses STARTTLS unless `starttls` is `false`, and an address with a line break is refused.
+- **Failover (Java, changed):** the default no longer ends with `log`, which counted mail as sent that nobody got. It also includes SMTP now.
+- **Queued mail (TypeScript):** `registerQueuedMail(queue, mailer)` lets a separate worker process send it. See [Mail](../mail/).
+- **SMS (Java):** a message that Vonage refuses is now an error. Vonage answers `200` for those too.
+
+### Scheduler (Java & TypeScript, next release)
+- **TypeScript:** a failing task no longer stops the other tasks or `schedule:work`. Tasks run at the start of each minute, so none is skipped when another takes longer than a minute. `withoutOverlapping()` works without a cache within one process; before, it did nothing.
+- **Java:** `schedule.exec(name, command, process -> process.timeout(...))` sets a time limit other than 60 seconds. See [Scheduling](../scheduling/).
+
 ### Several Servers on One Database (Java & TypeScript, next release)
 - **Locks, counters and limits:** on PostgreSQL and MySQL, servers that asked at the same moment could get duplicate-key or deadlock errors from cache locks, `add`, counters and rate limits. A semaphore could give out more permits than it has. In TypeScript, a rate limit could let too many requests through, counters and batches could lose updates, and a batch could then never finish.
 - **SQLite (TypeScript):** two transactions at the same moment failed with "cannot start a transaction within a transaction", and a write by another request could be undone with a transaction it was not part of. Transactions now take turns, and other writes wait for them.

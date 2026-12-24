@@ -1,6 +1,7 @@
 package dev.tarva.notification;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.tarva.config.Env;
 import dev.tarva.foundation.Application;
@@ -38,6 +39,30 @@ final class SmsNotificationTest {
       assertThat(req.headers().get("Authorization")).startsWith("Basic ");
       String form = new String(req.body(), StandardCharsets.UTF_8);
       assertThat(form).contains("To=%2B15559998888").contains("ORD-42");
+    }
+  }
+
+  @Test
+  void reportsAMessageThatVonageRefused() {
+    try (Application app =
+        Application.configure(
+                Env.of(
+                    Map.of(
+                        "APP_ENV", "testing",
+                        "SMS_DRIVER", "vonage",
+                        "VONAGE_API_KEY", "key",
+                        "VONAGE_API_SECRET", "secret")))
+            .build()) {
+      HttpFake.on(app)
+          .respond(
+              "https://rest.nexmo.com/sms/json",
+              FakeResponse.json(
+                  Map.of("messages", List.of(Map.of("status", "9", "error-text", "Quota exceeded")))));
+      Notifiable user = Notify.route("sms", "+15559998888");
+      app.run(
+          () ->
+              assertThatThrownBy(() -> Notify.send(user, new OrderShippedSmsNotification("ORD-42")))
+                  .hasStackTraceContaining("Quota exceeded"));
     }
   }
 }

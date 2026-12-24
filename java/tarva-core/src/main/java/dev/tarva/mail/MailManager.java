@@ -16,6 +16,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /// Manages configured [Mailer] transports (`log`, `array`, `discard`, `resend`, `ses`, `failover`),
@@ -118,11 +120,14 @@ public final class MailManager {
     return this;
   }
 
+  /// Registers the `failover` mailer from `MAIL_FAILOVER_MAILERS`. By default it tries every
+  /// configured service. It does not end with `log`, which would count mail as sent that nobody gets.
   public MailManager registerFailover(Config cfg) {
-    String fallbackDefault =
-        mailers.containsKey("resend")
-            ? "resend,log"
-            : (mailers.containsKey("ses") ? "ses,log" : "log");
+    String services =
+        Stream.of("smtp", "resend", "ses")
+            .filter(mailers::containsKey)
+            .collect(Collectors.joining(","));
+    String fallbackDefault = services.isEmpty() ? "log" : services;
     String raw = cfg.string("mail.failover_mailers", fallbackDefault);
     List<Mailer> chain = new ArrayList<>();
     for (String part : raw.split(",")) {
