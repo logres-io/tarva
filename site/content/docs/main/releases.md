@@ -20,6 +20,11 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 - **Fixed:** console commands and seeders run inside the app, so they can use `DB`, models and other services.
 - **Fixed:** stopping `tarva dev` on Node.js could leave the server running and its port taken.
 
+### All UI Components (TypeScript)
+- `UiKit` in `@tarva/ui` has every component of the Java kit, with the same props and the same HTML: tables with toolbars and paging, dialogs, drawers, menus, form fields, pick lists, charts, a calendar, a command palette, workflow progress and more. The same test cases check both. `Kit` is unchanged. See [Views](../views/#ui-components).
+- `Messages.current()` and `Messages.using(messages, fn)` set the language that components use, and `UiTheme` keeps the visitor's light or dark theme.
+- **Fixed:** `Messages.t` changed values that contain `$&` or `$1`.
+
 ### MySQL and PostgreSQL Fixes (TypeScript)
 - MySQL works: before, it refused the dates that migrations, models with timestamps or soft deletes, failed jobs, batches, notifications and feature flags wrote. `DATETIME` columns hold UTC. With `mysql2`, dates are now also read as UTC and not in the server's own time zone.
 - On PostgreSQL, feature flags can be stored, and the dates of failed jobs and batches come back as ISO strings.

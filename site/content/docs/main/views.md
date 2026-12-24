@@ -5,7 +5,7 @@ lead: Server-rendered JTE templates with build-time precompilation, HTML head me
 
 ## Rendering Views
 
-Tarva Java renders server-side HTML through `Views` (`dev.tarva.view.Views`) backed by [JTE](https://jte.gg/) (`tarva-views`), providing contextual auto-escaping, dot-notation paths, package namespaces, fragments, and Laravel-style template helpers (`lv`). Tarva TypeScript uses `@tarva/ui`'s XSS-safe `html` tagged template literal (`SafeHtml`) alongside `Kit` components, requiring no template compiler or bundler.
+Tarva Java renders server-side HTML through `Views` (`dev.tarva.view.Views`) backed by [JTE](https://jte.gg/) (`tarva-views`), providing contextual auto-escaping, dot-notation paths, package namespaces, fragments, and Laravel-style template helpers (`lv`). Tarva TypeScript uses `@tarva/ui`'s XSS-safe `html` tagged template literal (`SafeHtml`) alongside [UI components](#ui-components), requiring no template compiler or bundler.
 
 :::tabs
 ```java Java 27
@@ -112,6 +112,67 @@ Use `Views.share(key, value)` inside middleware to share per-request data with e
 ```
 
 Available `lv` helpers include `csrfField()`, `csrfToken()`, `methodField(method)`, `head()` / `head(title)`, `raw(Html)`, `old(field, fallback)` (never echoes password fields), `selected(field, option, current)`, `checked(field, option, current)`, `error(field)`, `hasError(field)`, `errors()`, `route(name, pairs...)`, `url(path)`, `vite(entries...)`, `viteReactRefresh()`, `viteAsset(path)`, `cspNonce()`, `auth()`, `guest()`, `user(Class)`, `can(userType, ability)`, `cannot(userType, ability)`, `session(key)`, `shared(key)`, `json(value)`, and `appName()`.
+
+## UI Components
+
+Both frameworks ship the same component kit: buttons, form fields, tables, dialogs, menus, charts, calendars, an app shell and more. A component takes its props and its content and returns safe HTML. The kit's stylesheet, icons and Datastar script come from `UiAssets`, so there is no build step.
+
+:::tabs
+```java Java 27
+import dev.tarva.ui.kit.Kit;
+import dev.tarva.ui.kit.Markup;
+import dev.tarva.ui.kit.Props;
+import gg.jte.Content;
+
+Content status = Kit.badge(new Props.Badge("success", null, null, null), Markup.text("Active"));
+
+Content orders = Kit.barChart(new Props.BarChart(
+    "Orders", false, null,
+    List.of("Mon", "Tue", "Wed"),
+    List.of(new Props.ChartSeries("Orders", List.of(12.0, 18.0, 9.0))),
+    false, 0, 0, null, null, null));
+```
+```ts TypeScript
+import { TarvaResponse } from "@tarva/core";
+import { UiAssets, UiKit, UiTheme, html } from "@tarva/ui";
+
+UiAssets.mount(router);
+
+router.get("/projects", () => {
+  const rows = projects.map((project) =>
+    UiKit.tableRow({}, {
+      body: html`
+        ${UiKit.tableCell({}, { body: project.name })}
+        ${UiKit.tableCell({}, { body: UiKit.badge({ variant: "success" }, { body: "Active" }) })}`,
+    }),
+  );
+  const body = html`
+    ${UiKit.pageHeader({ title: "Projects" }, {
+      actions: UiKit.button({ attrs: UiKit.openModal("new-project") }, { body: "New project" }),
+    })}
+    ${UiKit.table({}, { body: html`<tbody>${rows}</tbody>` })}
+    ${UiKit.dialog({ id: "new-project", title: "New project", closable: true }, { body: "..." })}`;
+
+  return TarvaResponse.html(
+    UiKit.documentPage({ title: "Projects", htmlAttrs: UiTheme.htmlAttrs("system", false) }, { body }).value,
+  );
+});
+```
+:::
+
+In TypeScript, your editor lists the components of `UiKit` and the props of each. These rules hold for all of them:
+
+- Text is escaped, in props and in content. Pass markup as `html` or `rawHtml`.
+- `attrs` adds attributes, such as `{ "data-on:click": "@post('/ping')" }`. Inline handlers such as `onclick` are refused.
+- A link whose scheme could run code, such as `javascript:`, is replaced by a harmless one.
+- An unknown variant, or an id or signal name that is not safe inside an expression, throws an error. Do not pass one from a request without checking it.
+- Components speak the language of `Messages.current()`. In TypeScript, set it for a request with `Messages.using(messages, () => ...)`. See [Localization](../localization/).
+
+`Kit` in TypeScript is a smaller set of components with shorter options. It remains, and you can use both on a page.
+
+:::note Markdown in TypeScript
+`UiKit.markdown` does not parse Markdown. Render it with a parser, clean the result with a sanitiser, and pass it as `UiKit.markdown({}, { html: rawHtml(clean) })`. Without `html`, it shows the source as plain text. Tarva Java parses and cleans the Markdown itself.
+:::
 
 ## Build-Time JTE Precompilation (Java)
 

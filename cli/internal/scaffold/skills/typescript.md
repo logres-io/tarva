@@ -55,6 +55,9 @@ Keep the `// tarva:...` comments: generators add lines above them.
   `createApp()` or the worker cannot run it. A job can run twice, so make a repeat harmless.
 - ``html`...` `` from `@tarva/ui` escapes what you insert; `rawHtml` does not. Every form needs the
   session's token in a field named `_token`.
+- Build pages from `UiKit` before writing your own markup: `UiKit.button({ variant: "outline" }, { body:
+  "Save" })` takes props, then content. Its types list every component and prop. It throws on an unknown
+  variant or an unsafe id, so check a value from a request first.
 - Settings come from `env` / `app.config`, never `process.env` in a handler. New ones go in
   `.env.example` too.
 

@@ -23,6 +23,8 @@ export {
   type DocumentOptions,
   type NavItem,
 } from "./kit.js";
+export { UiKit, UiTheme } from "./ui-kit/index.js";
+export type * from "./ui-kit/index.js";
 export { TarvaDashboard, type TarvaDashboardOptions } from "./dashboard.js";
 export {
   Head,
