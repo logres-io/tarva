@@ -167,12 +167,11 @@ var app = Application.configure(env)
     .build();
 ```
 ```ts TypeScript
-import { setLocale } from "@tarvajs/core";
+import { Application, setLocale } from "@tarvajs/core";
 
-router.use(setLocale(translator, {
-  supported: ["en", "af", "fr"],
-  queryParam: "lang",
-}));
+Application.configure(env).withMiddleware((m) =>
+  m.append(setLocale(translator, { supported: ["en", "af", "fr"], queryParam: "lang" })),
+);
 ```
 :::
 

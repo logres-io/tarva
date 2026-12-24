@@ -159,7 +159,7 @@ public final class SendDigestCommand implements Callable<Integer> {
     @Override
     public Integer call() {
         PrintWriter out = spec.commandLine().getOut();
-        long count = DB.scalar("SELECT COUNT(*) FROM invoices WHERE sent = 0", Long.class);
+        long count = DB.table("invoices").whereEq("sent", false).count();
         if (dryRun) {
             out.println("[dry-run] Would send " + count + " digest(s) for " + tenant);
             return 0;

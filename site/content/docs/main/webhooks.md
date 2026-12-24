@@ -160,7 +160,7 @@ Response handleTenantWebhook(Request req) {
         clock);
 
     if (!valid) {
-        throw HttpException.unauthorized("Invalid tenant webhook signature.");
+        throw new HttpException(401, "Invalid tenant webhook signature.");
     }
     return processEvent(tenant, req.body());
 }

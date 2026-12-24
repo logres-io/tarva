@@ -238,28 +238,32 @@ router.get("/articles/{slug}", req -> {
 ```ts TypeScript
 import { Head, HeadConfig, HeadTag } from "@tarvajs/ui";
 
-const headConfig = new HeadConfig({
-  titleTemplate: "%s · Acme Cloud",
-  siteName: "Acme Cloud",
-  twitterCard: { card: "summary_large_image" },
-});
+// Defaults for every page:
+Application.configure(env).withServices(HeadConfig.KEY, () =>
+  HeadConfig.of({
+    titleTemplate: "%s · Acme Cloud",
+    siteName: "Acme Cloud",
+    twitterCard: "summary_large_image",
+  }),
+);
 
 router.get("/articles/{slug}", async (req) => {
   const article = await articles.findOrFail(req.param("slug"));
-  const head = headConfig.create().merge({
+  Head.merge({
     title: article.title,
     description: article.summary,
-    openGraph: { type: "article", image: article.coverUrl },
-    tags: [HeadTag.meta("author", article.author)],
-    jsonLd: { "@context": "https://schema.org", "@type": "Article", headline: article.title },
+    ogType: "article",
+    ogImage: article.coverUrl,
+    extraTags: [HeadTag.meta("author", article.author)],
+    jsonLd: [{ "@context": "https://schema.org", "@type": "Article", headline: article.title }],
   });
-  const headHtml = head.tags(); // SafeHtml ready for <head>
+  const headHtml = Head.tags(); // SafeHtml ready for <head>
   return renderArticle(article, headHtml);
 });
 ```
 :::
 
-In Java, call `${lv.head()}` in JTE templates to emit the escaped HTML block, or `Head.tags()` for Inertia pages. In TypeScript, interpolate `head.tags()` (a `SafeHtml`) directly inside `html` or your Inertia root template.
+In Java, call `${lv.head()}` in JTE templates to emit the escaped HTML block, or `Head.tags()` for Inertia pages. In TypeScript, interpolate `Head.tags()` (a `SafeHtml`) directly inside `html` or your Inertia root template.
 
 ## Vite Asset Integration & HMR
 
@@ -287,7 +291,7 @@ import { Vite } from "@tarvajs/ui";
 
 const vite = new Vite({
   publicDir: "public",
-  buildDir: "build",
+  buildDirectory: "build",
   hotFile: "public/hot",
 });
 
@@ -376,7 +380,7 @@ router.get("/tasks/search", req -> {
         sse.patchSignals("{\"sort\":\"newest\"}", PatchSignalsOptions.defaults().onlyIfMissing(true));
 
         // CSP-safe browser actions (no inline <script> tag; local paths only):
-        sse.replaceUrl("/tasks?q=" + UrlCodec.encode(sig.query()));
+        sse.replaceUrl("/tasks?q=" + UrlCodec.encodeQuery(sig.query()));
         sse.focus("search-input");
         sse.closeDialog("filter-modal");
         sse.remove("#empty-state");

@@ -59,14 +59,14 @@ public record Account(
 ```ts TypeScript
 import { defineModel } from "@tarvajs/database";
 
-export interface Account {
+export type Account = {
   readonly id: number;
   readonly owner: string;
   readonly balance: number;
   readonly version: number;
   readonly created_at: string;
   readonly updated_at: string;
-}
+};
 
 export const Accounts = defineModel<Account>({
   table: "accounts",
@@ -112,7 +112,7 @@ Account transferred = Models.retryOnConflict(5, () ->
     DB.transactionValue(() -> {
         Account fresh = Models.find(Account.class, accountId);
         if (fresh.balance() < amount) {
-            throw HttpException.unprocessableEntity("Insufficient funds");
+            throw new HttpException(422, "Insufficient funds");
         }
         return Models.update(fresh, Values.of(Account_.BALANCE, fresh.balance() - amount));
     }));
@@ -121,10 +121,10 @@ Account transferred = Models.retryOnConflict(5, () ->
 try {
     return Response.json(Models.update(account, Values.of(Account_.OWNER, form.owner())));
 } catch (OptimisticLockException e) {
-    return Response.json(Map.of(
+    return Response.json(409, Map.of(
         "error", "conflict",
         "key", e.key(),
-        "expected_version", e.expectedVersion()), 409);
+        "expected_version", e.expectedVersion()));
 }
 ```
 ```ts TypeScript
@@ -178,8 +178,9 @@ public Response show(Request req) {
 // PATCH /accounts/{id} — validates If-Match against current version
 public Response update(Request req) {
     Account account = Models.fromRoute(Account.class, "id");
+    UpdateAccount form = req.validate(UpdateAccount.class);
     Models.checkIfMatch(account, req); // throws OptimisticLockException (409) if stale
-    Account updated = Models.update(account, Values.of(Account_.OWNER, req.input("owner")));
+    Account updated = Models.update(account, Values.of(Account_.OWNER, form.owner()));
     return Models.withEtag(Response.json(updated), updated);
 }
 ```

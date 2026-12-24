@@ -917,7 +917,7 @@ export function createBuiltInCommands(): ConsoleCommand[] {
     description: "Run due tasks at the start of each minute until stopped",
     options: [
       { name: "interval", type: "number", default: 60_000, description: "Run every so many milliseconds instead of each minute" },
-      { name: "ticks", type: "number", description: "Maximum number of scheduler ticks to execute before stopping" },
+      { name: "ticks", alias: "max-ticks", type: "number", description: "Maximum number of scheduler ticks to execute before stopping" },
       { name: "once", type: "boolean", description: "Run a single scheduler tick and exit" },
     ],
     async run(ctx) {

@@ -54,16 +54,12 @@ const redis = new RedisClient(process.env.REDIS_URL ?? "redis://127.0.0.1:6379/1
 const redisCache = new RedisCacheStore(redis, "cache:");
 
 // Manage named stores with automatic failover and prefixing:
-const cache = new CacheManager({
-  defaultStore: "failover",
-  stores: {
-    memory: memoryCache,
-    database: dbCache,
-    redis: redisCache,
-    discard: new DiscardCacheStore(),
-    failover: new FailoverCacheStore([redisCache, memoryCache]),
-  },
-});
+const failover = new FailoverCacheStore([redisCache, memoryCache]);
+const cache = new CacheManager(failover, { defaultName: "failover" })
+  .register("memory", memoryCache)
+  .register("database", dbCache)
+  .register("redis", redisCache)
+  .register("discard", new DiscardCacheStore());
 ```
 :::
 

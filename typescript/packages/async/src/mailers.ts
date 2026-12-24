@@ -397,7 +397,9 @@ export class Mailable {
   }
 
   /** Optional hook overridden by subclasses to configure recipients, subject, and body. */
-  build(): void | Promise<void> {}
+  build(): unknown {
+    return undefined;
+  }
 
   async toMessage(): Promise<MailMessage> {
     await this.build();

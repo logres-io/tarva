@@ -100,6 +100,14 @@ await notifications.send(user, {
 ```
 :::
 
+### Database Notifications (Java)
+
+Until you bind the database channel, Java's `"database"` channel keeps notifications in memory, which suits tests only. Bind it where you configure the application, and create its table in a migration with `NotificationSchema`:
+
+```java Java 27
+builder.withServices(NotificationManager.KEY, DatabaseNotifications::boot);
+```
+
 ## Testing with `MailFake` & `NotificationFake`
 
 Intercept outbound messages in tests and assert recipients, subjects, and notification types without touching an SMTP server or webhook:

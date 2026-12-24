@@ -11,7 +11,7 @@ import type {
 } from "./driver.js";
 import { QueryBuilder } from "./query-builder.js";
 
-export type AfterCommitCallback = () => void | Promise<void>;
+export type AfterCommitCallback = () => unknown;
 
 export interface TransactionRetryOptions {
   /** Base delay in milliseconds before retrying (default `25`). */

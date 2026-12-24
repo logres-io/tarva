@@ -50,14 +50,14 @@ scheduler
 
 // 2. Dispatch a queued job on a schedule
 scheduler
-  .job("nightly-digest", queue, SendDailyDigest, {})
-  .dailyAt("08:00")
+  .job(SendDailyDigest, {}, { name: "nightly-digest", queueManager: queue })
+  .dailyAt(8, 0)
   .timezone("America/New_York");
 
 // 3. Execute an external command
 scheduler
-  .exec("db-vacuum", "pg_repack", ["--all"])
-  .weeklyOn(0, "03:00")
+  .exec("pg_repack", ["--all"], { name: "db-vacuum" })
+  .weeklyOn(0, 3, 0)
   .environments("production");
 ```
 :::
@@ -98,7 +98,7 @@ schedule.call("market-open-sync", Markets::sync)
     .between(LocalTime.of(9, 30), LocalTime.of(16, 0))
     .environments("production", "staging")
     .when(() -> Feature.active("live-market-sync"))
-    .skip(MaintenanceMode::isActive);
+    .skip(() -> MaintenanceStore.KEY.get().isDown());
 
 // Overnight windows work seamlessly with between / unlessBetween:
 schedule.call("batch-reindex", Search::reindex)
@@ -130,6 +130,7 @@ Running a cron tick on multiple application servers requires preventing both slo
 
 - **`.withoutOverlapping(...)`**: Acquires a distributed `CacheLock` before running the task and releases it in a `finally` block. If a previous run is still holding the lock, the current tick is skipped.
 - **`.onOneServer()`**: Claims a per-minute distributed `CacheLock` so only the first server in a cluster executes the task for that minute in both Java and TypeScript.
+- **Use a shared cache**: locks live in the cache. The default cache store in Java, `memory`, only coordinates tasks inside one process, so with several servers set `CACHE_STORE` to `redis` or `database`. In TypeScript, pass a shared store to `new Scheduler(cache)`.
 - **`.lockStore(name)` / `.runInBackground()` (Java)**: Pin locks to a named cache store, or let the tick report a long-running task as started instead of waiting for it.
 
 In Java every due task already runs on its own virtual thread, so tasks in the same minute run side by side and one slow task never delays another. To lock the *whole* schedule to one instance rather than individual tasks, see [the in-process scheduler](#in-process-scheduler-java).

@@ -37,17 +37,16 @@ var app = Application.configure(env)
     .build();
 ```
 ```ts TypeScript
-import { inertiaMount } from "@tarvajs/core";
+import { Application, inertiaMount } from "@tarvajs/core";
 import { inertiaMiddleware, type InertiaPage } from "@tarvajs/ui";
 
-router.use(
-  inertiaMiddleware({
-    version: () => process.env["ASSET_VERSION"] ?? "1",
-    share: async (req) => ({
-      auth: { user: req.header("x-user-id") ?? null },
-      appName: "Acme Cloud",
-    }),
-    rootTemplate: (page: InertiaPage) => `<!doctype html>
+const inertia = inertiaMiddleware({
+  version: () => process.env["ASSET_VERSION"] ?? "1",
+  share: async (req) => ({
+    auth: { user: req.header("x-user-id") ?? null },
+    appName: "Acme Cloud",
+  }),
+  rootTemplate: (page: InertiaPage) => `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -58,8 +57,8 @@ router.use(
   ${inertiaMount(page)}
 </body>
 </html>`,
-  }),
-);
+});
+Application.configure(env).withMiddleware((m) => m.append(inertia));
 ```
 :::
 

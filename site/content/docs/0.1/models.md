@@ -39,7 +39,7 @@ public record Post(
 ```ts TypeScript
 import { defineModel, type SqlRow } from "@tarvajs/database";
 
-export interface Post {
+export type Post = {
   readonly id: number;
   readonly user_id: number;
   readonly title: string;
@@ -50,7 +50,7 @@ export interface Post {
   readonly created_at: string;
   readonly updated_at: string;
   readonly deleted_at: string | null;
-}
+};
 
 export const Posts = defineModel<Post>({
   table: "posts",
@@ -197,7 +197,7 @@ Java models also support rich column casts automatically at compile time:
 
 In TypeScript, `repo.query()` returns a `ModelQuery<T>` (extending `QueryBuilder<T>`) pre-filtered for soft deletes (if enabled) with relationship existence filters (`has`, `doesntHave`, `whereHas`, `whereDoesntHave`, `whereRelation`).
 
-Declare declarative column casts via `casts` in `defineModel` (including `"encrypted"`, `"hashed"`, or custom `{ get, set }` casts paired with `castOptions: { encrypter, hasher }`), and provide an optional `hydrate` function for custom driver-specific coercion (such as SQLite `0`/`1` booleans):
+Declare declarative column casts via `casts` in `defineModel` (including `"encrypted"`, `"hashed"`, or custom `{ get, set }` casts paired with `castOptions: { cipher: encrypter, hasher }`), and provide an optional `hydrate` function for custom driver-specific coercion (such as SQLite `0`/`1` booleans):
 
 ```ts TypeScript
 export const Users = defineModel<User>({
@@ -207,7 +207,7 @@ export const Users = defineModel<User>({
     api_token: "encrypted",
     password: "hashed",
   },
-  castOptions: { encrypter, hasher: Hasher },
+  castOptions: { cipher: encrypter, hasher: Hasher },
 });
 ```
 

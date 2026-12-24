@@ -244,6 +244,24 @@ describe("scheduler", () => {
     }
   });
 
+  it("has the frequencies of the Java scheduler", () => {
+    const task = () => new Scheduler().task("t", () => {});
+    const due = (t: ReturnType<typeof task>, at: string) => t.isDue(new Date(`2026-${at}:00Z`));
+    assert.ok(due(task().everyTwoMinutes(), "01-01T00:04") && !due(task().everyTwoMinutes(), "01-01T00:05"));
+    assert.equal(task().everyThreeMinutes().expression, "*/3 * * * *");
+    assert.equal(task().everyFourMinutes().expression, "*/4 * * * *");
+    assert.ok(due(task().hourlyAt(17), "01-01T05:17") && !due(task().hourlyAt(17), "01-01T05:00"));
+    assert.ok(due(task().everyTwoHours(), "01-01T04:00") && !due(task().everyTwoHours(), "01-01T05:00"));
+    assert.equal(task().everyThreeHours().expression, "0 */3 * * *");
+    assert.equal(task().everyFourHours().expression, "0 */4 * * *");
+    assert.equal(task().everySixHours().expression, "0 */6 * * *");
+    assert.equal(task().dailyAt("08:30").expression, "30 8 * * *");
+    assert.ok(due(task().twiceDaily(1, 13), "01-01T13:00") && !due(task().twiceDaily(1, 13), "01-01T12:00"));
+    assert.ok(due(task().monthlyOn(15, 9), "03-15T09:00") && !due(task().monthlyOn(15, 9), "03-14T09:00"));
+    assert.ok(due(task().quarterly(), "04-01T00:00") && !due(task().quarterly(), "05-01T00:00"));
+    assert.ok(due(task().yearly(), "01-01T00:00") && !due(task().yearly(), "04-01T00:00"));
+  });
+
   it("ticks at the start of each minute, also while a task is still running", async () => {
     const realNow = Date.now;
     const start = realNow();

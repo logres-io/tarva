@@ -56,10 +56,9 @@ const s3 = new S3Disk({
 });
 
 // Multi-disk StorageManager registry:
-const storage = new StorageManager({
-  defaultDisk: "local",
-  disks: { local, s3, memory: new MemoryDisk() },
-});
+const storage = new StorageManager(local, "local")
+  .register("s3", s3)
+  .register("memory", new MemoryDisk());
 ```
 :::
 
@@ -208,7 +207,7 @@ import java.util.Map;
 public Response uploadAvatar(Request req) {
     UploadedFile file = req.file("avatar");
     if (file == null || !file.isImage()) {
-        throw ValidationException.with("avatar", "Please upload a valid PNG, JPEG, or WebP image.");
+        throw ValidationException.withMessages("avatar", "Please upload a valid PNG, JPEG, or WebP image.");
     }
 
     // Store with a random collision-resistant hashName() on default disk or named disk:
@@ -224,12 +223,12 @@ public Response uploadAvatar(Request req) {
 }
 ```
 ```ts TypeScript
-import { TarvaResponse, type TarvaRequest } from "@tarvajs/core";
+import { TarvaResponse, ValidationException, type TarvaRequest } from "@tarvajs/core";
 
 export async function uploadAvatar(req: TarvaRequest) {
   const file = req.file("avatar");
   if (!file || !file.isImage()) {
-    throw ValidationException.withMessages({ avatar: "Please upload a valid PNG, JPEG, or WebP image." });
+    throw new ValidationException({ avatar: ["Please upload a valid PNG, JPEG, or WebP image."] });
   }
 
   // Store with a collision-resistant hashName() or explicit name:

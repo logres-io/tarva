@@ -169,6 +169,7 @@ public record BillingServices(StripeClient stripe, Ledger ledger) {
 ```
 ```ts TypeScript
 import { ServiceKey, type BootContext } from "@tarvajs/core";
+import { DB_KEY } from "@tarvajs/database";
 
 export interface BillingServices {
   readonly stripe: StripeClient;
@@ -178,7 +179,7 @@ export interface BillingServices {
 export const BILLING_KEY = ServiceKey.create<BillingServices>("billing");
 
 export function bootBilling(ctx: BootContext): BillingServices {
-  const db = ctx.service(Database.KEY);
+  const db = ctx.service(DB_KEY).connection();
   const stripe = new StripeClient(ctx.config.require("STRIPE_SECRET"));
   ctx.onClose(() => stripe.close());
   return { stripe, ledger: new Ledger(db) };
@@ -221,7 +222,7 @@ Application app = Application.configure(env)
     .build();
 ```
 ```ts TypeScript
-import type { Application, ApplicationBuilder, ServiceProvider } from "@tarvajs/core";
+import { Application, type ApplicationBuilder, type ServiceProvider } from "@tarvajs/core";
 
 export class BillingServiceProvider implements ServiceProvider {
   register(builder: ApplicationBuilder): void {
@@ -341,20 +342,21 @@ Expose a zero-cache health endpoint with `HealthCheck` (Java) or `healthCheck(..
 :::tabs
 ```java Java 27
 router.get("/up", HealthCheck.create()
-    .probe("database", () -> Database.KEY.get().selectOne("SELECT 1"))
+    .probe("database", () -> DB.selectOne(Long.class, "select 1"))
     .probe("cache", () -> Cache.put("health:ping", "1", Duration.ofSeconds(10))));
 ```
 ```ts TypeScript
 import { healthCheck } from "@tarvajs/core";
+import { DB } from "@tarvajs/database";
 
 router.get(
   "/up",
   healthCheck({
     database: async () => {
-      await Database.KEY.get().raw("SELECT 1");
+      await DB.query("SELECT 1");
     },
     cache: async () => {
-      await Cache.put("health:ping", "1", 10);
+      await cache.put("health:ping", "1", 10);
     },
   }),
 );

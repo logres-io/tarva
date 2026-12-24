@@ -45,7 +45,7 @@ public final class EnsureTokenIsValid implements Middleware {
     @Override
     public Response handle(Request request, Handler next) throws Exception {
         if (!expected.equals(request.header("X-Internal-Token"))) {
-            throw HttpException.forbidden("Invalid internal token.");
+            throw new HttpException(403, "Invalid internal token.");
         }
         return next.handle(request);
     }
@@ -547,7 +547,7 @@ Application app = Application.configure(env)
         .alias("guest", RedirectIfAuthenticated.INSTANCE)
         .alias("verified", RequireVerifiedEmail.INSTANCE)
         .alias("signed", ValidateSignature.INSTANCE)
-        .alias("passport", new AuthVia<>(new PassportGuard(passport)))
+        .alias("passport", AuthVia.of(new PassportGuard(passport)))
         .alias("webhook.stripe", VerifyWebhookSignature.hmac(stripeSecret, clock))
         .parameterized("throttle", arg -> Throttle.perMinute(Integer.parseInt(arg)))
         .parameterized("scopes", arg -> RequireScopes.all(arg.split(",")))

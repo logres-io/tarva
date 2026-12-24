@@ -270,8 +270,12 @@ import dev.tarva.auth.Auth;
 import dev.tarva.identity.Principal;
 import dev.tarva.validation.Authorization;
 import dev.tarva.validation.FormRequest;
+import dev.tarva.validation.Input;
 import dev.tarva.validation.Rules;
 
+import static dev.tarva.validation.Rule.*;
+
+@Input
 public record ApproveInvoiceRequest(String invoiceId, String note) implements FormRequest {
     @Override
     public Authorization authorize() {
@@ -284,8 +288,8 @@ public record ApproveInvoiceRequest(String invoiceId, String note) implements Fo
     @Override
     public Rules rules() {
         return Rules.of(
-            "invoiceId", Rules.required(),
-            "note", Rules.string().max(500));
+            field(ApproveInvoiceRequest_.INVOICE_ID, required()),
+            field(ApproveInvoiceRequest_.NOTE, max(500)));
     }
 }
 ```
@@ -298,7 +302,7 @@ const ApproveInvoiceRequest = defineFormRequest({
     return gate.allows("invoice:approve", invoice);
   },
   rules: {
-    note: [Rules.string(), Rules.max(500)],
+    note: Rules.string({ max: 500 }),
   },
 });
 

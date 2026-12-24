@@ -92,19 +92,18 @@ const pdfTool = new ProcessRunner()
   .dir("/srv/workdir")
   .timeout(30_000)       // total wall-clock timeout in ms
   .idleTimeout(10_000)   // kill if no stdout/stderr activity for 10s
-  .env("LC_ALL", "C.UTF-8")
+  .env({ LC_ALL: "C.UTF-8" })
   .unsetEnv("AWS_SECRET_ACCESS_KEY")
   .ensureSuccessful();
 
-// Clean environment + stdin piping:
-const isolated = await new ProcessRunner()
-  .withoutInheritingEnv()
-  .env("PATH", "/usr/bin:/bin")
+// Own variables + stdin piping (the rest of the environment is inherited):
+const filtered = await new ProcessRunner()
+  .env({ PATH: "/usr/bin:/bin" })
   .input('{"hello":"world"}\n')
   .run("jq", ["-r", ".hello"]);
 
 // Explicit shell invocation when pipelines are needed:
-const piped = await new ProcessRunner().timeout(15_000).shell("ls -la | wc -l");
+const piped = await new ProcessRunner().timeout(15_000).run("sh", ["-c", "ls -la | wc -l"]);
 ```
 :::
 
@@ -203,9 +202,9 @@ import { ProcessFake } from "@tarvajs/async";
 
 const fake = new ProcessFake()
   .preventStrayProcesses()
-  .respond("git rev-parse*", { stdout: "a1b2c3d\n" })
-  .respond("ffmpeg*", ProcessFake.sequence({ exitCode: 1, stderr: "retry" }, { exitCode: 0, stdout: "ok\n" }))
-  .respond("slow-tool*", ProcessFake.timedOut({ stdout: "partial output" }));
+  .stub("git rev-parse*", { stdout: "a1b2c3d\n" })
+  .stub("ffmpeg*", ProcessFake.sequence({ exitCode: 1, stderr: "retry" }, { exitCode: 0, stdout: "ok\n" }))
+  .stub("slow-tool*", ProcessFake.timedOut({ stdout: "partial output" }));
 
 const sha = await fake.run("git", ["rev-parse", "--short", "HEAD"]);
 expect(sha.exitCode).toBe(0);

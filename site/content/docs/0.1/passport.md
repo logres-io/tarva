@@ -79,7 +79,7 @@ const passport = new PassportServer({
 });
 
 // Expose JWKS endpoint for downstream verifiers:
-router.get("/.well-known/jwks.json", () => passport.jwks());
+router.get("/.well-known/jwks.json", () => TarvaResponse.json(passport.jwks()));
 ```
 :::
 

@@ -155,14 +155,14 @@ export class ScheduledTask {
   private readonly skipPredicates: Array<() => boolean | Promise<boolean>> = [];
   private readonly betweenWindows: Array<{ start: number; end: number }> = [];
   private readonly unlessBetweenWindows: Array<{ start: number; end: number }> = [];
-  private readonly beforeHooks: Array<() => void | Promise<void>> = [];
-  private readonly afterHooks: Array<() => void | Promise<void>> = [];
-  private readonly successHooks: Array<() => void | Promise<void>> = [];
+  private readonly beforeHooks: Array<() => unknown> = [];
+  private readonly afterHooks: Array<() => unknown> = [];
+  private readonly successHooks: Array<() => unknown> = [];
   private readonly failureHooks: Array<(error: unknown) => void | Promise<void>> = [];
 
   constructor(
     readonly name: string,
-    readonly run: () => void | Promise<void>,
+    readonly run: () => unknown,
   ) {}
 
   private setField(index: number, value: string): this {
@@ -190,6 +190,18 @@ export class ScheduledTask {
     return this.cron("* * * * *");
   }
 
+  everyTwoMinutes(): this {
+    return this.cron("*/2 * * * *");
+  }
+
+  everyThreeMinutes(): this {
+    return this.cron("*/3 * * * *");
+  }
+
+  everyFourMinutes(): this {
+    return this.cron("*/4 * * * *");
+  }
+
   everyFiveMinutes(): this {
     return this.cron("*/5 * * * *");
   }
@@ -210,12 +222,42 @@ export class ScheduledTask {
     return this.cron("0 * * * *");
   }
 
+  hourlyAt(minute: number): this {
+    return this.cron(`${minute} * * * *`);
+  }
+
+  everyTwoHours(): this {
+    return this.cron("0 */2 * * *");
+  }
+
+  everyThreeHours(): this {
+    return this.cron("0 */3 * * *");
+  }
+
+  everyFourHours(): this {
+    return this.cron("0 */4 * * *");
+  }
+
+  everySixHours(): this {
+    return this.cron("0 */6 * * *");
+  }
+
   daily(): this {
     return this.cron("0 0 * * *");
   }
 
-  dailyAt(hour: number, minute = 0): this {
+  /** Runs at a time of day: `dailyAt(8, 30)` or `dailyAt("08:30")`. */
+  dailyAt(hour: number | string, minute = 0): this {
+    if (typeof hour === "string") {
+      const time = parseHHMM(hour);
+      return this.dailyAt(Math.floor(time / 60), time % 60);
+    }
     return this.cron(`${minute} ${hour} * * *`);
+  }
+
+  /** Runs on the hour at both hours of the day. */
+  twiceDaily(firstHour = 1, secondHour = 13): this {
+    return this.cron(`0 ${firstHour},${secondHour} * * *`);
   }
 
   weekly(): this {
@@ -228,6 +270,19 @@ export class ScheduledTask {
 
   monthly(dayOfMonth = 1, hour = 0, minute = 0): this {
     return this.cron(`${minute} ${hour} ${dayOfMonth} * *`);
+  }
+
+  monthlyOn(dayOfMonth: number, hour = 0, minute = 0): this {
+    return this.monthly(dayOfMonth, hour, minute);
+  }
+
+  /** Runs at midnight on the first day of January, April, July and October. */
+  quarterly(): this {
+    return this.cron("0 0 1 1-12/3 *");
+  }
+
+  yearly(): this {
+    return this.cron("0 0 1 1 *");
   }
 
   weekdays(): this {
@@ -316,17 +371,17 @@ export class ScheduledTask {
     return this;
   }
 
-  before(hook: () => void | Promise<void>): this {
+  before(hook: () => unknown): this {
     this.beforeHooks.push(hook);
     return this;
   }
 
-  after(hook: () => void | Promise<void>): this {
+  after(hook: () => unknown): this {
     this.afterHooks.push(hook);
     return this;
   }
 
-  onSuccess(hook: () => void | Promise<void>): this {
+  onSuccess(hook: () => unknown): this {
     this.successHooks.push(hook);
     return this;
   }
@@ -454,7 +509,7 @@ export class Scheduler {
     private readonly options: SchedulerOptions = {},
   ) {}
 
-  task(name: string, fn: () => void | Promise<void>): ScheduledTask {
+  task(name: string, fn: () => unknown): ScheduledTask {
     const t = new ScheduledTask(name, fn);
     this.tasks.push(t);
     return t;
