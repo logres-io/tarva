@@ -1,0 +1,84 @@
+/// Sends traces to an OpenTelemetry collector over HTTP, from a thread of its own, so a collector that
+/// is slow or away never holds up a request.
+///
+/// Make the traces with `tarva.Traces.new(tarva.otel.UNSENT_MAX)` and give [[export_traces]] a thread
+/// beside the workers.
+namespace tarva.otel
+
+pub const UNSENT_MAX: u64 = 8192
+
+const BATCH: u64 = 512
+
+/// Where to send. `OTEL_EXPORTER_OTLP_ENDPOINT` is the collector, `OTEL_SERVICE_NAME` names the app, and
+/// the other `OTEL_EXPORTER_OTLP_*` variables work too.
+pub struct Exporter {
+    priv config: otel.OtlpHttpConfig,
+    priv resource: otel.Resource,
+}
+
+/// `None` when `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` are not set.
+pub fn Exporter.from_env() -> Option<Exporter> needs { std.sys.Env } fails { otel.Error } {
+    if tarva.env("OTEL_EXPORTER_OTLP_ENDPOINT", "") == "" && tarva.env("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "") == "" { return .None }
+    let config = otel.OtlpHttpConfig.from_env()?
+    // Stopping waits for the last batch, so do not try for long.
+    config.max_retries = 1
+    .Some(Exporter { config, resource: otel.resource_from_env() })
+}
+
+/// How to reach the collector: provide `http.ClientFetch(exporter.client())`. A collector is often on
+/// this machine or network and without HTTPS, so both are allowed.
+pub fn Exporter.client(e: Exporter) -> http.ClientFetchConfig {
+    let _ = e
+    http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
+}
+
+/// Sends the spans that wait, once a second until `stop`, and then the last ones. What the collector
+/// does not take is logged and dropped.
+pub fn export_traces(exporter: Exporter, traces: tarva.Traces, stop: std.sync.Atomic<bool>) needs { http.Client, std.sys.Clock, std.Log } {
+    let sender = otel.OtlpHttpExporter.new(exporter.config.clone())
+    while !stop.load(.Acquire) {
+        std.sys.Clock.sleep(std.time.seconds(1))
+        send_unsent(mut sender, exporter, traces)
+    }
+    send_unsent(mut sender, exporter, traces)
+}
+
+priv fn send_unsent(mut sender: otel.OtlpHttpExporter, exporter: Exporter, traces: tarva.Traces) needs { http.Client, std.sys.Clock, std.Log } {
+    let (spans, lost) = traces.take_unsent()
+    let at: u64 = 0
+    while at < spans.len() {
+        let end = if at + BATCH < spans.len() { at + BATCH } else { spans.len() }
+        let batch: Vec<otel.SpanData> = []
+        for i in at..end { batch.push(span_data(spans[i])) }
+        let answer = sender.export_spans(exporter.resource, batch) catch { e => {
+            let cause = std.text.show(e)
+            let dropped = "${spans.len() - at}"
+            std.Log.warn("traces were not sent", [.Str("cause", cause), .Str("dropped", dropped)])
+            return
+        } }
+        let _ = answer
+        at = end
+    }
+    if lost > 0 {
+        let dropped = "$lost"
+        std.Log.warn("too many traces to send", [.Str("dropped", dropped)])
+    }
+}
+
+priv fn span_data(span: tarva.Span) -> otel.SpanData {
+    let trace_id = otel.TraceId.from_hex(span.trace_id) catch { _ => otel.TraceId.invalid() }
+    let id = otel.SpanId.from_hex(span.id) catch { _ => otel.SpanId.invalid() }
+    let parent_span_id = otel.SpanId.from_hex(span.parent_id) catch { _ => otel.SpanId.invalid() }
+    let start = span.started_at_ns.to_u64()
+    otel.SpanData {
+        context: otel.SpanContext.new(trace_id, id, otel.TraceFlags.sampled(), false),
+        parent_span_id,
+        parent_is_remote: span.request && span.parent_id != "",
+        name: span.name.clone(),
+        kind: if span.request { .Server } else { .Internal },
+        start_time_unix_nano: start,
+        end_time_unix_nano: start + span.micros.to_u64() * 1000,
+        status: if span.ok { otel.SpanStatus.unset() } else { otel.SpanStatus.error("") },
+        scope: otel.Scope.new("tarva"),
+    }
+}

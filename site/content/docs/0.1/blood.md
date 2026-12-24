@@ -219,6 +219,17 @@ A request that arrives with a W3C `traceparent` header continues the caller's tr
 
 The dashboard at `/_tarva` shows the jobs that wait, the failed jobs with buttons to retry or delete them, the latest traces and the routes. It is closed to everyone but the users whose ids are in `DASHBOARD_USERS`, separated by commas; `DASHBOARD_PATH` moves it. Each server process keeps its own latest 500 spans in memory, so they are gone after a restart.
 
+To send traces to an OpenTelemetry collector, add the separate `tarva.otel` package. Make the traces with `tarva.Traces.new(tarva.otel.UNSENT_MAX)`, and give this a thread beside the workers:
+
+```blood
+let exporter = tarva.otel.Exporter.from_env()? // None unless OTEL_EXPORTER_OTLP_ENDPOINT is set
+if exporter is .Some(found) {
+    provide { http.DnsLookup, http.ClientFetch(found.client()) } { tarva.otel.export_traces(found, traces, stop) }
+}
+```
+
+`OTEL_SERVICE_NAME` names the app. Spans are sent once a second and when the app stops. When the collector is away they are logged as dropped, and requests are not held up.
+
 :::note
 Blood takes a closure that captures values only in a function, not straight inside a layer's own `fn`. Call `tarva.span`, `tarva.remember` and `tarva.transaction` from a function, as `pay` above does.
 :::
@@ -304,7 +315,7 @@ test "a guest is sent to the login page" {
 
 ## What Is Missing
 
-Compared with the Java and TypeScript ports, Inertia has no server-side rendering, and traces are not exported to OpenTelemetry collectors. Mail is plain text through a relay on a trusted network.
+Compared with the Java and TypeScript ports, Inertia has no server-side rendering. Mail is plain text through a relay on a trusted network.
 
 Three differences matter when you run it:
 

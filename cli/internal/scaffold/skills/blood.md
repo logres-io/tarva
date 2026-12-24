@@ -56,6 +56,7 @@ memory: `blood` prints a fix for most errors, and Blood changes between versions
   `tarva.HandleInertia`. Add the `blood-datastar` or `blood-inertia` package to `package.blood` first.
 - Traces: `tarva.span<T>("name", || { work()? })?` measures a step, under `tarva.Tracer(traces)` and
   `tarva.Traced`. `tarva.Dashboard(config, traces)` shows them to the users in `DASHBOARD_USERS`.
+  The `tarva.otel` package sends them to a collector.
   Call `span`, `remember` and `transaction` from a function: Blood refuses their closures straight
   inside a layer's own `fn`.
 - Feature flags: write a `tarva.Features` layer whose `decide(name, scope)` holds the rules, then ask
