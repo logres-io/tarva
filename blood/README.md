@@ -80,7 +80,7 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 | Queues | `tarva.dispatch(name, payload)`, a `tarva.Jobs` layer, and `run_queue_worker` |
 | Scheduler | `tarva.run_due` with a list of `tarva.Scheduled` cron lines, in UTC |
 | Cache and locks | `cache_get`, `cache_put`, `remember`, `lock`, `unlock`, over `Cache.Database`, `Cache.Memory` or `RedisCache` |
-| File storage | `Storage.put`, `read`, `exists`, `remove` and `download`, over `Storage.Local` or `Storage.S3`, whose `config.temporary_url(path, seconds)` makes a link to one file. The [`aws`](https://github.com/adonm/blood-aws) package signs the requests |
+| File storage | `Storage.put`, `read`, `exists`, `remove`, `files(folder)` and `download`, over `Storage.Local` or `Storage.S3`, whose `config.temporary_url(path, seconds)` makes a link to one file. The [`aws`](https://github.com/adonm/blood-aws) package signs the requests |
 | Events | `tarva.emit(name, payload)` and an `Events` layer, before `emit` returns; use a job for later |
 | Broadcasting | `tarva.broadcast(channel, event, payload)`, and a route that answers `tarva.event_stream([channel])`, served with `serve_live` or `serve_live_worker` |
 | Datastar | The separate [`blood-datastar`](https://github.com/logres-io/blood-datastar) package, and `tarva.broadcast_patches(channel, patches)` |
