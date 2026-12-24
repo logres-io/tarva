@@ -1,5 +1,5 @@
 import { HttpException } from "@tarvajs/core";
-import { isTransientTransactionError, type Database } from "./database.js";
+import type { Database } from "./database.js";
 import { quoteIdent, type SqlExecResult, type SqlRow, type SqlValue } from "./driver.js";
 
 export type ComparisonOp = "=" | "!=" | "<>" | "<" | "<=" | ">" | ">=" | "LIKE" | "NOT LIKE";
@@ -1124,15 +1124,12 @@ export class QueryBuilder<T extends SqlRow = SqlRow> {
   async insertOrIgnore(values: Record<string, SqlValue>): Promise<boolean> {
     if (this.db.dialect === "mysql") {
       // INSERT IGNORE would also hide other errors, such as a value that is too long.
-      for (let attempt = 1; ; attempt++) {
-        try {
-          await this.insert(values);
-          return true;
-        } catch (error) {
-          if (isDuplicateKey(error)) return false;
-          // MySQL may pick even a single insert to end a deadlock.
-          if (!isTransientTransactionError(error) || attempt === 5 || this.db.inTransaction()) throw error;
-        }
+      try {
+        await this.insert(values);
+        return true;
+      } catch (error) {
+        if (isDuplicateKey(error)) return false;
+        throw error;
       }
     }
     const keys = Object.keys(values);

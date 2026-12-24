@@ -1279,19 +1279,14 @@ public final class Query {
     if (grammar.dialect() != Dialect.MYSQL && grammar.dialect() != Dialect.MARIADB) {
       return insertOrIgnore(row) > 0;
     }
-    for (int attempt = 1; ; attempt++) {
-      try {
-        insert(row);
-        return true;
-      } catch (QueryException e) {
-        if (e.failure() == DatabaseFailure.UNIQUE_VIOLATION) {
-          return false;
-        }
-        // MySQL may pick even a single insert to end a deadlock.
-        if (e.failure() != DatabaseFailure.DEADLOCK || attempt == 5 || database().inTransaction()) {
-          throw e;
-        }
+    try {
+      insert(row);
+      return true;
+    } catch (QueryException e) {
+      if (e.failure() == DatabaseFailure.UNIQUE_VIOLATION) {
+        return false;
       }
+      throw e;
     }
   }
 
