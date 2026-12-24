@@ -53,7 +53,7 @@ memory: `blood` prints a fix for most errors, and Blood changes between versions
   then answers `tarva.event_stream([channel])`. The app must be served with `tarva.serve_live`.
 - Datastar: `datastar.Patches.new()`, then `html`, `signals`, `remove`, and `respond()`. Inertia:
   `inertia.page("Name")`, then `prop<T>`, `deferred`, and `tarva.render_page(mut page)`, under
-  `tarva.HandleInertia`. Add the `blood-datastar` or `blood-inertia` package to `package.blood` first.
+  `tarva.HandleInertia`, or `inertia.HandleSsr(config, ssr)` then `tarva.KeepFormErrors(config)`. Add the `blood-datastar` or `blood-inertia` package to `package.blood` first.
 - Traces: `tarva.span<T>("name", || { work()? })?` measures a step, under `tarva.Tracer(traces)` and
   `tarva.Traced`. `tarva.Dashboard(config, traces)` shows them to the users in `DASHBOARD_USERS`.
   The `tarva.otel` package sends them to a collector.

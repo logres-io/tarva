@@ -201,6 +201,8 @@ fn index() -> http.Response fails { http.Answered } {
 
 `deferred` props load after the page shows, `optional` ones only when a partial reload asks, and `merge` adds to a list the browser has. Errors from `input.validate_or_back(path)` arrive as `errors`. `inertia.vite_tags` reads the script and style tags from Vite's manifest.
 
+To render first visits on the server, run the `ssr` script your build makes and list `inertia.HandleSsr(config, ssr)`, then `tarva.KeepFormErrors(config)`, in place of `tarva.HandleInertia`. Provide `http.DnsLookup` and `http.ClientFetch(ssr.client())` before them, with `let ssr = inertia.Ssr {}` for `http://127.0.0.1:13714`. When that server is slow or away, the browser renders the page.
+
 ## Metrics
 
 The separate `tarva.metrics` package counts and times requests by route. Make one `Meters` before the workers start, list `tarva.metrics.Measure(meters, token)` last in each worker, and point Prometheus at `GET /metrics` with the token as its bearer token. Without a token, the route does not exist. It also reports how many jobs wait and how many have failed.
@@ -315,7 +317,7 @@ test "a guest is sent to the login page" {
 
 ## What Is Missing
 
-Compared with the Java and TypeScript ports, Inertia has no server-side rendering. Mail is plain text through a relay on a trusted network.
+Mail is plain text through a relay on a trusted network.
 
 Three differences matter when you run it:
 

@@ -82,7 +82,7 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 | Events | `tarva.emit(name, payload)` and an `Events` layer, before `emit` returns; use a job for later |
 | Broadcasting | `tarva.broadcast(channel, event, payload)`, and a route that answers `tarva.event_stream([channel])`, served with `serve_live` or `serve_live_worker` |
 | Datastar | The separate [`blood-datastar`](https://github.com/logres-io/blood-datastar) package, and `tarva.broadcast_patches(channel, patches)` |
-| Inertia | The separate [`blood-inertia`](https://github.com/logres-io/blood-inertia) package, with `tarva.render_page(mut page)` and the `tarva.HandleInertia` layer for errors in the session |
+| Inertia | The separate [`blood-inertia`](https://github.com/logres-io/blood-inertia) package, with `tarva.render_page(mut page)` and the `tarva.HandleInertia` layer for errors in the session, or `inertia.HandleSsr` and `tarva.KeepFormErrors` to render on the server |
 | Metrics | The `tarva.metrics.Measure(meters, token)` layer answers `GET /metrics` for Prometheus |
 | Traces | The `Tracer` and `Traced` layers, `tarva.span(name, work)` for a step, `tarva.traceparent()` for other services |
 | OpenTelemetry | `tarva.otel.export_traces(exporter, traces, stop)` on a thread of its own, set up by the `OTEL_*` variables |

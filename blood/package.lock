@@ -41,10 +41,10 @@ Lock {
     LockedDep {
       name: "inertia"
       url: "https://github.com/logres-io/blood-inertia"
-      version: "0.1.0"
-      ref: "refs/tags/v0.1.0"
-      commit: "f73bb36463fb971611cd6d6aaed0bc8a607086ad"
-      hash: "blake3:c4ff93a3625e1fa97a8c9ab73bbdbd7823bb36df2941730c3d05654418752d39"
+      version: "0.2.0"
+      ref: "refs/tags/v0.2.0"
+      commit: "60d893d6a81a4592edd77aa8fd7ef2da9350cc2e"
+      hash: "blake3:c53ef447bbd0423bceab06967d35e18cefcb15268bfe8670015380850535f258"
       path: "inertia"
       deps: ["http"]
       caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
