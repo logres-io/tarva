@@ -7,10 +7,10 @@ compatibility promise, and its cryptography and TLS are unaudited. **Do not use 
 | Path | What it holds |
 |---|---|
 | `tarva/` | The framework package, over Blood's own `http` and `sql` packages |
-| [`actor/`](actor/README.md) | Durable actors, for workflows. It does not depend on Tarva |
 | `tarva_redis/` | `tarva.redis`: the cache in Redis, apart so that other apps do not build its client |
+| `tarva_metrics/` | `tarva.metrics`: request counts and times for Prometheus |
 | `apps/posts/` | The posts API that [`bench/`](../bench/README.md) measures on every port |
-| `apps/accounts/` | Register, log in and log out: sessions, CSRF, passwords and reset links, as JSON on PostgreSQL, with queued and scheduled jobs |
+| `apps/accounts/` | Accounts as JSON on PostgreSQL: sessions, CSRF, reset and verification links, remember-me, two-factor login, API tokens, live events and metrics, with queued and scheduled jobs |
 | `apps/notes/` | Pages, forms, a login and migrations on SQLite, so it needs no other server |
 
 ## Run it
@@ -69,13 +69,21 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 | Migrations | `tarva.migrate` with a list of `sql.Migration`; it also creates this package's tables |
 | Mail | `tarva.Mailer.send`, with a `Mailer.Smtp` or `Mailer.Log` layer; plain text only |
 | Password resets | `create_reset_token(email)`, `use_reset_token(email, token)`, `logout_everywhere(user_id)` |
+| Remember me | `tarva.remember_me()` after `login`, with the `tarva.RememberLogin` layer after `VerifyCsrf` |
+| Email verification | `create_verification_token(id, email)`, `use_verification_token(id, email, token)`, `require_verified(...)` (403) |
+| Two-factor login | `start_two_factor`, `confirm_two_factor`, then `begin_login(id)` and `finish_login(code)` in place of `login`, with recovery codes |
+| API tokens | `create_api_token(id, name, abilities)`, `require_token(req, ability)`, `api_tokens`, `revoke_api_token` |
 | Rate limits | `tarva.throttle(key, max, seconds)` (429) and `clear_attempts(key)` |
 | Queues | `tarva.dispatch(name, payload)`, a `tarva.Jobs` layer, and `run_queue_worker` |
 | Scheduler | `tarva.run_due` with a list of `tarva.Scheduled` cron lines, in UTC |
 | Cache and locks | `cache_get`, `cache_put`, `remember`, `lock`, `unlock`, over `Cache.Database`, `Cache.Memory` or `RedisCache` |
 | File storage | `Storage.put`, `read`, `exists`, `remove` and `download`, over `Storage.Local` or `Storage.S3` |
 | Events | `tarva.emit(name, payload)` and an `Events` layer, before `emit` returns; use a job for later |
-| Workflows | An [`actor`](actor/README.md) for each one |
+| Broadcasting | `tarva.broadcast(channel, event, payload)`, and a route that answers `tarva.event_stream([channel])`, served with `serve_live` or `serve_live_worker` |
+| Datastar | `tarva.Patches`: `html`, `remove`, `signals` and `redirect`, then `respond()` or `broadcast(channel)` |
+| Inertia | `tarva.inertia_page(component)` with `prop`, `merge`, `optional` and `deferred`, then `render()`, under the `HandleInertia` layer |
+| Metrics | The `tarva.metrics.Measure(meters, token)` layer answers `GET /metrics` for Prometheus |
+| Workflows | An actor for each one, with the separate [`blood-actor`](https://github.com/logres-io/blood-actor) package |
 | Coding agents | `tarva skills:install`; the guide is `cli/internal/scaffold/skills/blood.md` |
 | Console | `tarva.command()`, `run_command` and `print_routes`; `tarva make:model` and `make:migration` in the CLI |
 | Password hashing | `tarva.hash_password`, `check_password`: Argon2id, compatible with the TypeScript port on Bun |
@@ -101,7 +109,8 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 - **Mail needs a relay you trust the network to.** It is sent without encryption or a login, so point
   `MAIL_HOST` at Postfix or similar on the same machine or private network. A job that is tried again
   can send a message twice.
-- There are no email address checks and no "remember me".
+- **Two-factor secrets are stored as they are**, so whoever can read the database can make codes.
+  Passwords, recovery codes and every kind of token are stored as hashes.
 - **Middleware wraps a whole app**; a group adds its own checks where it is mounted. Error pages are
   JSON, for browsers too.
 - Session cookies are `Secure`. Over plain HTTP, other than `localhost`, set
@@ -111,5 +120,11 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 - **S3 and Redis hold the worker** until they answer. S3 opens a connection for each call and reads
   the whole file into memory.
 - **A lock ends after its seconds**, even if its holder is still working, so give it enough.
-- Not started: broadcasting, Inertia, Datastar, metrics, API tokens, email verification
-  and two-factor logins.
+- **Broadcasts are server-sent events, not the Pusher protocol** of the other ports, so there are no
+  presence channels or messages from the browser. Every server reads every event from the database
+  ten times a second while anyone listens. An event from a transaction open for over 30 seconds can
+  be lost, and a browser can catch up on the last hour, 500 events at most.
+- **A stream stays open after a logout**, until the page closes: access is checked when it starts.
+- **Inertia has no server-side rendering**, and nothing here serves the built scripts: put them
+  behind a web server or CDN. Metrics are counted for each process.
+- Not started: feature flags, localization and a tracing dashboard.

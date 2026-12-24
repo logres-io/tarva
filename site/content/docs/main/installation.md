@@ -9,7 +9,7 @@ lead: Install the unified Tarva CLI and create your first Java 27 or TypeScript 
 |---|---|
 | **Tarva Java** | JDK 27 (auto-downloaded via `tarva jdk --install` or `mise install`), Gradle 9.2 wrapper included |
 | **Tarva TypeScript (Bun)** | Bun 1.3+ (native `Bun.serve`, `bun:sqlite`, `Bun.SQL`, and Bun AOT `--compile`) |
-| **Tarva TypeScript (Node)** | Node.js 22.5+ / 24+ (native `uWebSockets.js` + `node:sqlite`) and `pnpm` |
+| **Tarva TypeScript (Node)** | Node.js 22.18+ / 24+ (native `uWebSockets.js` + `node:sqlite`) and `pnpm` |
 | **Unified CLI** | Single native Go binary (`tarva`) — handles both Java and TypeScript projects automatically |
 
 ## Installing the Tarva CLI
@@ -117,6 +117,8 @@ Start the watch-mode server from inside your project directory. `tarva dev` auto
 cd billing-portal
 tarva dev
 ```
+
+In a TypeScript project, run `bun install` or `pnpm install` first, then `tarva migrate` to create the tables.
 
 Your application boots on `http://127.0.0.1:8000` with the built-in operational dashboard at `/_tarva` and health check at `/up`.
 

@@ -1,0 +1,251 @@
+/// Live updates. [[broadcast]] saves an event in the database, and every server that uses it sends
+/// the event to the browsers listening on its channel, as server-sent events. So an event inside
+/// [[transaction]] goes out only if the transaction commits, and no other server is needed.
+///
+/// A browser listens with `new EventSource("/orders/1/events")`. That route is an ordinary one: it
+/// checks who is asking like any other, then answers [[event_stream]]. Serve the app with
+/// [[serve_live]] or [[serve_live_worker]].
+namespace tarva
+
+priv const CHANNELS_HEADER: str = "X-Tarva-Channels"
+/// How long a missing id may still turn up: a transaction that is slower than this loses its events.
+priv const LATE_MS: i64 = 30_000
+priv const RELAY_LIMIT: i64 = 500
+
+/// Creates the table of events if it is missing.
+pub fn create_broadcast_table() needs { sql.Db } fails { sql.Error } {
+    let id = if sql.Db.dialect() is .Postgres { "BIGSERIAL PRIMARY KEY" } else { "INTEGER PRIMARY KEY AUTOINCREMENT" }
+    sql.exec_script("""
+        CREATE TABLE IF NOT EXISTS tarva_blood_broadcasts (id $id, channel VARCHAR(255) NOT NULL, event VARCHAR(191) NOT NULL, data TEXT NOT NULL, created_at_ms BIGINT NOT NULL);
+        CREATE INDEX IF NOT EXISTS tarva_blood_broadcasts_created ON tarva_blood_broadcasts (created_at_ms);
+        """)?
+}
+
+/// Sends `event` with `payload` as JSON to every browser listening on `channel`. In the browser:
+/// `source.addEventListener("OrderShipped", (e) => JSON.parse(e.data))`.
+pub fn broadcast<T: std.Json>(channel: str, event: str, payload: T) needs { sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
+    broadcast_text(channel, event, std.json.encode(payload))?
+}
+
+priv fn broadcast_text(channel: str, event: str, data: str) needs { sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
+    let topic = topic_of(channel)
+    let now = now_ms()
+    let _ = sql"INSERT INTO tarva_blood_broadcasts (channel, event, data, created_at_ms) VALUES ($topic, $event, $data, $now)".exec() catch { e => fail db_error(e) }
+}
+
+/// Deletes events older than an hour, after which a browser that was away can no longer catch up
+/// on them. Run it on a schedule.
+pub fn prune_broadcasts() -> i64 needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let before = now_ms() - 3_600_000
+    sql"DELETE FROM tarva_blood_broadcasts WHERE created_at_ms < $before".exec()?
+}
+
+/// The answer of a `GET` route that keeps the connection open and sends it what is broadcast on
+/// `channels`, up to 64 of them. Check first that the user may listen: nothing is checked later,
+/// so the stream goes on after a logout until the page is closed.
+pub fn event_stream(channels: [str]) -> http.Response {
+    let res = http.Response.empty(200).with_content_type("text/event-stream; charset=utf-8").with_header("Cache-Control", "no-cache").with_header("X-Accel-Buffering", "no")
+    for channel in channels { res = res.with_added_header(CHANNELS_HEADER, topic_of(channel)) }
+    res
+}
+
+/// A channel's name as it is kept, safe in a header whatever it holds.
+priv fn topic_of(channel: str) -> str {
+    let out = ""
+    std.enc.push_percent(mut out, channel, .Component)
+    out
+}
+
+@derive(sql.Row)
+priv struct StoredEvent { id: i64, channel: str, event: str, data: str }
+
+@derive(sql.Row, Copy)
+priv struct EventId { id: i64 }
+
+@derive(Copy)
+priv struct Gap { id: i64, since_ms: i64 }
+
+priv struct FeedState {
+    /// The connections that listen. With none, nothing is read.
+    open: Map<u64, bool> = Map.new(),
+    /// The last id read.
+    last: i64 = 0,
+    /// Ids below `last` that were not there. PostgreSQL hands ids out before it commits, so a slow
+    /// transaction's events turn up after later ones.
+    gaps: Vec<Gap> = [],
+    failing: bool = false,
+}
+
+/// What one server thread has read of the broadcasts.
+priv service Feed {
+    /// Starts sending `channels` to `conn`, first what it missed after `last_seen`. False when it
+    /// asks for too many channels.
+    fn open(conn: http.ConnId, channels: [str], last_seen: Option<i64>) -> bool fails { http.Answered }
+    fn close(conn: http.ConnId)
+    /// Passes on what is new.
+    fn relay()
+}
+
+priv layer DatabaseFeed: Feed needs { sql.Db, std.sys.Clock, std.Log, http.SseHub } {
+    let state: std.sync.Mutex<FeedState> = std.sync.Mutex.new(FeedState {})
+
+    fn open(conn: http.ConnId, channels: [str], last_seen: Option<i64>) -> bool fails { http.Answered } {
+        let idle = false
+        state.with { mut s => idle = s.open.len() == 0 }
+        if idle {
+            // Start from now, but notice events that are being saved at this moment.
+            let recent = sql"SELECT id FROM tarva_blood_broadcasts ORDER BY id DESC LIMIT 100".query_as<EventId>() catch { e => fail db_error(e) }
+            let now = now_ms()
+            state.with { mut s => {
+                s.gaps.clear()
+                s.last = if recent.len() == 0 { 0 } else { recent[recent.len() - 1].id }
+                for i in 0..recent.len() { advance(mut s, recent[recent.len() - 1 - i].id, now) }
+            } }
+        }
+        for channel in channels {
+            if !http.SseHub.subscribe(conn, channel) { http.SseHub.unsubscribe_all(conn); return false }
+        }
+        state.with { mut s => { s.open.insert(conn.raw(), true) } }
+        if last_seen is .Some(after) {
+            let upto: i64 = 0
+            state.with { mut s => upto = s.last }
+            let among = sql.in_list(sql.ident("channel"), channels)
+            let limit = RELAY_LIMIT
+            let missed = sql"SELECT id, channel, event, data FROM tarva_blood_broadcasts WHERE id > $after AND id <= $upto AND $among ORDER BY id LIMIT $limit".with_prepare(.Never).query_as<StoredEvent>() catch { e => fail db_error(e) }
+            for found in missed { let _ = http.SseHub.push_to(conn, frame_of(found)) }
+        }
+        true
+    }
+
+    fn close(conn: http.ConnId) { state.with { mut s => { let _ = s.open.remove(conn.raw()) } } }
+
+    fn relay() {
+        let idle = false
+        let after: i64 = 0
+        let late: Vec<i64> = []
+        let now = now_ms()
+        state.with { mut s => {
+            idle = s.open.len() == 0
+            after = s.last
+            let kept: Vec<Gap> = []
+            for gap in s.gaps { if now - gap.since_ms < LATE_MS { kept.push(gap); late.push(gap.id) } }
+            s.gaps = kept
+        } }
+        if idle { return }
+        let found = new_events(after, late) catch { e => {
+            let first = false
+            state.with { mut s => { first = !s.failing; s.failing = true } }
+            let text = "$e"
+            if first { std.Log.error("broadcasts cannot reach the database", [.Str("cause", text)]) }
+            return
+        } }
+        state.with { mut s => {
+            s.failing = false
+            for event in found { advance(mut s, event.id, now) }
+        } }
+        for event in found { let _ = http.SseHub.publish(event.channel, frame_of(event)) }
+    }
+}
+
+/// Events after `after`, and those of `late` that have turned up, in order.
+priv fn new_events(after: i64, late: [i64]) -> Vec<StoredEvent> needs { sql.Db } fails { sql.Error } {
+    let limit = RELAY_LIMIT
+    if late.len == 0 {
+        return sql"SELECT id, channel, event, data FROM tarva_blood_broadcasts WHERE id > $after ORDER BY id LIMIT $limit".query_as<StoredEvent>()?
+    }
+    let among = one_of("id", late)
+    sql"SELECT id, channel, event, data FROM tarva_blood_broadcasts WHERE id > $after OR $among ORDER BY id LIMIT $limit".with_prepare(list_prepare()).query_as<StoredEvent>()?
+}
+
+/// Notes that event `id` was read, and which ids before it were not.
+priv fn advance(mut s: FeedState, id: i64, now: i64) {
+    if id <= s.last {
+        let kept: Vec<Gap> = []
+        for gap in s.gaps { if gap.id != id { kept.push(gap) } }
+        s.gaps = kept
+        return
+    }
+    // A long run of missing ids is a sequence that jumped, not that many slow transactions.
+    let from = if id - s.last > 100 { id - 100 } else { s.last + 1 }
+    for missing in from..id { if s.gaps.len() < 1000 { s.gaps.push(Gap { id: missing, since_ms: now }) } }
+    s.last = id
+}
+
+priv fn frame_of(e: StoredEvent) -> http.SseFrame { http.SseFrame { event: e.event.clone(), id: "${e.id}", data: e.data.clone() } }
+
+/// Turns an [[event_stream]] answer into an open stream, and passes every other one through.
+priv layer LiveApp: http.Exchange needs { http.App, http.SseHub, Feed } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
+
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        let reading = req.method() is .Get
+        let last_seen: Option<i64> = match req.header("Last-Event-ID") { .Some(text) => try std.num.parse_i64(text), .None => .None }
+        let res = http.App.handle(mut req)
+        let (channels, kept) = take_channels(res.headers)
+        if channels.len() == 0 { return http.Outcome.Reply(res) }
+        if !reading || res.status != 200 { return http.Outcome.Reply(http.Response { status: res.status, content_type: res.content_type.clone(), headers: kept, body: .Empty }) }
+        let opened = Feed.open(meta.conn_id, channels, last_seen) catch { stopped => return http.Outcome.Reply(stopped.answer.clone()) }
+        if !opened { return http.Outcome.Reply(error_response(503, "Too many channels.")) }
+        let head = http.ResponseHead.sse()
+        for line in kept.split("\r\n") {
+            let .Some((name, value)) = header_pair(line) else { continue }
+            if !name.eq_ignore_ascii_case("cache-control") { head.headers.append(name, value) ?? () }
+        }
+        http.Outcome.Sse { head, config: http.SseConfig { heartbeat_ms: 25_000 } }
+    }
+
+    fn on_close(meta: http.RequestMeta, _reason: http.StreamCloseReason) { Feed.close(meta.conn_id) }
+}
+
+/// The channels named in a response's header lines, and the other lines.
+priv fn take_channels(lines: str) -> (Vec<str>, str) {
+    let channels: Vec<str> = []
+    let kept = ""
+    for line in lines.split("\r\n") {
+        let .Some((name, value)) = header_pair(line) else { continue }
+        if name == CHANNELS_HEADER { channels.push(value) } else { kept.push("$name: $value\r\n") }
+    }
+    (channels, kept)
+}
+
+priv fn header_pair(line: str) -> Option<(str, str)> from {} {
+    let colon = std.text.find_byte_in(line, 0, line.len(), ':')
+    if colon == 0 || colon + 2 > line.len() { return .None }
+    .Some((line[0..colon].clone(), line[colon + 2..line.len()].clone()))
+}
+
+priv layer LiveUntil(stop: std.sync.Atomic<bool>): http.Ticker needs { Feed } {
+    fn on_tick(_now_ms: u64) -> http.TickAction {
+        Feed.relay()
+        if stop.load(.Acquire) { .Stop } else { .Continue }
+    }
+}
+
+priv layer LiveUntilSignal(signals: std.sys.SignalWatcher): http.Ticker needs { Feed, std.sys.Signals } {
+    fn on_tick(_now_ms: u64) -> http.TickAction {
+        Feed.relay()
+        let waited = (try std.sys.Signals.wait(signals, .Some(0))).ok() ?? .None
+        if waited is .Some(_) { .Stop } else { .Continue }
+    }
+}
+
+// Events wait here for the next turn of the server, which is at most one relay's worth.
+priv const HUB: http.SseHubConfig = http.SseHubConfig { max_pending_per_conn: 1024 }
+
+/// [[serve_worker]] for an app that answers [[event_stream]].
+pub fn serve_live_worker(config: ServerConfig, stop: std.sync.Atomic<bool>) needs { http.App, sql.Db, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { std.sys.IoError, http.RouteConflict } {
+    let address = if config.any_address { http.ANY_ADDR } else { http.LOOPBACK }
+    let listener = http.listen_reuseport_on(address, config.port)?
+    defer { std.sys.Net.close(move listener) ?? () }
+    provide { http.WorkerLane.None, http.PipeLane.None, http.SseHub.Memory(HUB), DatabaseFeed, LiveApp, LiveUntil(stop) } { http.serve_exchange_on(listener, http.ServeOptions { tick_ms: .Some(100) })? }
+}
+
+/// [[serve]] for an app that answers [[event_stream]].
+pub fn serve_live(config: ServerConfig) needs { http.App, sql.Db, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Signals } fails { std.sys.IoError, http.RouteConflict } {
+    let signals = watch_signals()?
+    defer { std.sys.SignalWatcher.close(move signals) ?? () }
+    let address = if config.any_address { http.ANY_ADDR } else { http.LOOPBACK }
+    let listener = http.listen_on(address, config.port)?
+    defer { std.sys.Net.close(move listener) ?? () }
+    provide { http.WorkerLane.None, http.PipeLane.None, http.SseHub.Memory(HUB), DatabaseFeed, LiveApp, LiveUntilSignal(signals) } { http.serve_exchange_on(listener, http.ServeOptions { tick_ms: .Some(100) })? }
+}

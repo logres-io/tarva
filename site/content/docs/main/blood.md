@@ -95,6 +95,35 @@ fn store(body: [u8]) -> str needs { tarva.Session } fails { http.Answered } {
 }
 ```
 
+## Accounts
+
+`tarva.hash_password`, `check_password`, `login`, `logout` and `require_user` cover a password login. The rest builds on them:
+
+```blood
+fn login(body: [u8]) -> LoggedIn fails { http.Answered } {
+    // ... check the password, then:
+    LoggedIn { two_factor: tarva.begin_login(user.id, remember)? == .NeedsCode }
+}
+
+fn two_factor_challenge(body: [u8]) -> User fails { http.Answered } {
+    let input = tarva.Input.json(body)?
+    let code = input.required_str("code", 50)
+    input.validate()?
+    if tarva.finish_login(code)? is .None { fail tarva.abort(422, "The code is not right.") }
+    tarva.require_user<User>()?
+}
+```
+
+| Feature | How |
+|---|---|
+| Two-factor login | `start_two_factor` returns the secret and a link for the QR code, and `confirm_two_factor` turns it on and returns recovery codes. A user who has it on is not logged in until `finish_login` gets a code |
+| Remember me | `begin_login(id, true)`, or `remember_me()` after `login`. List the `tarva.RememberLogin(config)` layer between `VerifyCsrf` and `StartSession` |
+| Email verification | Mail a link with `create_verification_token(id, email)`. When `use_verification_token` says yes, set `email_verified_at` |
+| API tokens | `create_api_token(id, "laptop", ["posts:read"])` returns the token once. `require_token(req, "posts:read")?` answers 401 or 403 |
+| Password resets | `create_reset_token` and `use_reset_token`, then `logout_everywhere(id)`, which also ends remember-me cookies |
+
+Ask for the password again before turning two-factor login on or off. Run `tarva.prune_tokens()` on a schedule. The [accounts app](https://github.com/logres-io/tarva/tree/main/blood/apps/accounts) uses all of it.
+
 ## Cache, Locks, Files and Events
 
 ```blood
@@ -119,9 +148,62 @@ Choose where they live once, where the app starts:
 
 `tarva.lock(name, seconds)` returns a token when the lock is free, and `tarva.unlock(name, token)` releases only your own.
 
+## Live Updates
+
+`tarva.broadcast` saves an event in the database, and every server that uses the database sends it to the browsers listening on its channel. Inside `tarva.transaction`, the event goes out only if the transaction commits. No other server is needed.
+
+A stream is an ordinary route, so it checks access like any other:
+
+```blood
+fn order_events(order: str) -> http.Response fails { http.Answered } {
+    let found = tarva.find_or_fail<Order>(tarva.route_id(order)?)?
+    tarva.authorize(owns(tarva.require_user_id()?, found))?
+    tarva.event_stream(["orders.${found.id}"])
+}
+
+// Elsewhere, such as in a job:
+tarva.broadcast<Order>("orders.${order.id}", "OrderShipped", order)?
+```
+
+```js
+const source = new EventSource("/orders/1/events");
+source.addEventListener("OrderShipped", (e) => show(JSON.parse(e.data)));
+```
+
+Serve the app with `tarva.serve_live` or `serve_live_worker` instead of `serve` or `serve_worker`, and run `tarva.prune_broadcasts()` on a schedule. A browser that loses its connection catches up on what it missed. These are server-sent events, not the Pusher protocol of the other ports.
+
+## Datastar and Inertia
+
+For [Datastar](https://data-star.dev), collect changes to the page and answer with them, or send them to everyone on a channel:
+
+```blood
+let patches = tarva.Patches.new()
+patches.html(row_of(order), "#orders", .Prepend)
+patches.signals<Totals>(totals)
+patches.broadcast("orders")?
+patches.respond()
+```
+
+For [Inertia](https://inertiajs.com), build a page and render it. List the layers `tarva.VisitState`, your app, `tarva.HandleInertia(config)`, `tarva.VerifyCsrf`, then `tarva.StartSession`:
+
+```blood
+fn index() -> http.Response fails { http.Answered } {
+    let page = tarva.inertia_page("Orders/Index")
+    page.prop<Vec<Order>>("orders", recent_orders()?)
+    if page.deferred("stats") { page.prop<Stats>("stats", slow_stats()?) }
+    page.render()
+}
+```
+
+`deferred` props load after the page shows, `optional` ones only when a partial reload asks, and `merge` adds to a list the browser has. Errors from `input.validate_or_back(path)` arrive as `errors`. `tarva.vite_tags` reads the script and style tags from Vite's manifest.
+
+## Metrics
+
+The separate `tarva.metrics` package counts and times requests by route. Make one `Meters` before the workers start, list `tarva.metrics.Measure(meters, token)` last in each worker, and point Prometheus at `GET /metrics` with the token as its bearer token. Without a token, the route does not exist. It also reports how many jobs wait and how many have failed.
+
 ## Actors and Workflows
 
-The separate `actor` package keeps small pieces of state, such as one order, in your database. An actor handles one message at a time, however many servers run, and its state, messages, timers and outside calls are saved together:
+The separate [`blood-actor`](https://github.com/logres-io/blood-actor) package keeps small pieces of state, such as one order, in your database. An actor handles one message at a time, however many servers run, and its state, messages, timers and outside calls are saved together:
 
 ```blood
 @derive(std.Json, Default)
@@ -148,7 +230,7 @@ impl actor.Actor<OrderMsg, str> for Order {
 }
 ```
 
-`receive` cannot do I/O: the compiler refuses it. A message changes its actor once, even if a worker is killed. An outside call happens at least once, always with the same key, so use services that accept an idempotency key. The [package's README](https://github.com/logres-io/tarva/tree/main/blood/actor) has the rest.
+`receive` cannot do I/O: the compiler refuses it. A message changes its actor once, even if a worker is killed. An outside call happens at least once, always with the same key, so use services that accept an idempotency key. The [package's README](https://github.com/logres-io/blood-actor) has the rest.
 
 ## Testing
 
@@ -166,7 +248,7 @@ test "a guest is sent to the login page" {
 
 ## What Is Missing
 
-Compared with the Java and TypeScript ports, there is no Inertia, Datastar, broadcasting, feature flags, localization, tracing dashboard, API tokens, email verification, remember-me login or two-factor login. Mail is plain text through a relay on a trusted network.
+Compared with the Java and TypeScript ports, there are no feature flags, localization or tracing dashboard, and Inertia has no server-side rendering. Mail is plain text through a relay on a trusted network.
 
 Three differences matter when you run it:
 

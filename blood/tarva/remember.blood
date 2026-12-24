@@ -1,0 +1,104 @@
+/// "Remember me": a second cookie, good for a month, that logs a visitor in again after their session
+/// has ended. Each browser has its own token, and the table holds only its hash.
+namespace tarva
+
+priv const REMEMBER_KEY: str = "_remember"
+
+pub struct RememberConfig {
+    pub cookie: str = "tarva_remember",
+    pub lifetime_secs: u64 = 2_592_000,
+    pub secure: bool = true,
+}
+
+/// `REMEMBER_LIFETIME` (days, 30 unless set) and `SESSION_SECURE_COOKIE`.
+pub fn RememberConfig.from_env() -> RememberConfig needs { std.sys.Env } {
+    let days = env_u64("REMEMBER_LIFETIME", 30)
+    RememberConfig {
+        lifetime_secs: if days == 0 || days > 3650 { 2_592_000 } else { days * 86_400 },
+        secure: env("SESSION_SECURE_COOKIE", "true") != "false",
+    }
+}
+
+/// Creates the table of remember-me tokens if it is missing.
+pub fn create_remember_table() needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("""
+        CREATE TABLE IF NOT EXISTS tarva_blood_remember_tokens (token VARCHAR(64) PRIMARY KEY, user_id BIGINT NOT NULL, expires_at BIGINT NOT NULL);
+        CREATE INDEX IF NOT EXISTS tarva_blood_remember_tokens_user_id ON tarva_blood_remember_tokens (user_id);
+        """)?
+}
+
+/// Keeps this browser logged in after its session ends. Call it after [[login]] when the visitor
+/// asked for it. It does nothing without [[RememberLogin]].
+pub fn remember_me() needs { Session } { Session.put(REMEMBER_KEY, "1") }
+
+/// Middleware, inside [[StartSession]]: logs a guest in who has a valid remember-me cookie, sends
+/// that cookie after [[remember_me]], and ends it when the visitor logs out or changes user. List it
+/// after `VerifyCsrf`.
+pub layer RememberLogin(config: RememberConfig): http.App needs { http.App, Session, sql.Db, std.sys.Clock, std.sys.Random, std.Log } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        let sent = match req.header("Cookie") {
+            .Some(header) => http.Cookie.get(header, config.cookie) ?? "",
+            .None => "",
+        }
+        if sent.len() > 0 && user_id() is .None {
+            let remembered = remembered_user(sent) catch { stopped => return stopped.answer.clone() }
+            if remembered is .Some(id) {
+                if (try login(id)) is .Err(stopped) { return stopped.answer.clone() }
+            }
+        }
+        let before = user_id()
+        let res = http.App.handle(mut req)
+        let after = user_id()
+        let wanted = Session.get(REMEMBER_KEY) is .Some(_)
+        if wanted { Session.forget(REMEMBER_KEY) }
+
+        let cookie: Option<(str, u64)> = .None
+        // A cookie that outlived its login would bring back the user who left.
+        if sent.len() > 0 && (after is .None || after != before || wanted) {
+            if (try forget_token(sent)) is .Err(stopped) { return stopped.answer.clone() }
+            cookie = .Some(("", 0))
+        }
+        if after is .Some(id) {
+            if wanted {
+                let token = new_remember_token(id, config.lifetime_secs.to_i64()) catch { stopped => return stopped.answer.clone() }
+                cookie = .Some((token, config.lifetime_secs))
+            }
+        }
+        let .Some((value, max_age)) = cookie else { return res }
+        let attrs = http.CookieOptions { secure: config.secure, max_age: .Some(max_age) }
+        let .Some(line) = http.Cookie.format(config.cookie, value, attrs) else { return res }
+        res.with_added_header("Set-Cookie", line)
+    }
+}
+
+priv fn remembered_user(token: str) -> Option<i64> needs { sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
+    let hash = hashed_key(token)
+    let now = now_secs()
+    sql"SELECT user_id FROM tarva_blood_remember_tokens WHERE token = $hash AND expires_at > $now".scalar_opt<i64>() catch { e => fail db_error(e) }
+}
+
+priv fn new_remember_token(user_id: i64, lifetime_secs: i64) -> str needs { sql.Db, std.sys.Clock, std.sys.Random, std.Log } fails { http.Answered } {
+    let token = random_token()?
+    let hash = hashed_key(token)
+    let expires = now_secs() + lifetime_secs
+    let _ = sql"INSERT INTO tarva_blood_remember_tokens (token, user_id, expires_at) VALUES ($hash, $user_id, $expires)".exec() catch { e => fail db_error(e) }
+    token
+}
+
+priv fn forget_token(token: str) needs { sql.Db, std.Log } fails { http.Answered } {
+    let hash = hashed_key(token)
+    let _ = sql"DELETE FROM tarva_blood_remember_tokens WHERE token = $hash".exec() catch { e => fail db_error(e) }
+}
+
+/// Ends every session `user_id` is logged in with, half-finished two-factor logins, and remember-me
+/// cookies. Do this when their password changes, or whoever had it stays logged in. API tokens keep
+/// working: see [[revoke_api_tokens]]. It reads the whole session table.
+pub fn logout_everywhere(user_id: i64) needs { sql.Db, std.Log } fails { http.Answered } {
+    // Quotes inside a stored value are escaped, so only the login's own entries can match.
+    let entry = "%\"$USER_KEY\":\"$user_id\"%"
+    let pending = "%\"$PENDING_USER_KEY\":\"$user_id\"%"
+    let _ = sql"DELETE FROM tarva_sessions WHERE payload LIKE $entry OR payload LIKE $pending".exec() catch { e => fail db_error(e) }
+    let _ = sql"DELETE FROM tarva_blood_remember_tokens WHERE user_id = $user_id".exec() catch { e => fail db_error(e) }
+}

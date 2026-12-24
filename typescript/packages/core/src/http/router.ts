@@ -90,12 +90,24 @@ function escapeHtmlBasic(s: string): string {
     .replaceAll("'", "&#39;");
 }
 
+/**
+ * The markup the Inertia client starts from, for a root template's `<body>`: the page as JSON in a
+ * `<script data-page>` element, and the empty element the app mounts on. Inertia 3 clients read the
+ * page from nowhere else.
+ */
+export function inertiaMount(page: unknown, id = "app"): string {
+  const json = JSON.stringify(page).replace(
+    /[<>&\u2028\u2029]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+  return `<script data-page="${id}" type="application/json">${json}</script><div id="${id}"></div>`;
+}
+
 function defaultInertiaRootHtml(page: InertiaPagePayload): string {
-  const encoded = escapeHtmlBasic(JSON.stringify(page));
   return `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
-<body><div id="app" data-page="${encoded}"></div></body>
+<body>${inertiaMount(page)}</body>
 </html>`;
 }
 

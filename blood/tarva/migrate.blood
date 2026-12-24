@@ -1,7 +1,7 @@
 namespace tarva
 
 /// Applies the app's `migrations` that have not run yet, and creates the tables this package uses
-/// for sessions, rate limits, queues and password resets.
+/// for sessions, rate limits, queues and accounts.
 ///
 /// Servers that start together race to create the same tables, which PostgreSQL refuses even with
 /// `IF NOT EXISTS`. The loser rolls back and finds them made on its next try, up to five in all.
@@ -19,6 +19,10 @@ priv fn migrate_once(migrations: [sql.Migration]) needs { sql.Db } fails { sql.E
     create_session_table()?
     create_rate_limit_table()?
     create_queue_tables()?
-    create_reset_table()?
+    create_token_table()?
+    create_broadcast_table()?
+    create_remember_table()?
+    create_api_token_table()?
+    create_two_factor_tables()?
     let _ = sql.migrate(migrations)?
 }

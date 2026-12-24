@@ -70,13 +70,42 @@ jobs:
           node-version: "24"
           cache: pnpm
           cache-dependency-path: typescript/pnpm-lock.yaml
+      - name: Start PostgreSQL and MySQL
+        run: |
+          docker run -d --name pg -e POSTGRES_PASSWORD=pw -p 5432:5432 postgres:18-alpine
+          docker run -d --name my -e MYSQL_ROOT_PASSWORD=pw -e MYSQL_DATABASE=t -p 3306:3306 mysql:8.4 --mysql-native-password=ON
+          timeout 90 sh -c 'until docker exec pg pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done'
+          timeout 90 sh -c "until docker exec my mysql -h127.0.0.1 -uroot -ppw -e \"ALTER USER 'root'@'%' IDENTIFIED WITH mysql_native_password BY 'pw'\"; do sleep 1; done"
       - name: Install, typecheck & test on Bun and Node
         working-directory: typescript
+        env:
+          TARVA_TEST_POSTGRES_URL: postgres://postgres:pw@127.0.0.1:5432/postgres
+          TARVA_TEST_MYSQL_URL: mysql://root:pw@127.0.0.1:3306/t
         run: |
           pnpm install --frozen-lockfile
           pnpm run typecheck
           pnpm run test:bun
           pnpm run test:node
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: cli/go.mod
+          cache: false
+      - name: Create, check & test a new project on Bun and Node
+        run: |
+          (cd cli && go build -o "$RUNNER_TEMP/tarva" ./cmd/tarva)
+          for runtime in bun node; do
+            cd "$RUNNER_TEMP"
+            ./tarva new "app-$runtime" --ts --runtime=$runtime --tarva-dir="$GITHUB_WORKSPACE"
+            cd "app-$runtime"
+            if [ $runtime = bun ]; then bun install; else npm install --no-audit --no-fund; fi
+            ../tarva make:model Post title views:int live:bool -a
+            ../tarva make:handler Posts -r --model=Post
+            ../tarva make:factory Post
+            ../tarva make:test Home
+            npx tsc --noEmit
+            ../tarva test
+            ../tarva migrate
+          done
 
   blood:
     name: Tarva Blood (experimental)

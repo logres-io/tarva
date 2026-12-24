@@ -9,7 +9,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"unicode"
+
+	"tarva.dev/cli/internal/naming"
 )
 
 // Result says what was written, relative to the project.
@@ -41,13 +42,6 @@ var reserved = words(`all and any as asc between break by case catch check colum
 	references region return select self service set struct table test then to trait true try type
 	union unique update user using values view when where while with`)
 
-var uncountable = words("equipment information rice money species series fish sheep data")
-
-var irregular = map[string]string{
-	"person": "people", "child": "children", "man": "men", "woman": "women", "foot": "feet",
-	"tooth": "teeth", "mouse": "mice", "goose": "geese", "index": "indices",
-}
-
 func words(list string) map[string]bool {
 	set := map[string]bool{}
 	for _, word := range strings.Fields(list) {
@@ -64,8 +58,8 @@ func Model(dir, namespace, name string, fields []string, migration bool) (*Resul
 	if !namePattern.MatchString(name) {
 		return nil, fmt.Errorf("%q is not a model name: use one like BlogPost", name)
 	}
-	name = studly(name)
-	table := plural(snake(name))
+	name = naming.Studly(name)
+	table := naming.Plural(naming.Snake(name))
 	postgres := usesPostgres(dir)
 	columns, err := parseFields(fields, postgres)
 	if err != nil {
@@ -84,8 +78,8 @@ func Model(dir, namespace, name string, fields []string, migration bool) (*Resul
 	moment := sqlType("timestamp", postgres)
 	fmt.Fprintf(&b, "    @sql.Table(sql_type: %q) created_at: tarva.Timestamp,\n    @sql.Table(sql_type: %q) updated_at: tarva.Timestamp,\n}\n", moment, moment)
 
-	file := snake(name) + ".blood"
-	if err := writeNew(filepath.Join(dir, file), b.String()); err != nil {
+	file := naming.Snake(name) + ".blood"
+	if err := naming.WriteNew(filepath.Join(dir, file), b.String()); err != nil {
 		return nil, err
 	}
 	res := &Result{Files: []string{file}}
@@ -108,7 +102,7 @@ func Migration(dir, namespace, name string) (*Result, error) {
 	if !namePattern.MatchString(name) {
 		return nil, fmt.Errorf("%q is not a migration name: use one like add_slug_to_posts_table", name)
 	}
-	name = snake(name)
+	name = naming.Snake(name)
 	up := "-- Write the change here.\n"
 	if m := createPattern.FindStringSubmatch(name); m != nil {
 		up = createTable(m[1], nil, usesPostgres(dir))
@@ -158,7 +152,7 @@ func addMigration(dir, namespace, name, up string, complete bool) (*Result, erro
 	}
 	b.WriteString("            \"\"\",\n    }\n}\n")
 	file := filepath.Join("migrations", id+".blood")
-	if err := writeNew(filepath.Join(dir, file), b.String()); err != nil {
+	if err := naming.WriteNew(filepath.Join(dir, file), b.String()); err != nil {
 		return nil, err
 	}
 
@@ -248,64 +242,4 @@ func usesPostgres(dir string) bool {
 		}
 	}
 	return false
-}
-
-func writeNew(path, content string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return fmt.Errorf("%s exists already", filepath.Base(path))
-		}
-		return err
-	}
-	_, err = f.WriteString(content)
-	return errors.Join(err, f.Close())
-}
-
-// snake turns BlogPost, blogPost and blog_post into blog_post, and HTTPLog into http_log.
-func snake(name string) string {
-	var b strings.Builder
-	runes := []rune(name)
-	for i, r := range runes {
-		if unicode.IsUpper(r) && i > 0 && runes[i-1] != '_' &&
-			(!unicode.IsUpper(runes[i-1]) || (i+1 < len(runes) && unicode.IsLower(runes[i+1]))) {
-			b.WriteByte('_')
-		}
-		b.WriteRune(unicode.ToLower(r))
-	}
-	return b.String()
-}
-
-func studly(name string) string {
-	var b strings.Builder
-	for _, part := range strings.Split(name, "_") {
-		if part != "" {
-			b.WriteString(strings.ToUpper(part[:1]) + part[1:])
-		}
-	}
-	return b.String()
-}
-
-// plural makes the last word plural, by the same rules as Tarva Java.
-func plural(name string) string {
-	at := strings.LastIndex(name, "_") + 1
-	head, word := name[:at], name[at:]
-	switch {
-	case word == "" || uncountable[word]:
-		return name
-	case irregular[word] != "":
-		return head + irregular[word]
-	}
-	for _, end := range []string{"s", "x", "z", "ch", "sh"} {
-		if strings.HasSuffix(word, end) {
-			return name + "es"
-		}
-	}
-	if n := len(word); n >= 2 && word[n-1] == 'y' && !strings.ContainsRune("aeiou", rune(word[n-2])) {
-		return name[:len(name)-1] + "ies"
-	}
-	return name + "s"
 }

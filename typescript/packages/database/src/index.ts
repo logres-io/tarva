@@ -1,6 +1,8 @@
 export {
+  fromSqlTimestamp,
   normalizeSqlParam,
   quoteIdent,
+  toSqlTimestamp,
   translatePlaceholders,
   type SqlDialect,
   type SqlDriver,

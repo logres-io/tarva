@@ -1,0 +1,46 @@
+namespace tarva.metrics
+
+@derive(http.Api)
+priv service Shop {
+    @http.get(path: "/items/{item}")
+    fn item(item: str) -> str
+
+    @http.mount(path: "/admin")
+    fn admin(mut r: http.At<Desk.Routes>) -> http.Response
+}
+
+@derive(http.Api)
+priv service Desk {
+    @http.get(path: "/orders/{order}")
+    fn order(order: str) -> str
+}
+
+priv layer DeskLive: Desk { fn order(order: str) -> str { order.clone() } }
+
+priv layer ShopLive: Shop {
+    fn item(item: str) -> str { item.clone() }
+    fn admin(mut r: http.At<Desk.Routes>) -> http.Response { provide { DeskLive } { Desk.handle(mut r) } }
+}
+
+test "requests are counted by route, and only the token shows the numbers" {
+    let meters = Meters.new()?
+    defer meters.close()
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, ShopLive, Shop.App, Measure(meters, "secret") } {
+        tarva.migrate([])?
+        tarva.dispatch<str>("mail", "x")?
+        for path in ["/items/1", "/items/2", "/admin/orders/3", "/nowhere"] { let _ = http.call(.Get, path) }
+        assert http.call(.Get, "/metrics").status == 401
+        assert http.call(.Get, "/metrics", "Authorization: Bearer wrong\r\n").status == 401
+        let res = http.call(.Get, "/metrics", "Authorization: Bearer secret\r\n")
+        let text = tarva.body_text(res)
+        assert res.status == 200
+        assert text.contains("http_requests_total{method=\"GET\",route=\"/items/{item}\",status=\"200\"} 2")
+        assert text.contains("http_requests_total{method=\"GET\",route=\"none\",status=\"404\"} 1")
+        assert !text.contains("orders/3")
+        assert text.contains("http_request_duration_seconds_count{method=\"GET\",route=\"/items/{item}\"} 2")
+        assert text.contains("tarva_jobs{queue=\"default\",state=\"waiting\"} 1")
+    }
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, ShopLive, Shop.App, Measure(meters, "") } {
+        assert http.call(.Get, "/metrics", "Authorization: Bearer \r\n").status == 404
+    }
+}

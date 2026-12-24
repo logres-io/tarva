@@ -6,7 +6,7 @@ import {
   type Handler,
   type TarvaRequest,
 } from "@tarva/core";
-import { DB, Schema, type Database } from "@tarva/database";
+import { DB, Schema, toSqlTimestamp, type Database } from "@tarva/database";
 
 export type EventListener<T = unknown> = (payload: T, eventName?: string) => void | Promise<void>;
 
@@ -236,7 +236,8 @@ export class DatabaseFeatureStore implements FeatureStore {
   }
 
   private key(flag: string, scopeKey: string): string {
-    return `${flag}\0${scopeKey}`;
+    // PostgreSQL text cannot hold a zero byte. The others keep theirs, which stored flags use.
+    return `${flag}${this.db.dialect === "postgres" ? "\x1f" : "\0"}${scopeKey}`;
   }
 
   private nowIso(): string {
@@ -259,7 +260,7 @@ export class DatabaseFeatureStore implements FeatureStore {
         name: flag,
         scope: scopeKey,
         value: JSON.stringify(value),
-        updated_at: this.nowIso(),
+        updated_at: toSqlTimestamp(this.nowIso()),
       },
       ["feature_key"],
     );

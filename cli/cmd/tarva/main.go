@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -22,6 +23,7 @@ import (
 	"tarva.dev/cli/internal/project"
 	"tarva.dev/cli/internal/runner"
 	"tarva.dev/cli/internal/scaffold"
+	"tarva.dev/cli/internal/tsgen"
 )
 
 var version = "dev"
@@ -158,6 +160,7 @@ func cmdNew(args []string, stdout, stderr io.Writer) int {
 		} else {
 			fmt.Fprintf(stdout, "  pnpm install\n")
 		}
+		fmt.Fprintf(stdout, "  tarva migrate      # create the tables\n")
 		fmt.Fprintf(stdout, "  tarva dev          # start watch dev server\n")
 		fmt.Fprintf(stdout, "  tarva test         # run tests\n")
 		fmt.Fprintf(stdout, "  tarva build --target=bun-aot  # compile standalone binary\n")
@@ -479,6 +482,9 @@ func cmdArtisan(ctx context.Context, args []string, stdin io.Reader, stdout, std
 	if proj.IsBlood() {
 		return cmdBloodArtisan(ctx, proj, args, stdin, stdout, stderr)
 	}
+	if proj.IsTypeScript() {
+		return cmdTypeScriptArtisan(ctx, proj, args, stdin, stdout, stderr)
+	}
 	j, err := jdk.Ensure(ctx, jdk.Options{AutoInstall: true, Stderr: stderr})
 	if err != nil {
 		fmt.Fprintf(stderr, "Error: %v\n", err)
@@ -492,14 +498,81 @@ func cmdArtisan(ctx context.Context, args []string, stdin io.Reader, stdout, std
 	return code
 }
 
+// nodeEnvFile makes Node.js read .env, as Bun does by itself. Variables that are set already win.
+const nodeEnvFile = "--env-file-if-exists=.env"
+
+// consoleEntry runs the commands of a TypeScript app.
+const consoleEntry = "src/console.ts"
+
+// cmdTypeScriptArtisan runs the generators here, and every other command in the app's src/console.ts.
+func cmdTypeScriptArtisan(ctx context.Context, proj *project.Project, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	switch {
+	case args[0] == "skills:install":
+		path, err := scaffold.InstallTypeScriptSkill(proj.Dir)
+		if err != nil {
+			fmt.Fprintf(stderr, "Error: %v\n", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "Installed %s\n", path)
+		return 0
+	case strings.HasPrefix(args[0], "make:"):
+		res, err := tsgen.Run(proj.Dir, args[0], args[1:], time.Now())
+		if err != nil {
+			fmt.Fprintf(stderr, "Error: %v\n", err)
+			if errors.Is(err, tsgen.ErrUsage) {
+				return 2
+			}
+			return 1
+		}
+		for _, file := range res.Files {
+			fmt.Fprintf(stdout, "Created %s\n", file)
+		}
+		for _, next := range res.Next {
+			fmt.Fprintln(stdout, next)
+		}
+		return 0
+	}
+	if _, err := os.Stat(filepath.Join(proj.Dir, consoleEntry)); err != nil {
+		fmt.Fprintf(stderr, "Error: %s is missing. It runs the app's commands: make one with ConsoleApplication from @tarva/console, as in a project from `tarva new --ts`\n", consoleEntry)
+		return 1
+	}
+	cmd := exec.CommandContext(ctx, "bun", append([]string{consoleEntry}, args...)...)
+	if proj.TSRuntime == "node" {
+		cmd = exec.CommandContext(ctx, "node", append([]string{nodeEnvFile, consoleEntry}, args...)...)
+	}
+	return runApp(cmd, proj.Dir, stdin, stdout, stderr)
+}
+
+// runApp runs the app's own process. When told to stop, it asks the app to stop, so that a worker
+// can finish the job in hand.
+func runApp(cmd *exec.Cmd, dir string, stdin io.Reader, stdout, stderr io.Writer) int {
+	cmd.Dir = dir
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+	cmd.Cancel = func() error {
+		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+			return cmd.Process.Kill()
+		}
+		return nil
+	}
+	cmd.WaitDelay = time.Minute
+	err := cmd.Run()
+	if cmd.ProcessState != nil && cmd.ProcessState.ExitCode() >= 0 {
+		return cmd.ProcessState.ExitCode()
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "Error: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
 func runTypeScriptDev(ctx context.Context, proj *project.Project, host string, port int, stdout, stderr io.Writer) int {
 	var cmd *exec.Cmd
 	if proj.TSRuntime == "node" {
-		cmd = exec.CommandContext(ctx, "node", "--watch", "src/main.ts")
+		cmd = exec.CommandContext(ctx, "node", nodeEnvFile, "--watch", "src/main.ts")
 	} else {
 		cmd = exec.CommandContext(ctx, "bun", "--watch", "src/main.ts")
 	}
-	cmd.Dir = proj.Dir
 	cmd.Env = os.Environ()
 	if host != "" {
 		cmd.Env = append(cmd.Env, "HTTP_HOST="+host)
@@ -507,15 +580,7 @@ func runTypeScriptDev(ctx context.Context, proj *project.Project, host string, p
 	if port > 0 {
 		cmd.Env = append(cmd.Env, fmt.Sprintf("HTTP_PORT=%d", port))
 	}
-	cmd.Stdout, cmd.Stderr = stdout, stderr
-	if err := cmd.Run(); err != nil {
-		if ee, ok := err.(*exec.ExitError); ok {
-			return ee.ExitCode()
-		}
-		fmt.Fprintf(stderr, "Error: %v\n", err)
-		return 1
-	}
-	return 0
+	return runApp(cmd, proj.Dir, nil, stdout, stderr)
 }
 
 func runTypeScriptTest(ctx context.Context, proj *project.Project, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -565,7 +630,11 @@ func runTypeScriptBuild(ctx context.Context, proj *project.Project, args []strin
 		if out == "" {
 			out = "dist"
 		}
-		cmd = exec.CommandContext(ctx, "bun", "build", "src/main.ts", "--target=bun", "--outdir", out)
+		buildArgs := []string{"build", "src/main.ts"}
+		if _, err := os.Stat(filepath.Join(proj.Dir, consoleEntry)); err == nil {
+			buildArgs = append(buildArgs, consoleEntry) // to migrate and run workers on the server
+		}
+		cmd = exec.CommandContext(ctx, "bun", append(buildArgs, "--target=bun", "--outdir", out)...)
 	case "node":
 		cmd = exec.CommandContext(ctx, "npx", "tsc")
 	default:
@@ -694,25 +763,7 @@ func runBloodCommand(ctx context.Context, proj *project.Project, args []string, 
 		_, _ = stderr.Write(log.Bytes())
 		return code
 	}
-	cmd := exec.CommandContext(ctx, binary, args...)
-	cmd.Dir = proj.Dir
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
-	cmd.Cancel = func() error {
-		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
-			return cmd.Process.Kill()
-		}
-		return nil
-	}
-	cmd.WaitDelay = time.Minute
-	err = cmd.Run()
-	if cmd.ProcessState != nil && cmd.ProcessState.ExitCode() >= 0 {
-		return cmd.ProcessState.ExitCode()
-	}
-	if err != nil {
-		fmt.Fprintf(stderr, "Error: %v\n", err)
-		return 1
-	}
-	return 0
+	return runApp(exec.CommandContext(ctx, binary, args...), proj.Dir, stdin, stdout, stderr)
 }
 
 func runBloodBuild(ctx context.Context, proj *project.Project, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -744,7 +795,7 @@ Usage:
   tarva doctor                   Inspect JDK 27, Bun, Node, Gradle, and detected project
   tarva jdk [--install]          Show or install cached Eclipse Temurin 27 JDK
   tarva cache:clear              Clear the cached runtime classpath
-  tarva <command> [...]          Run any console command directly on Java 27 (cached classpath)
+  tarva <command> [...]          Run any console command or make:* generator of the app
 
 Common Artisan commands:
   tarva serve                    Start the HTTP server

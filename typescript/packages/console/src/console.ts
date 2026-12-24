@@ -297,7 +297,8 @@ export class ConsoleApplication {
     };
 
     try {
-      const result = await command.run(ctx);
+      // Inside the app, so that a command or seeder can use DB, models and other services.
+      const result = await (this.app ? this.app.call(() => command.run(ctx)) : command.run(ctx));
       return typeof result === "number" ? result : 0;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);

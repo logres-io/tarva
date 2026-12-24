@@ -5,6 +5,31 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
+### Durable Workflows on Several Servers (Java & TypeScript)
+- Servers that share a workflow store no longer overwrite each other. Before, a signal could be lost while another server ran the workflow, two servers could run the same step, and a workflow cancelled during a step could go on to complete. One server now holds a renewable lease on a workflow, and `resumeDueTimers()` also takes over from servers that stopped. See [Durable Workflows](../workflows/).
+- A step is not repeated because saving its result failed, and a signal that is sent again no longer changes what a replay sees (Java).
+- TypeScript steps that return nothing no longer run again at each replay from a database, and workflows can be stored in MySQL.
+- **Upgrade:** `DatabaseWorkflowStore.ensureTable()` adds the new columns. Stop servers with the older version first. A `WorkflowStore` of your own must implement the new `save`, which checks the version, and `findAbandoned`.
+- `Schema.hasColumn(table, column)` is new in TypeScript.
+
+### Console, Generators and a Working Starter (TypeScript)
+- `tarva migrate`, `db:seed`, `queue:work`, `route:list` and the other commands now work in TypeScript projects. They run `src/console.ts`, which new projects have. To add it to an older project, see [Project Structure](../structure/).
+- All 16 `make:*` generators work in TypeScript projects, and `tarva skills:install` installs a guide for coding agents. See [Console](../console/).
+- New projects have a database, migrations and a queue set up, with a test helper that gives each test its own database. On Node.js they now start: before, `tarva dev` and `tarva test` could not find the app's own files. Use Node.js 22.18 or later.
+- **Fixed:** `queue:work` and `schedule:work` stopped as soon as there was nothing to do. They now wait for work until they are told to stop.
+- **Fixed:** console commands and seeders run inside the app, so they can use `DB`, models and other services.
+- **Fixed:** stopping `tarva dev` on Node.js could leave the server running and its port taken.
+
+### All UI Components (TypeScript)
+- `UiKit` in `@tarva/ui` has every component of the Java kit, with the same props and the same HTML: tables with toolbars and paging, dialogs, drawers, menus, form fields, pick lists, charts, a calendar, a command palette, workflow progress and more. The same test cases check both. `Kit` is unchanged. See [Views](../views/#ui-components).
+- `Messages.current()` and `Messages.using(messages, fn)` set the language that components use, and `UiTheme` keeps the visitor's light or dark theme.
+- **Fixed:** `Messages.t` changed values that contain `$&` or `$1`.
+
+### MySQL and PostgreSQL Fixes (TypeScript)
+- MySQL works: before, it refused the dates that migrations, models with timestamps or soft deletes, failed jobs, batches, notifications and feature flags wrote. `DATETIME` columns hold UTC. With `mysql2`, dates are now also read as UTC and not in the server's own time zone.
+- On PostgreSQL, feature flags can be stored, and the dates of failed jobs and batches come back as ISO strings.
+- CI now runs the database stores on SQLite, PostgreSQL and MySQL, on both Bun and Node.js.
+
 ### Faster `node:http` Requests Without a Body (TypeScript)
 - The `node:http` server no longer waits for a body on requests that have none. A plain-text `GET` handles about 18% more requests per second. `uWebSockets.js` and Bun are unaffected.
 

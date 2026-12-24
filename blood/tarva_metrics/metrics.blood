@@ -1,0 +1,71 @@
+/// Counts and times every request, and shows the numbers to Prometheus at `/metrics`.
+///
+/// Make one [[Meters]] before the workers start, and give it to the [[Measure]] layer of each, which
+/// comes last in the list. Add your own numbers to `meters.registry`.
+namespace tarva.metrics
+
+pub struct Meters {
+    pub registry: metrics.Registry,
+    priv requests: metrics.CounterVec,
+    priv durations: metrics.HistogramVec,
+    priv jobs: metrics.GaugeVec,
+}
+
+pub fn Meters.new() -> Meters fails { metrics.Error } {
+    let registry = metrics.Registry.new()
+    errdefer registry.close()
+    let requests = registry.counter_vec("http_requests_total", "Requests answered.", ["method", "route", "status"])?
+    errdefer requests.close()
+    let durations = registry.histogram_vec("http_request_duration_seconds", "Time to answer a request.", ["method", "route"], metrics.default_buckets())?
+    errdefer durations.close()
+    let jobs = registry.gauge_vec("tarva_jobs", "Jobs that wait or run, and jobs that failed for good.", ["queue", "state"])?
+    Meters { registry, requests, durations, jobs }
+}
+
+pub fn Meters.close(move m: Meters) {
+    let Meters { registry, requests, durations, jobs } = move m
+    requests.close()
+    durations.close()
+    jobs.close()
+    registry.close()
+}
+
+/// Measures the app it wraps. `GET /metrics` answers a request that carries `token` as its bearer
+/// token, and is not there at all when `token` is empty.
+pub layer Measure(meters: Meters, token: str): http.App needs { http.App, sql.Db, std.Log, std.sys.Clock } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        let method = method_of(req.method())
+        if token.len() > 0 && method == "GET" && (std.bytes.to_str(req.path()) ?? "") == "/metrics" {
+            if !std.crypto.ct_eq(req.bearer() ?? "", token) { return tarva.error_response(401, "Unauthenticated.") }
+            return show(meters) catch { stopped => stopped.answer.clone() }
+        }
+        // The pattern, not the path: one series for each route, not for each id.
+        let route = match req.route_pattern() { .Some(pattern) => pattern.to_owned(), .None => "none" }
+        let started = std.sys.Clock.now()
+        let res = http.App.handle(mut req)
+        let seconds = (std.sys.Clock.now() - started).to_f64() / 1_000_000_000.0
+        meters.requests.inc([method.clone(), route.clone(), "${res.status}"]) ?? ()
+        meters.durations.observe([method, route], seconds) ?? ()
+        res
+    }
+}
+
+/// Anything else a client makes up counts as one method.
+priv fn method_of(method: http.Method) -> str {
+    match method { .Get => "GET", .Head => "HEAD", .Post => "POST", .Put => "PUT", .Patch => "PATCH", .Delete => "DELETE", .Options => "OPTIONS", _ => "other" }
+}
+
+@derive(sql.Row)
+priv struct QueueCount { queue: str, total: i64 }
+
+priv fn show(meters: Meters) -> http.Response needs { sql.Db, std.Log } fails { http.Answered } {
+    let waiting = sql"SELECT queue, count(*) AS total FROM tarva_blood_jobs GROUP BY queue".query_as<QueueCount>() catch { e => fail tarva.db_error(e) }
+    let failed = sql"SELECT queue, count(*) AS total FROM tarva_blood_failed_jobs GROUP BY queue".query_as<QueueCount>() catch { e => fail tarva.db_error(e) }
+    // A queue that is empty now has no row to say so.
+    meters.jobs.clear()
+    for q in waiting { meters.jobs.set([q.queue.clone(), "waiting"], q.total) ?? () }
+    for q in failed { meters.jobs.set([q.queue.clone(), "failed"], q.total) ?? () }
+    http.Response.text(200, meters.registry.export_prometheus()).with_content_type(metrics.CONTENT_TYPE_PROMETHEUS)
+}

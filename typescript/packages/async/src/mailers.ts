@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
 import { Current, SystemClock, type Clock } from "@tarva/core";
-import { Schema, type Database } from "@tarva/database";
+import { Schema, toSqlTimestamp, type Database } from "@tarva/database";
 import { signAwsRequest, type AwsCredentials } from "./aws-sigv4.js";
 import { QUEUE_KEY, type JobHandler, type QueueManager } from "./queue.js";
 import type { MailAttachment, MailMessage, Mailer } from "./storage-mail.js";
@@ -768,7 +768,7 @@ export class DatabaseNotificationChannel implements NotificationChannel {
       type: notification.type,
       data: JSON.stringify(notification.toDatabase(notifiable)),
       read_at: null,
-      created_at: now,
+      created_at: toSqlTimestamp(now),
     });
   }
 }

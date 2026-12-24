@@ -358,10 +358,11 @@ class NodeMysqlDriver implements SqlDriver {
 export async function openMysqlDriver(url: string, maxConnections?: number): Promise<SqlDriver> {
   const modName = "mysql2/promise";
   const mod = (await import(modName)) as {
-    createPool: (opts: string | { uri: string; connectionLimit: number }) => MysqlConn;
+    createPool: (opts: { uri: string; connectionLimit: number; timezone: string }) => MysqlConn;
   };
   const connectionLimit = resolvePoolMax(maxConnections);
-  return new NodeMysqlDriver(mod.createPool({ uri: url, connectionLimit }));
+  // DATETIME columns hold UTC: see normalizeSqlParam.
+  return new NodeMysqlDriver(mod.createPool({ uri: url, connectionLimit, timezone: "Z" }));
 }
 
 export async function openSqlDriver(

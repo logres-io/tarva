@@ -1,11 +1,24 @@
 package scaffold
 
 import (
+	"embed"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 )
+
+//go:embed typescript
+var typeScriptApp embed.FS
+
+//go:embed skills/typescript.md
+var typeScriptSkill string
+
+// InstallTypeScriptSkill writes the guide for coding agents into a project, over an older one.
+func InstallTypeScriptSkill(dir string) (string, error) {
+	return installSkill(dir, typeScriptSkill)
+}
 
 // CreateTypeScript scaffolds a complete, runnable, testable Tarva TypeScript application
 // targeting either Bun (Bun.serve / Bun AOT) or Node.js (uWebSockets.js with node:http fallback).
@@ -67,11 +80,16 @@ func CreateTypeScript(opts Options) (*Result, error) {
 
 	devCmd := "bun --watch src/main.ts"
 	testCmd := "bun test"
-	buildCmd := fmt.Sprintf("bun build src/main.ts --compile --bytecode --outfile dist/%s", name)
+	buildCmd := "bun build src/main.ts src/console.ts --target=bun --outdir dist"
 	if runtimeChoice == "node" {
-		devCmd = "node --watch src/main.ts"
+		devCmd = "node --env-file-if-exists=.env --watch src/main.ts"
 		testCmd = "node --test test/*.test.ts"
 		buildCmd = "tsc"
+	}
+
+	driver := ""
+	if runtimeChoice == "node" && db == "postgres" { // Bun has its own
+		driver = ",\n    \"postgres\": \"^3.4.7\""
 	}
 
 	overridesBlock := ""
@@ -79,6 +97,7 @@ func CreateTypeScript(opts Options) (*Result, error) {
 		overridesBlock = fmt.Sprintf(`,
   "overrides": {
     "@tarva/async": %q,
+    "@tarva/console": %q,
     "@tarva/core": %q,
     "@tarva/database": %q,
     "@tarva/runtime": %q,
@@ -88,7 +107,7 @@ func CreateTypeScript(opts Options) (*Result, error) {
     "@tarva/testing": %q,
     "@tarva/ui": %q
   }`,
-			depSpec("async"), depSpec("core"), depSpec("database"), depSpec("runtime"),
+			depSpec("async"), depSpec("console"), depSpec("core"), depSpec("database"), depSpec("runtime"),
 			depSpec("runtime-bun"), depSpec("runtime-node"), depSpec("security"), depSpec("testing"), depSpec("ui"))
 	}
 
@@ -108,11 +127,12 @@ func CreateTypeScript(opts Options) (*Result, error) {
   },
   "dependencies": {
     "@tarva/async": %q,
+    "@tarva/console": %q,
     "@tarva/core": %q,
     "@tarva/database": %q,
     "@tarva/runtime": %q,
     "@tarva/security": %q,
-    "@tarva/ui": %q
+    "@tarva/ui": %q%s
   },
   "devDependencies": {
     "@tarva/testing": %q,
@@ -121,7 +141,7 @@ func CreateTypeScript(opts Options) (*Result, error) {
   }%s
 }
 `, name, runtimeChoice, devCmd, testCmd, buildCmd,
-		depSpec("async"), depSpec("core"), depSpec("database"), depSpec("runtime"), depSpec("security"), depSpec("ui"), depSpec("testing"), overridesBlock)
+		depSpec("async"), depSpec("console"), depSpec("core"), depSpec("database"), depSpec("runtime"), depSpec("security"), depSpec("ui"), driver, depSpec("testing"), overridesBlock)
 
 	tsConfig := `{
   "compilerOptions": {
@@ -131,6 +151,10 @@ func CreateTypeScript(opts Options) (*Result, error) {
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
     "outDir": "dist",
     "rootDir": "src"
   },
@@ -147,125 +171,34 @@ HTTP_PORT=8000
 DATABASE_URL=%s
 `, name, appKey, dbUrl)
 
-	appTS := fmt.Sprintf(`import { Application, Datastar, Env, TarvaResponse, healthCheck } from "@tarva/core";
-import { Tracer } from "@tarva/async";
-import { defaultServer, runtimeInfo } from "@tarva/runtime";
-import { Kit, TarvaDashboard, UiAssets, html } from "@tarva/ui";
-
-export function createApp(env: Env = Env.system()): Application {
-  const tracer = new Tracer();
-  const info = runtimeInfo();
-  const dashboard = new TarvaDashboard({
-    title: "%s Dashboard",
-    runtimeName: info.runtime === "bun" ? "Bun" : "Node.js",
-    healthProbes: { app: () => {} },
-    tracer,
-  });
-
-  return Application.configure(env)
-    .withServer(defaultServer())
-    .withMiddleware((m) => {
-      m.append(tracer.middleware());
-    })
-    .withRouting((r) => {
-      UiAssets.mount(r);
-      dashboard.mount(r);
-
-      r.get("/up", healthCheck({ app: () => {} })).name("health");
-
-      r.get("/", () =>
-        Kit.page({
-          title: "%s — Tarva TypeScript",
-          body: Kit.appShell({
-            brand: "%s",
-            subtitle: ` + "`${info.runtime} (${info.preferredEngine})`" + `,
-            nav: [
-              { label: "Home", href: "/", active: true, icon: "home" },
-              { label: "Dashboard", href: "/_tarva", icon: "activity" },
-            ],
-            content: Kit.card({
-              title: "Welcome to Tarva TypeScript",
-              subtitle: "Datastar 1.0.5 reactive hypermedia + dual-target Bun / Node.js engine",
-              body: html` + "`" + `<div id="greeting">Ready on <strong>${info.preferredEngine}</strong>.</div>
-                <div style="margin-top:1rem;">
-                  ${Kit.button({ label: "Ping via Datastar SSE", datastarOnClick: "@get('/ping-sse')" })}
-                </div>` + "`" + `,
-            }),
-          }),
-        }),
-      ).name("home");
-
-      r.get("/ping-sse", (req) =>
-        Datastar.stream(req, async (sse) => {
-          await sse.patchElements('<div id="greeting">Live SSE reply from Tarva TypeScript!</div>');
-        }),
-      ).name("ping.sse");
-    })
-    .build();
-}
-`, name, name, name)
-
-	// Avoid top-level await so `bun build --compile --bytecode` works out of the box!
-	mainTS := `import { createApp } from "./app.js";
-
-async function main(): Promise<void> {
-  const app = createApp();
-  const host = app.config.string("HTTP_HOST", "127.0.0.1");
-  const port = app.config.int("HTTP_PORT", 8000);
-  const running = await app.serve({ host, port });
-  app.logger.info("Tarva TypeScript listening", {
-    url: running.url,
-    engine: running.engine,
-  });
-
-  const shutdown = async () => {
-    await running.close();
-    await app.close();
-    process.exit(0);
-  };
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
-}
-
-void main();
-`
-
-	testTS := `import assert from "node:assert/strict";
-import { describe, it } from "node:test";
-import { Env } from "@tarva/core";
-import { TestClient } from "@tarva/testing";
-import { createApp } from "../src/app.js";
-
-describe("Tarva TypeScript starter app", () => {
-  it("renders the home page, health check, dashboard, and Datastar SSE", async () => {
-    const app = createApp(Env.of({ APP_ENV: "testing" }));
-    const client = TestClient.of(app);
-
-    (await client.get("/")).assertOk().assertSee("Welcome to Tarva TypeScript");
-    (await client.getJson("/up")).assertOk().assertJsonPath("status", "ok");
-    (await client.get("/_tarva")).assertOk().assertSee("System Overview");
-    (await client.get("/ping-sse")).assertOk().assertSee("Live SSE reply from Tarva TypeScript!");
-
-    await app.close();
-  });
-});
-`
-
 	gitignore := `node_modules/
 dist/
-storage/*.db
 .env
 `
 
 	files := map[string]string{
-		"package.json":  pkgJSON,
-		"tsconfig.json": tsConfig,
-		".env":          envContent,
-		".env.example":  envContent,
-		".gitignore":    gitignore,
-		"src/app.ts":    appTS,
-		"src/main.ts":   mainTS,
-		"test/app.test.ts": testTS,
+		"package.json":       pkgJSON,
+		"tsconfig.json":      tsConfig,
+		".env":               envContent,
+		".env.example":       envContent,
+		".gitignore":         gitignore,
+		"README.md":          typeScriptReadme(name, db, runtimeChoice),
+		"storage/.gitignore": "*\n!.gitignore\n",
+		skillPath:            typeScriptSkill,
+	}
+	err = fs.WalkDir(typeScriptApp, "typescript", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		raw, err := typeScriptApp.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		files[strings.TrimPrefix(path, "typescript/")] = strings.ReplaceAll(string(raw), "__APP_NAME__", name)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	var written []string
@@ -287,4 +220,29 @@ storage/*.db
 		AppKey:      appKey,
 		Files:       written,
 	}, nil
+}
+
+func typeScriptReadme(name, db, run string) string {
+	first := ""
+	if db == "postgres" {
+		first = "Set `DATABASE_URL` in `.env` to a PostgreSQL database that exists. "
+	}
+	return fmt.Sprintf(`# %s
+
+A Tarva TypeScript app. %sThen:
+
+~~~sh
+tarva migrate                # make the tables
+tarva dev                    # http://127.0.0.1:8000, restarts when a file changes
+tarva queue:work             # run queued jobs, in a second terminal
+tarva test
+~~~
+
+- Routes: `+"`src/app.ts`"+`. Migrations, seeders and console commands: `+"`src/database/migrations.ts`"+` and `+"`src/console.ts`"+`.
+- `+"`tarva make:model Post title body:text -a`"+` writes a model with its migration, request and policy.
+- `+"`tarva list`"+` shows every command.
+
+On a server, build with `+"`tarva build`"+`, set the variables from `+"`.env.example`"+`, and run `+"`%s`"+` before you start
+`+"`%s`"+`.
+`, name, first, run+" dist/console.js migrate --force", run+" dist/main.js")
 }

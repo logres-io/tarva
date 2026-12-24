@@ -136,9 +136,28 @@ export function translatePlaceholders(dialect: SqlDialect, sql: string): string 
   return out;
 }
 
+const ISO_TIMESTAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
+
+/**
+ * Prepares a value for a timestamp column. An ISO string becomes a `Date`, which each driver sends in
+ * the form its database takes; MySQL refuses ISO strings. Any other value stays as it is.
+ */
+export function toSqlTimestamp(value: SqlValue): SqlValue {
+  return typeof value === "string" && ISO_TIMESTAMP.test(value) ? new Date(value) : value;
+}
+
+/** Reads a timestamp column as an ISO string. Drivers return a `Date` or text, by database. */
+export function fromSqlTimestamp(value: unknown): string {
+  return value instanceof Date ? value.toISOString() : String(value);
+}
+
 export function normalizeSqlParam(dialect: SqlDialect, value: SqlValue): unknown {
   if (value === null) return null;
-  if (value instanceof Date) return value.toISOString();
+  if (value instanceof Date) {
+    const iso = value.toISOString();
+    // MySQL refuses the "T" and "Z". Its DATETIME has no time zone, so it always holds UTC.
+    return dialect === "mysql" ? iso.slice(0, -1).replace("T", " ") : iso;
+  }
   if (typeof value === "boolean") {
     return dialect === "sqlite" ? (value ? 1 : 0) : value;
   }

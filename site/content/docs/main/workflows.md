@@ -11,7 +11,11 @@ Tarva's `WorkflowEngine` solves this with **step memoization**:
 
 1. Every `ctx.step(name, ...)` executes its closure once, serializes the return value as JSON, and immediately persists it to the `WorkflowStore` (`MemoryWorkflowStore` or `DatabaseWorkflowStore`).
 2. If a later step fails, the process crashes, or the workflow suspends on a timer or signal, resuming the workflow replays the handler from the top.
-3. Previously completed steps immediately return their stored JSON values **without re-executing side effects** (so a payment card is never charged twice), and execution picks up cleanly at the first uncompleted step.
+3. Previously completed steps immediately return their stored JSON values **without re-executing side effects**, and execution picks up cleanly at the first uncompleted step.
+
+:::warning A step can run again after a crash
+If a server stops after a step did its work, but before the result was saved, the step runs again. For work that must not happen twice, such as charging a card, pass the other service an idempotency key built from the workflow id and the step name.
+:::
 
 ## Configuring Workflow Storage
 
@@ -44,6 +48,19 @@ const engine = new WorkflowEngine(store);
 const memoryEngine = new WorkflowEngine(new MemoryWorkflowStore());
 ```
 :::
+
+## Running on Several Servers
+
+Any number of servers can share one database store, and all of them can call `resumeDueTimers()`:
+
+- **One server runs a workflow at a time.** It holds a lease of 60 seconds and renews it, so a step may take longer than that. `resume(...)` in Java and `run(...)` in TypeScript return the current state if another server is running the workflow.
+- **Signals are not lost.** A signal that arrives while a server is running the workflow reaches that run.
+- **Work is taken over.** If a server stops while running a workflow, the next `resumeDueTimers()` after its lease ends continues from the last completed step. Schedule that call even if you use no timers.
+- **A cancelled workflow stops** after its current step (Java).
+
+Leases compare the clocks of your servers, so keep them in sync.
+
+`ensureTable()` adds the columns this needs to a table from an older version. Stop servers with the older version first, because they save without checking for others. A `WorkflowStore` of your own must now refuse to save over a newer version, and answer whether it saved.
 
 ## Defining & Running Workflows
 
@@ -123,7 +140,7 @@ Both Java and TypeScript `WorkflowContext` support long-running durable suspensi
 
 - **`ctx.sleep(...)`**: Persists a wake timestamp (`wakeAt`) on first execution and suspends the workflow (`WAITING` in Java, `"waiting_timer"` in TypeScript). Once the clock reaches `wakeAt`, calling `Workflows.resumeDueTimers()` / `engine.resumeDueTimers()` resumes every due workflow right past `sleep(...)`.
 - **`ctx.awaitSignal(...)`**: Suspends the workflow waiting on a named external signal (`WAITING` in Java, `"waiting_signal"` in TypeScript). Delivering the signal via `Workflows.signal(workflowId, signalName, payload)` / `engine.signal(workflowId, signalName, payload)` persists (or buffers) the payload and resumes the workflow immediately.
-- **Per-step retries:** Both runtimes support inline per-step retry attempts (`ctx.step("name", Type.class, 3, ...)` in Java; `ctx.step("name", fn, { retries: 3, backoffMs: 100 })` in TypeScript).
+- **Per-step retries:** Both runtimes support inline per-step retry attempts (`ctx.step("name", Type.class, 3, ...)` in Java; `ctx.step("name", fn, { tries: 3, backoffMs: 100 })` in TypeScript).
 
 :::tabs
 ```java Java 27
@@ -154,7 +171,7 @@ WorkflowInstance afterApproval = Workflows.signal(
     wf.id(), "manager-decision", new ApprovalDecision(true, "alice@example.com")
 ); // now WAITING with wakeAt = now + 24h
 
-// Schedule periodic timer wakeup (e.g., every minute in Schedule):
+// Wake due timers, and take over from servers that stopped, every minute:
 schedule.call("workflow-timers", Workflows::resumeDueTimers).everyMinute().onOneServer();
 ```
 ```ts TypeScript
@@ -163,8 +180,8 @@ interface ApprovalDecision {
   readonly reviewer: string;
 }
 
-engine.register<string, string>("expense-approval", async (ctx, expenseId) => {
-  await ctx.step("notify-manager", () => notifyManager(expenseId), { retries: 3 });
+const expenseApproval = async (ctx: WorkflowContext, expenseId: string) => {
+  await ctx.step("notify-manager", () => notifyManager(expenseId), { tries: 3 });
 
   // Wait durably for an external signal:
   const decision = await ctx.awaitSignal<ApprovalDecision>("manager-decision");
@@ -178,15 +195,18 @@ engine.register<string, string>("expense-approval", async (ctx, expenseId) => {
 
   await ctx.step("issue-payout", () => payouts.send(expenseId));
   return "paid";
-});
+};
+
+// Register it on every server, so that timers and signals can resume it there:
+engine.register("expense-approval", expenseApproval);
 
 // Start workflow -> suspends waiting for signal:
-const wf = await engine.start("expense-approval", "exp_99");
+const wf = await engine.run("expense-approval", "exp_99", expenseApproval);
 
 // Deliver signal from an HTTP handler:
 await engine.signal(wf.id, "manager-decision", { approved: true, reviewer: "alice@example.com" });
 
-// Resume due timers from a scheduled task:
+// Wake due timers, and take over from servers that stopped, every minute:
 scheduler.task("workflow-timers", () => engine.resumeDueTimers()).everyMinute().onOneServer();
 ```
 :::

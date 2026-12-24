@@ -9,7 +9,7 @@ import {
   type QueueWorkerHandle,
   type StartQueueWorkerOptions,
 } from "@tarva/core";
-import { DB, Schema, type Database } from "@tarva/database";
+import { DB, fromSqlTimestamp, Schema, toSqlTimestamp, type Database } from "@tarva/database";
 import { TooManyAttemptsException } from "./cache.js";
 
 export type BackoffStrategy = number | readonly number[] | ((attempt: number) => number);
@@ -452,7 +452,7 @@ export class DatabaseQueueDriver implements QueueDriver {
         job_name: record.jobName,
         payload: JSON.stringify(record.payload),
         error: record.error,
-        failed_at: record.failedAt,
+        failed_at: toSqlTimestamp(record.failedAt),
       });
     });
   }
@@ -464,7 +464,7 @@ export class DatabaseQueueDriver implements QueueDriver {
       job_name: record.jobName,
       payload: JSON.stringify(record.payload),
       error: record.error,
-      failed_at: record.failedAt,
+      failed_at: toSqlTimestamp(record.failedAt),
     });
   }
 
@@ -476,7 +476,7 @@ export class DatabaseQueueDriver implements QueueDriver {
       jobName: String(r["job_name"]),
       payload: JSON.parse(String(r["payload"])),
       error: String(r["error"]),
-      failedAt: String(r["failed_at"]),
+      failedAt: fromSqlTimestamp(r["failed_at"]),
     }));
   }
 
@@ -674,9 +674,9 @@ export class DatabaseBatchRepository implements BatchRepository {
       failedJobs: Number(row["failed_jobs"]),
       failedJobIds: JSON.parse(String(row["failed_job_ids"] ?? "[]")) as string[],
       allowFailures: Boolean(Number(row["allow_failures"])),
-      createdAt: String(row["created_at"]),
-      cancelledAt: row["cancelled_at"] ? String(row["cancelled_at"]) : undefined,
-      finishedAt: row["finished_at"] ? String(row["finished_at"]) : undefined,
+      createdAt: fromSqlTimestamp(row["created_at"]),
+      cancelledAt: row["cancelled_at"] ? fromSqlTimestamp(row["cancelled_at"]) : undefined,
+      finishedAt: row["finished_at"] ? fromSqlTimestamp(row["finished_at"]) : undefined,
     });
   }
 
@@ -689,9 +689,9 @@ export class DatabaseBatchRepository implements BatchRepository {
       failed_jobs: batch.failedJobs,
       failed_job_ids: JSON.stringify(batch.failedJobIds),
       allow_failures: batch.allowFailures ? 1 : 0,
-      created_at: batch.createdAt,
-      cancelled_at: batch.cancelledAt ?? null,
-      finished_at: batch.finishedAt ?? null,
+      created_at: toSqlTimestamp(batch.createdAt),
+      cancelled_at: toSqlTimestamp(batch.cancelledAt ?? null),
+      finished_at: toSqlTimestamp(batch.finishedAt ?? null),
     });
   }
 
@@ -709,7 +709,7 @@ export class DatabaseBatchRepository implements BatchRepository {
       const finishedAt = pendingJobs === 0 ? (curr.finishedAt ?? nowIso) : curr.finishedAt;
       await this.db.table(this.tableName).where("id", batchId).update({
         pending_jobs: pendingJobs,
-        finished_at: finishedAt ?? null,
+        finished_at: toSqlTimestamp(finishedAt ?? null),
       });
       return new JobBatch({ ...curr, pendingJobs, finishedAt });
     });
@@ -734,8 +734,8 @@ export class DatabaseBatchRepository implements BatchRepository {
         pending_jobs: pendingJobs,
         failed_jobs: failedJobs,
         failed_job_ids: JSON.stringify(failedJobIds),
-        cancelled_at: cancelledAt ?? null,
-        finished_at: finishedAt ?? null,
+        cancelled_at: toSqlTimestamp(cancelledAt ?? null),
+        finished_at: toSqlTimestamp(finishedAt ?? null),
       });
       return new JobBatch({
         ...curr,
@@ -756,8 +756,8 @@ export class DatabaseBatchRepository implements BatchRepository {
       const cancelledAt = curr.cancelledAt ?? nowIso;
       const finishedAt = curr.finishedAt ?? nowIso;
       await this.db.table(this.tableName).where("id", batchId).update({
-        cancelled_at: cancelledAt,
-        finished_at: finishedAt,
+        cancelled_at: toSqlTimestamp(cancelledAt),
+        finished_at: toSqlTimestamp(finishedAt),
       });
       return new JobBatch({ ...curr, cancelledAt, finishedAt });
     });

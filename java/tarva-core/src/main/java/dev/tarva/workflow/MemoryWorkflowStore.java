@@ -12,8 +12,15 @@ public final class MemoryWorkflowStore implements WorkflowStore {
   private final ConcurrentHashMap<String, WorkflowInstance> store = new ConcurrentHashMap<>();
 
   @Override
-  public void save(WorkflowInstance instance) {
-    store.put(instance.id(), instance);
+  public boolean save(WorkflowInstance instance) {
+    WorkflowInstance now =
+        store.compute(
+            instance.id(),
+            (id, current) ->
+                (current == null ? 0 : current.version()) == instance.version() - 1
+                    ? instance
+                    : current);
+    return now == instance;
   }
 
   @Override
@@ -32,6 +39,17 @@ public final class MemoryWorkflowStore implements WorkflowStore {
       }
     }
     return List.copyOf(due);
+  }
+
+  @Override
+  public List<WorkflowInstance> findAbandoned(Instant now) {
+    List<WorkflowInstance> abandoned = new ArrayList<>();
+    for (WorkflowInstance inst : store.values()) {
+      if (inst.runner() != null && !inst.isLeased(now)) {
+        abandoned.add(inst);
+      }
+    }
+    return List.copyOf(abandoned);
   }
 
   @Override

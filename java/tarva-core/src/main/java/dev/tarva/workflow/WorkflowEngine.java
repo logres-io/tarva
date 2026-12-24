@@ -4,29 +4,47 @@ import dev.tarva.foundation.BootContext;
 import dev.tarva.foundation.ServiceKey;
 import dev.tarva.json.Json;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
-import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.locks.LockSupport;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /// Durable deterministic-replay workflow engine (matching Laravel Go/Rust workflows). Bound via
 /// [WorkflowEngine#KEY].
+///
+/// Any number of servers can share a [WorkflowStore]. The one that runs a workflow holds a lease on
+/// it, which it renews, and every save fails if another server saved first. Leases compare the
+/// servers' clocks, so keep those in sync.
 public final class WorkflowEngine {
 
   public static final ServiceKey<WorkflowEngine> KEY = ServiceKey.create("workflows");
 
+  private static final Logger LOG = LoggerFactory.getLogger(WorkflowEngine.class);
+  private static final int MAX_SAVE_ATTEMPTS = 100;
+
   private final InstantSource clock;
+  private final Duration lease;
   private final ConcurrentHashMap<String, WorkflowRegistration<?, ?>> registry =
       new ConcurrentHashMap<>();
   private volatile WorkflowStore store;
 
   public WorkflowEngine(InstantSource clock, WorkflowStore store) {
+    this(clock, store, Duration.ofSeconds(60));
+  }
+
+  WorkflowEngine(InstantSource clock, WorkflowStore store, Duration lease) {
     this.clock = clock;
     this.store = store;
+    this.lease = lease;
   }
 
   public static WorkflowEngine boot(BootContext ctx) {
@@ -50,9 +68,7 @@ public final class WorkflowEngine {
 
   /// Creates and immediately runs a new workflow instance until it completes, suspends, or fails.
   public WorkflowInstance start(String name, Object input) {
-    if (!registry.containsKey(name)) {
-      throw new WorkflowException("unregistered workflow: " + name);
-    }
+    WorkflowRegistration<?, ?> reg = registration(name);
     Instant now = clock.instant();
     WorkflowInstance created =
         new WorkflowInstance(
@@ -67,79 +83,125 @@ public final class WorkflowEngine {
             Map.of(),
             Map.of(),
             now,
-            now);
-    store.save(created);
-    return execute(created);
+            now,
+            1,
+            newRunner(),
+            now.plus(lease));
+    if (!store.save(created)) {
+      throw new WorkflowException("workflow id is taken: " + created.id());
+    }
+    return new WorkflowRun(this, reg, created).execute();
   }
 
-  /// Resumes a `WAITING` or `RUNNING` workflow instance by replaying completed steps.
+  /// Resumes a `WAITING`, `RUNNING` or `FAILED` workflow instance by replaying completed steps. If
+  /// another server is running it, returns its state as it is.
   public WorkflowInstance resume(String id) {
     WorkflowInstance inst = require(id);
-    if (inst.status() == WorkflowStatus.COMPLETED
-        || inst.status() == WorkflowStatus.CANCELLED) {
+    if (inst.isFinished()) {
       return inst;
     }
-    return execute(inst);
+    WorkflowRegistration<?, ?> reg = registration(inst.name());
+    WorkflowInstance claimed = claim(id, latest -> !latest.isFinished());
+    return claimed == null ? require(id) : new WorkflowRun(this, reg, claimed).execute();
   }
 
   /// Delivers a named external signal to workflow `id` and resumes it if it was waiting on that
-  /// signal.
+  /// signal. If a server is running it at that moment, that run receives the signal.
   public WorkflowInstance signal(String id, String signalName, @Nullable Object payload) {
-    WorkflowInstance inst = require(id);
-    if (inst.status() == WorkflowStatus.COMPLETED || inst.status() == WorkflowStatus.CANCELLED) {
-      return inst;
-    }
-    Map<String, String> nextSignals = new LinkedHashMap<>(inst.signals());
-    nextSignals.put(signalName, Json.string(payload));
+    String json = Json.string(payload);
+    String runner = newRunner();
     WorkflowInstance updated =
-        new WorkflowInstance(
-            inst.id(),
-            inst.name(),
-            inst.status(),
-            inst.inputJson(),
-            inst.outputJson(),
-            inst.error(),
-            inst.wakeAt(),
-            inst.waitingForSignal(),
-            inst.completedSteps(),
-            nextSignals,
-            inst.createdAt(),
-            clock.instant());
-    store.save(updated);
+        change(
+            id,
+            latest -> {
+              if (latest.isFinished()) {
+                return null;
+              }
+              WorkflowInstance signalled = latest.withSignal(signalName, json);
+              // Claimed in the same write, so that the signal is acted on even if this server stops.
+              return latest.status() == WorkflowStatus.WAITING
+                      && signalName.equals(latest.waitingForSignal())
+                      && !latest.isLeased(clock.instant())
+                      && registry.containsKey(latest.name())
+                  ? signalled.withLease(runner, clock.instant().plus(lease))
+                  : signalled;
+            });
+    if (updated == null) {
+      return require(id);
+    }
+    if (runner.equals(updated.runner())) {
+      return new WorkflowRun(this, registration(updated.name()), updated).execute();
+    }
     if (updated.status() == WorkflowStatus.WAITING
         && signalName.equals(updated.waitingForSignal())) {
-      return execute(updated);
+      registration(updated.name());
     }
     return updated;
   }
 
-  /// Finds all `WAITING` workflows whose durable timer is due at `clock.instant()` and resumes them.
+  /// Resumes all workflows whose durable timer is due at `clock.instant()`, and those whose server
+  /// stopped while running them. Returns how many this call resumed: servers can call it at the same
+  /// time, and each workflow is resumed by one of them. Workflows not registered here are left.
   public int resumeDueTimers() {
-    List<WorkflowInstance> due = store.findDueTimers(clock.instant());
-    for (WorkflowInstance inst : due) {
-      execute(inst);
+    Instant now = clock.instant();
+    int resumed = 0;
+    for (WorkflowInstance inst : store.findDueTimers(now)) {
+      resumed +=
+          resumeIf(
+              inst,
+              latest ->
+                  latest.status() == WorkflowStatus.WAITING
+                      && latest.wakeAt() != null
+                      && !latest.wakeAt().isAfter(now));
     }
-    return due.size();
+    for (WorkflowInstance inst : store.findAbandoned(now)) {
+      resumed += resumeIf(inst, latest -> latest.runner() != null);
+    }
+    return resumed;
   }
 
+  private int resumeIf(WorkflowInstance found, Predicate<WorkflowInstance> wanted) {
+    WorkflowRegistration<?, ?> reg = registry.get(found.name());
+    if (reg == null) {
+      LOG.atWarn()
+          .setMessage("workflow is due but not registered on this server")
+          .addKeyValue("workflow", found.name())
+          .addKeyValue("id", found.id())
+          .log();
+      return 0;
+    }
+    WorkflowInstance claimed = claim(found.id(), wanted);
+    if (claimed == null) {
+      return 0;
+    }
+    new WorkflowRun(this, reg, claimed).execute();
+    return 1;
+  }
+
+  /// Marks the workflow as `CANCELLED`. If a server is running it, that run stops after its current
+  /// step.
   public WorkflowInstance cancel(String id) {
-    WorkflowInstance inst = require(id);
     WorkflowInstance cancelled =
-        new WorkflowInstance(
-            inst.id(),
-            inst.name(),
-            WorkflowStatus.CANCELLED,
-            inst.inputJson(),
-            inst.outputJson(),
-            inst.error(),
-            null,
-            null,
-            inst.completedSteps(),
-            inst.signals(),
-            inst.createdAt(),
-            clock.instant());
-    store.save(cancelled);
-    return cancelled;
+        change(
+            id,
+            latest ->
+                new WorkflowInstance(
+                    latest.id(),
+                    latest.name(),
+                    WorkflowStatus.CANCELLED,
+                    latest.inputJson(),
+                    latest.outputJson(),
+                    latest.error(),
+                    null,
+                    null,
+                    latest.completedSteps(),
+                    latest.signals(),
+                    latest.createdAt(),
+                    latest.updatedAt(),
+                    latest.version(),
+                    null,
+                    null));
+    return cancelled == null ? require(id) : cancelled;
   }
 
   public @Nullable WorkflowInstance find(String id) {
@@ -154,91 +216,58 @@ public final class WorkflowEngine {
     return Json.read(inst.outputJson().getBytes(StandardCharsets.UTF_8), outputType);
   }
 
-  private WorkflowInstance execute(WorkflowInstance initial) {
-    WorkflowRegistration<?, ?> reg = registry.get(initial.name());
+  private WorkflowRegistration<?, ?> registration(String name) {
+    WorkflowRegistration<?, ?> reg = registry.get(name);
     if (reg == null) {
-      throw new WorkflowException("unregistered workflow: " + initial.name());
+      throw new WorkflowException("unregistered workflow: " + name);
     }
-    Map<String, String> steps = new LinkedHashMap<>(initial.completedSteps());
-    Map<String, String> signals = new LinkedHashMap<>(initial.signals());
-    WorkflowContext ctx =
-        new WorkflowContext(
-            initial.id(),
-            clock,
-            steps,
-            signals,
-            () ->
-                store.save(
-                    new WorkflowInstance(
-                        initial.id(),
-                        initial.name(),
-                        WorkflowStatus.RUNNING,
-                        initial.inputJson(),
-                        null,
-                        null,
-                        null,
-                        null,
-                        steps,
-                        signals,
-                        initial.createdAt(),
-                        clock.instant())));
-
-    try {
-      Object out = reg.invoke(ctx, initial.inputJson());
-      WorkflowInstance done =
-          new WorkflowInstance(
-              initial.id(),
-              initial.name(),
-              WorkflowStatus.COMPLETED,
-              initial.inputJson(),
-              Json.string(out),
-              null,
-              null,
-              null,
-              ctx.snapshotSteps(),
-              ctx.snapshotSignals(),
-              initial.createdAt(),
-              clock.instant());
-      store.save(done);
-      return done;
-    } catch (WorkflowSuspendException suspend) {
-      WorkflowInstance waiting =
-          new WorkflowInstance(
-              initial.id(),
-              initial.name(),
-              WorkflowStatus.WAITING,
-              initial.inputJson(),
-              null,
-              null,
-              suspend.wakeAt(),
-              suspend.waitingForSignal(),
-              ctx.snapshotSteps(),
-              ctx.snapshotSignals(),
-              initial.createdAt(),
-              clock.instant());
-      store.save(waiting);
-      return waiting;
-    } catch (Exception error) {
-      WorkflowInstance failed =
-          new WorkflowInstance(
-              initial.id(),
-              initial.name(),
-              WorkflowStatus.FAILED,
-              initial.inputJson(),
-              null,
-              error.getClass().getName() + ": " + error.getMessage(),
-              null,
-              null,
-              ctx.snapshotSteps(),
-              ctx.snapshotSignals(),
-              initial.createdAt(),
-              clock.instant());
-      store.save(failed);
-      return failed;
-    }
+    return reg;
   }
 
-  private WorkflowInstance require(String id) {
+  private static String newRunner() {
+    return UUID.randomUUID().toString();
+  }
+
+  /// Takes the workflow for a new run, unless another run has it or it is not `wanted` any more.
+  private @Nullable WorkflowInstance claim(String id, Predicate<WorkflowInstance> wanted) {
+    String runner = newRunner();
+    return change(
+        id,
+        latest -> {
+          Instant now = clock.instant();
+          return wanted.test(latest) && !latest.isLeased(now)
+              ? latest.withLease(runner, now.plus(lease))
+              : null;
+        });
+  }
+
+  /// Applies `change` to the latest state and saves it, starting over if another server saves in
+  /// between. Returns what was saved, or `null` if `change` did.
+  @Nullable WorkflowInstance change(
+      String id, Function<WorkflowInstance, @Nullable WorkflowInstance> change) {
+    for (int attempt = 1; attempt <= MAX_SAVE_ATTEMPTS; attempt++) {
+      WorkflowInstance changed = change.apply(require(id));
+      if (changed == null) {
+        return null;
+      }
+      WorkflowInstance next = changed.nextVersion(clock.instant());
+      if (store.save(next)) {
+        return next;
+      }
+      LockSupport.parkNanos(ThreadLocalRandom.current().nextLong(1_000_000L * Math.min(attempt, 20)));
+    }
+    throw new WorkflowException("workflow " + id + " could not be saved: others keep changing it");
+  }
+
+  InstantSource clock() {
+    return clock;
+  }
+
+  Duration lease() {
+    return lease;
+  }
+
+  WorkflowInstance require(String id) {
     WorkflowInstance inst = store.find(id);
     if (inst == null) {
       throw new WorkflowException("unknown workflow id: " + id);

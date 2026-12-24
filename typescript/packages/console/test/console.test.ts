@@ -13,6 +13,9 @@ import {
   fixedClock,
 } from "@tarva/core";
 import {
+  DB,
+  DB_KEY,
+  DatabaseManager,
   DatabaseSeeders,
   Migrator,
   defineSeeder,
@@ -620,5 +623,21 @@ describe("@tarva/console CLI kernel, built-in commands, and TestConsole", () => 
     assert.throws(() => res.expectsOutput("NOT PRESENT"));
     assert.throws(() => res.doesntExpectOutput("HELLO"));
     assert.throws(() => errRes.assertSuccessful());
+  });
+
+  it("runs commands and seeders inside the app, so that DB and other services are there", async () => {
+    const db = await openSqlite(":memory:");
+    const app = Application.configure(Env.of({ APP_ENV: "testing" }))
+      .withServices(DB_KEY, () => new DatabaseManager(db))
+      .build();
+    const cli = ConsoleApplication.for(app, {
+      migrations: [{ id: "001_items", up: (schema) => schema.create("items", (t) => void t.string("name")) }],
+      seeders: [defineSeeder("Items", async () => void (await DB.table("items").insert({ name: "Widget" })))],
+    }).command("items", "Count the items", async ({ out }) => out.line(`items: ${await DB.table("items").count()}`));
+    const tester = new TestConsole(cli);
+    (await tester.call("migrate")).assertSuccessful();
+    (await tester.call("db:seed")).assertSuccessful();
+    (await tester.call("items")).assertSuccessful().expectsOutputToContain("items: 1");
+    await db.close();
   });
 });

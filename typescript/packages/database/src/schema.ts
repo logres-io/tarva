@@ -1,6 +1,6 @@
 import { Current, SystemClock, type Clock } from "@tarva/core";
 import type { Database } from "./database.js";
-import { quoteIdent, type SqlDialect, type SqlRow, type SqlValue } from "./driver.js";
+import { normalizeSqlParam, quoteIdent, type SqlDialect, type SqlRow, type SqlValue } from "./driver.js";
 
 export interface ColumnBuilder {
   nullable(): this;
@@ -291,7 +291,7 @@ function formatDefault(dialect: SqlDialect, value: SqlValue): string {
   if (typeof value === "boolean") {
     return dialect === "sqlite" ? (value ? "1" : "0") : value ? "TRUE" : "FALSE";
   }
-  if (value instanceof Date) return `'${value.toISOString().replace(/'/g, "''")}'`;
+  if (value instanceof Date) return `'${String(normalizeSqlParam(dialect, value))}'`;
   return `'${String(value).replace(/'/g, "''")}'`;
 }
 
@@ -654,6 +654,19 @@ export class Schema {
     );
     return rows.length > 0;
   }
+
+  /** Whether the table has the column; names compare without regard to case. */
+  async hasColumn(tableName: string, column: string): Promise<boolean> {
+    const sql = {
+      sqlite: "SELECT name AS name FROM pragma_table_info(?)",
+      postgres:
+        "SELECT column_name AS name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ?",
+      mysql:
+        "SELECT column_name AS name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ?",
+    }[this.db.dialect];
+    const rows = await this.db.query(sql, [tableName]);
+    return rows.some((row) => String(row["name"]).toLowerCase() === column.toLowerCase());
+  }
 }
 
 export interface Migration {
@@ -716,7 +729,7 @@ export class Migrator {
         await this.db.table(this.tableName).insert({
           id: m.id,
           batch,
-          applied_at: activeClock.now().toISOString(),
+          applied_at: activeClock.now(),
         });
       });
       ran.push(m.id);

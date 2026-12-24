@@ -5,11 +5,12 @@ import {
   Redirect,
   TarvaResponse,
   ValidationException,
+  inertiaMount,
   type Middleware,
   type TarvaRequest,
 } from "@tarva/core";
 import { Head } from "./head.js";
-import { escapeHtml, rawHtml, type SafeHtml } from "./html.js";
+import { rawHtml, type SafeHtml } from "./html.js";
 import { Vite } from "./vite.js";
 
 const SESSION_ATTR = "tarva.session";
@@ -578,7 +579,7 @@ function defaultRootTemplate(page: InertiaPage, context?: InertiaRootContext): s
   const bodyHtml =
     context !== undefined
       ? context.body.value
-      : `<div id="app" data-page="${escapeHtml(JSON.stringify(page))}"></div>`;
+      : inertiaMount(page);
 
   return `<!doctype html>
 <html lang="en">
@@ -1310,7 +1311,7 @@ async function renderInertia(
     : serverHeadTags;
   const bodyMarkup = ssrResult
     ? ssrResult.body
-    : `<div id="app" data-page="${escapeHtml(JSON.stringify(page))}"></div>`;
+    : inertiaMount(page);
 
   const context: InertiaRootContext = {
     head: rawHtml(finalHeadTags.join("\n")),
