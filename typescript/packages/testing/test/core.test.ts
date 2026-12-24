@@ -21,10 +21,10 @@ import {
   ServiceKey,
   trustHosts,
   TrustProxies,
-} from "@tarva/core";
-import { TestClient } from "@tarva/testing";
+} from "@tarvajs/core";
+import { TestClient } from "@tarvajs/testing";
 
-describe("@tarva/core HTTP, scope, middleware, and Datastar 1.0.5", () => {
+describe("@tarvajs/core HTTP, scope, middleware, and Datastar 1.0.5", () => {
   it("isolates AsyncLocalStorage services & Context across concurrent requests and routes", async () => {
     const GREETER = ServiceKey.create<string>("greeter");
     const clock = new MutableClock("2026-06-01T12:00:00Z");

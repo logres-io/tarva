@@ -44,8 +44,8 @@ Paginator<Comment> comments = Models.query(Comment.class)
 return Response.json(posts);
 ```
 ```ts TypeScript
-import { TarvaResponse } from "@tarva/core";
-import { DB } from "@tarva/database";
+import { TarvaResponse } from "@tarvajs/core";
+import { DB } from "@tarvajs/database";
 
 const pageNum = Number(req.query("page") ?? 1);
 
@@ -220,7 +220,7 @@ return Inertia.render("Posts/Index", Map.of(
 ));
 ```
 ```ts TypeScript
-import { Inertia } from "@tarva/ui";
+import { Inertia } from "@tarvajs/ui";
 
 const posts = await Posts.query()
   .orderBy("created_at", "desc")

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { Current, ServiceKey } from "@tarva/core";
+import { Current, ServiceKey } from "@tarvajs/core";
 import { escapeHtml, rawHtml, type SafeHtml } from "./html.js";
 
 const CSP_NONCE_ATTR = "tarva.vite.csp_nonce";

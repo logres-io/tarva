@@ -5,7 +5,7 @@ lead: Server-rendered JTE templates with build-time precompilation, HTML head me
 
 ## Rendering Views
 
-Tarva Java renders server-side HTML through `Views` (`dev.tarva.view.Views`) backed by [JTE](https://jte.gg/) (`tarva-views`), providing contextual auto-escaping, dot-notation paths, package namespaces, fragments, and Laravel-style template helpers (`lv`). Tarva TypeScript uses `@tarva/ui`'s XSS-safe `html` tagged template literal (`SafeHtml`) alongside [UI components](#ui-components), requiring no template compiler or bundler.
+Tarva Java renders server-side HTML through `Views` (`dev.tarva.view.Views`) backed by [JTE](https://jte.gg/) (`tarva-views`), providing contextual auto-escaping, dot-notation paths, package namespaces, fragments, and Laravel-style template helpers (`lv`). Tarva TypeScript uses `@tarvajs/ui`'s XSS-safe `html` tagged template literal (`SafeHtml`) alongside [UI components](#ui-components), requiring no template compiler or bundler.
 
 :::tabs
 ```java Java 27
@@ -43,8 +43,8 @@ router.post("/projects", req -> {
 });
 ```
 ```ts TypeScript
-import { TarvaResponse } from "@tarva/core";
-import { Kit, UiAssets, ViewCsp, cx, escapeHtml, html, rawHtml } from "@tarva/ui";
+import { TarvaResponse } from "@tarvajs/core";
+import { Kit, UiAssets, ViewCsp, cx, escapeHtml, html, rawHtml } from "@tarvajs/ui";
 
 UiAssets.mount(router);
 
@@ -133,8 +133,8 @@ Content orders = Kit.barChart(new Props.BarChart(
     false, 0, 0, null, null, null));
 ```
 ```ts TypeScript
-import { TarvaResponse } from "@tarva/core";
-import { UiAssets, UiKit, UiTheme, html } from "@tarva/ui";
+import { TarvaResponse } from "@tarvajs/core";
+import { UiAssets, UiKit, UiTheme, html } from "@tarvajs/ui";
 
 UiAssets.mount(router);
 
@@ -201,7 +201,7 @@ var appFromDir = Application.configure(env)
 
 ## HTML `<head>` Metadata
 
-Both Java (`dev.tarva.head.Head` / `HeadConfig` / `HeadTag`) and TypeScript (`Head`, `HeadConfig`, `HeadTag` in `@tarva/ui`) manage document `<title>` templates, `<meta>` descriptions, canonical URLs, Open Graph, Twitter Cards, custom `<meta>`/`<link>` tags, and JSON-LD structured data with XSS escaping:
+Both Java (`dev.tarva.head.Head` / `HeadConfig` / `HeadTag`) and TypeScript (`Head`, `HeadConfig`, `HeadTag` in `@tarvajs/ui`) manage document `<title>` templates, `<meta>` descriptions, canonical URLs, Open Graph, Twitter Cards, custom `<meta>`/`<link>` tags, and JSON-LD structured data with XSS escaping:
 
 :::tabs
 ```java Java 27
@@ -236,7 +236,7 @@ router.get("/articles/{slug}", req -> {
 });
 ```
 ```ts TypeScript
-import { Head, HeadConfig, HeadTag } from "@tarva/ui";
+import { Head, HeadConfig, HeadTag } from "@tarvajs/ui";
 
 const headConfig = new HeadConfig({
   titleTemplate: "%s · Acme Cloud",
@@ -263,7 +263,7 @@ In Java, call `${lv.head()}` in JTE templates to emit the escaped HTML block, or
 
 ## Vite Asset Integration & HMR
 
-Both Java (`dev.tarva.vite.Vite`) and TypeScript (`Vite` in `@tarva/ui`) render `<script type="module">`, `<link rel="stylesheet">`, and `<link rel="modulepreload">` tags from Vite's dev server during development (`public/hot`) and from the build manifest in production (with SRI `integrity` attributes, CSP nonces, React Fast Refresh preamble, and deterministic `version()` manifest hashes for Inertia):
+Both Java (`dev.tarva.vite.Vite`) and TypeScript (`Vite` in `@tarvajs/ui`) render `<script type="module">`, `<link rel="stylesheet">`, and `<link rel="modulepreload">` tags from Vite's dev server during development (`public/hot`) and from the build manifest in production (with SRI `integrity` attributes, CSP nonces, React Fast Refresh preamble, and deterministic `version()` manifest hashes for Inertia):
 
 :::tabs
 ```java Java 27
@@ -283,7 +283,7 @@ String logo  = Vite.current().asset("resources/images/logo.png");
 String hash  = Vite.current().version(); // Manifest SHA hash (default Inertia asset version)
 ```
 ```ts TypeScript
-import { Vite } from "@tarva/ui";
+import { Vite } from "@tarvajs/ui";
 
 const vite = new Vite({
   publicDir: "public",
@@ -299,14 +299,14 @@ const hash    = vite.version(); // Manifest SHA-256 hash for Inertia versioning
 
 ## Static Public Files (`PublicFiles` / `publicFiles`)
 
-Both Java (`PublicFiles`, auto-mounted against `APP_PUBLIC_DIR` / `public/`) and TypeScript (`PublicFiles` / `publicFiles(...)` middleware in `@tarva/core`) serve static assets for `GET` and `HEAD` requests:
+Both Java (`PublicFiles`, auto-mounted against `APP_PUBLIC_DIR` / `public/`) and TypeScript (`PublicFiles` / `publicFiles(...)` middleware in `@tarvajs/core`) serve static assets for `GET` and `HEAD` requests:
 
 - Serves directory indexes (`index.html`), HTTP byte-range requests (`ByteRanges`), weak `ETag` / `304 Not Modified`, and `X-Content-Type-Options: nosniff`.
 - Applies `Cache-Control: public, max-age=31536000, immutable` automatically to fingerprinted Vite bundles under `/build/assets/`.
 - Rejects `..` traversal, backslashes, control characters, and dot-prefixed segments so `public/build/.vite/manifest.json` is never exposed.
 
 ```ts TypeScript
-import { publicFiles } from "@tarva/core";
+import { publicFiles } from "@tarvajs/core";
 
 // Mount static file serving for public/ in TypeScript:
 appBuilder.withMiddleware((m) => m.append(publicFiles("public")));
@@ -314,7 +314,7 @@ appBuilder.withMiddleware((m) => m.append(publicFiles("public")));
 
 ## Datastar 1.0.5 SSE Streaming
 
-Both Tarva Java (`dev.tarva.datastar.Datastar`) and Tarva TypeScript (`@tarva/core`'s `Datastar`) ship a full Datastar 1.0.5 server adapter with signal parsing, SSE morphing (`datastar-patch-elements`), signal merge patching (`datastar-patch-signals`), keep-alive pings, and CSP-safe DOM actions (`redirect`, `replaceUrl`, `focus`, `closeDialog`).
+Both Tarva Java (`dev.tarva.datastar.Datastar`) and Tarva TypeScript (`@tarvajs/core`'s `Datastar`) ship a full Datastar 1.0.5 server adapter with signal parsing, SSE morphing (`datastar-patch-elements`), signal merge patching (`datastar-patch-signals`), keep-alive pings, and CSP-safe DOM actions (`redirect`, `replaceUrl`, `focus`, `closeDialog`).
 
 ### Serving the Bundled Datastar Asset
 
@@ -332,7 +332,7 @@ datastarAssets.routes(router); // Registers GET /tarva-ui/{file}
 String scriptTag = datastarAssets.scriptTag(); // <script type="module" src="/tarva-ui/datastar.js?v=...">
 ```
 ```ts TypeScript
-import { UiAssets } from "@tarva/ui";
+import { UiAssets } from "@tarvajs/ui";
 
 // Registers GET /_tarva/ui/{file} for kit.css, datastar.js, lucide-sprite.svg, fc-diagram.js
 UiAssets.mount(router);
@@ -385,8 +385,8 @@ router.get("/tasks/search", req -> {
 });
 ```
 ```ts TypeScript
-import { Datastar } from "@tarva/core";
-import { html } from "@tarva/ui";
+import { Datastar } from "@tarvajs/core";
+import { html } from "@tarvajs/ui";
 
 interface SearchSignals {
   query: string;

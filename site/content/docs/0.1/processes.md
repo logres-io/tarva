@@ -5,7 +5,7 @@ lead: Spawn external OS commands safely with argument arrays (preventing shell i
 
 ## Running External Commands
 
-Both Tarva Java (`Processes` / `ProcessRunner`) and Tarva TypeScript (`ProcessRunner` in `@tarva/async`) spawn external commands using explicit argument arrays rather than interpolating strings into a shell — preventing shell-injection vulnerabilities by default.
+Both Tarva Java (`Processes` / `ProcessRunner`) and Tarva TypeScript (`ProcessRunner` in `@tarvajs/async`) spawn external commands using explicit argument arrays rather than interpolating strings into a shell — preventing shell-injection vulnerabilities by default.
 
 :::tabs
 ```java Java 27
@@ -31,7 +31,7 @@ boolean found = res.seeInOutput("main");
 boolean hasWarn = res.seeInErrorOutput("warning");
 ```
 ```ts TypeScript
-import { ProcessRunner } from "@tarva/async";
+import { ProcessRunner } from "@tarvajs/async";
 
 const runner = new ProcessRunner();
 
@@ -85,7 +85,7 @@ ProcessResult piped = Processes.timeout(Duration.ofSeconds(15))
 ProcessResult quiet = Processes.quietly().run("tar", "-czf", "backup.tar.gz", "data");
 ```
 ```ts TypeScript
-import { ProcessRunner } from "@tarva/async";
+import { ProcessRunner } from "@tarvajs/async";
 
 // Immutable fluent configuration:
 const pdfTool = new ProcessRunner()
@@ -145,7 +145,7 @@ ProcessResult lintRes = lint.waitForResult();
 ProcessResult typesRes = types.waitForResult();
 ```
 ```ts TypeScript
-import { ProcessRunner } from "@tarva/async";
+import { ProcessRunner } from "@tarvajs/async";
 
 // Stream output live while running:
 await new ProcessRunner()
@@ -199,7 +199,7 @@ fake.assertRan("git rev-parse --short HEAD")
     .assertRanWhere(cmd -> "git".equals(cmd.program()) && cmd.args().contains("HEAD"));
 ```
 ```ts TypeScript
-import { ProcessFake } from "@tarva/async";
+import { ProcessFake } from "@tarvajs/async";
 
 const fake = new ProcessFake()
   .preventStrayProcesses()

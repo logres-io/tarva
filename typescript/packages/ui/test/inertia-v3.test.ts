@@ -9,8 +9,8 @@ import {
   ValidationException,
   fixedClock,
   type Middleware,
-} from "@tarva/core";
-import { TestClient } from "@tarva/testing";
+} from "@tarvajs/core";
+import { TestClient } from "@tarvajs/testing";
 import {
   DeepMergeProp,
   Head,
@@ -19,12 +19,12 @@ import {
   OnceProp,
   PrependProp,
   inertiaMiddleware,
-} from "@tarva/ui";
+} from "@tarvajs/ui";
 
 /**
- * Minimal in-memory session middleware matching `@tarva/security`'s `Session` contract and
- * `@tarva/core`'s `tarva.session` request attribute, so multi-request redirect/flash/error-bag
- * flows can be tested in `@tarva/ui` without adding a dependency on `@tarva/security`.
+ * Minimal in-memory session middleware matching `@tarvajs/security`'s `Session` contract and
+ * `@tarvajs/core`'s `tarva.session` request attribute, so multi-request redirect/flash/error-bag
+ * flows can be tested in `@tarvajs/ui` without adding a dependency on `@tarvajs/security`.
  */
 function createTestSessionMiddleware(): Middleware {
   const store = new Map<string, { values: Record<string, unknown>; flash: Record<string, unknown> }>();
@@ -81,7 +81,7 @@ function createTestSessionMiddleware(): Middleware {
   };
 }
 
-describe("@tarva/ui — Full Inertia v3 Parity", () => {
+describe("@tarvajs/ui — Full Inertia v3 Parity", () => {
   it("supports prepend, deepMerge, matchOn, X-Inertia-Reset, and X-Inertia-Partial-Except", async () => {
     const p = Inertia.prepend([{ id: 3 }], { matchOn: "id" });
     const d = Inertia.deepMerge({ filters: { active: true } }, { matchOn: ["filters.key"] });
@@ -417,7 +417,7 @@ describe("@tarva/ui — Full Inertia v3 Parity", () => {
     await app.close();
   });
 
-  it("integrates with @tarva/core Router.inertia(...) and renders <head> prop tags in root HTML shell", async () => {
+  it("integrates with @tarvajs/core Router.inertia(...) and renders <head> prop tags in root HTML shell", async () => {
     const app = Application.configure(Env.of({ APP_ENV: "testing" }))
       .withMiddleware((m) =>
         m

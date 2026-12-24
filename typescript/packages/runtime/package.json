@@ -1,7 +1,25 @@
 {
-  "name": "@tarva/runtime",
+  "name": "@tarvajs/runtime",
   "version": "0.1.0",
+  "description": "Picks the right Tarva server and database drivers for Bun or Node.js",
+  "license": "Apache-2.0",
+  "homepage": "https://tarva.logres.io",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/logres-io/tarva.git",
+    "directory": "typescript/packages/runtime"
+  },
   "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "exports": {
     ".": {
       "bun": {
@@ -19,12 +37,12 @@
     }
   },
   "dependencies": {
-    "@tarva/core": "workspace:*",
-    "@tarva/database": "workspace:*",
-    "@tarva/runtime-node": "workspace:*",
-    "@tarva/runtime-bun": "workspace:*"
+    "@tarvajs/core": "workspace:*",
+    "@tarvajs/database": "workspace:*",
+    "@tarvajs/runtime-node": "workspace:*",
+    "@tarvajs/runtime-bun": "workspace:*"
   },
   "devDependencies": {
-    "@tarva/testing": "workspace:*"
+    "@tarvajs/testing": "workspace:*"
   }
 }

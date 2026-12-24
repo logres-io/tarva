@@ -33,7 +33,7 @@ String requestId = Current.requestId();
 Request req = Current.request();
 ```
 ```ts TypeScript
-import { Application, Current, ServiceKey } from "@tarva/core";
+import { Application, Current, ServiceKey } from "@tarvajs/core";
 
 export const BILLING = ServiceKey.create<BillingService>("app.billing");
 
@@ -99,7 +99,7 @@ Context.forget("breadcrumbs");
 Context.forgetHidden("impersonator_id");
 ```
 ```ts TypeScript
-import { Context } from "@tarva/core";
+import { Context } from "@tarvajs/core";
 
 // Inside a request or app.call(...):
 Context.add("tenant_id", principal.tenantId);
@@ -129,17 +129,17 @@ Because `Context` and `ServiceKey` bindings live in `ScopedValue` / `AsyncLocalS
 ### 1. Structured Logs
 
 - **Java (`tarva-logging`):** `LogWriter` reads `Context.all()` on every SLF4J log event and emits all visible keys alongside event key-value pairs. Hidden entries are never written.
-- **TypeScript (`@tarva/core`):** `Logger` merges `{ ...Context.all(), ...fields }` into every structured log entry, omitting `ContextBag.hidden`.
+- **TypeScript (`@tarvajs/core`):** `Logger` merges `{ ...Context.all(), ...fields }` into every structured log entry, omitting `ContextBag.hidden`.
 
 ### 2. Queued Jobs
 
 - **Java (`dev.tarva.queue`):** When a job is dispatched, `JobEnvelope` snapshots both `Context.all()` and `Context.allHidden()` (along with the active W3C `traceparent`). When `QueueWorker` executes the job, it opens `Context.scope(visible, hidden, ...)` and updates `trace_id` / `span_id` for the child span.
-- **TypeScript (`@tarva/async`):** `Queue` captures `{ visible: Context.all(), hidden: Context.allHidden() }` on enqueue and rehydrates both visible and hidden entries into the worker's `ContextBag` before invoking the job handler.
+- **TypeScript (`@tarvajs/async`):** `Queue` captures `{ visible: Context.all(), hidden: Context.allHidden() }` on enqueue and rehydrates both visible and hidden entries into the worker's `ContextBag` before invoking the job handler.
 
 ### 3. Outbound HTTP Client
 
 - **Java (`dev.tarva.httpclient`):** `PendingRequest` and `HttpPool` read `Tracer.currentContext()` and inject a W3C `traceparent` header automatically unless you explicitly provide one. `Http.pool(...)` also re-binds the caller's `Application`, `HttpFake`, and `TraceContext` on every pooled virtual thread.
-- **TypeScript (`@tarva/core`):** `PendingRequest` reads `Context.get("trace_id")` and `Context.get("span_id")` to inject `traceparent` automatically on every outbound `fetch` call.
+- **TypeScript (`@tarvajs/core`):** `PendingRequest` reads `Context.get("trace_id")` and `Context.get("span_id")` to inject `traceparent` automatically on every outbound `fetch` call.
 
 ### 4. Async Tasks & Concurrency
 

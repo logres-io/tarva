@@ -29,7 +29,7 @@ client.asInertia("1")
     .assertProp("title", "Projects");
 ```
 ```ts TypeScript
-import { TestClient } from "@tarva/testing";
+import { TestClient } from "@tarvajs/testing";
 
 const client = TestClient.of(app);
 
@@ -70,8 +70,8 @@ http.assertSentCount(1)
     .assertSent(req -> req.url().contains("/v1/charges"));
 ```
 ```ts TypeScript
-import { HttpFake } from "@tarva/core";
-import { TestClient } from "@tarva/testing";
+import { HttpFake } from "@tarvajs/core";
+import { TestClient } from "@tarvajs/testing";
 
 const http = HttpFake.on(app)
   .preventStrayRequests()

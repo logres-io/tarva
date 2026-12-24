@@ -1,8 +1,8 @@
-import { Application, Config, Datastar, Env, TarvaResponse, healthCheck } from "@tarva/core";
-import { DatabaseQueueDriver, QUEUE_KEY, QueueManager, Tracer } from "@tarva/async";
-import { DB, DB_KEY, DatabaseManager } from "@tarva/database";
-import { defaultServer, openDatabase, runtimeInfo } from "@tarva/runtime";
-import { Kit, TarvaDashboard, UiAssets, html } from "@tarva/ui";
+import { Application, Config, Datastar, Env, TarvaResponse, healthCheck } from "@tarvajs/core";
+import { DatabaseQueueDriver, QUEUE_KEY, QueueManager, Tracer } from "@tarvajs/async";
+import { DB, DB_KEY, DatabaseManager } from "@tarvajs/database";
+import { defaultServer, openDatabase, runtimeInfo } from "@tarvajs/runtime";
+import { Kit, TarvaDashboard, UiAssets, html } from "@tarvajs/ui";
 
 /** The console, the tests and the server all start the app here. */
 export async function createApp(env: Env = Env.system()): Promise<Application> {

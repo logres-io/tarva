@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { Application } from "@tarva/core";
+import type { Application } from "@tarvajs/core";
 import {
   DB_KEY,
   DatabaseSeeders,
@@ -10,7 +10,7 @@ import {
   type Database,
   type Migration,
   type SeederInput,
-} from "@tarva/database";
+} from "@tarvajs/database";
 import {
   OpenApiGenerator,
   QUEUE_KEY,
@@ -18,7 +18,7 @@ import {
   type QueueManager,
   type ScheduledTask,
   type Scheduler,
-} from "@tarva/async";
+} from "@tarvajs/async";
 import type { ConsoleApplication, ConsoleCommand, ConsoleCommandContext } from "./console.js";
 import {
   DEFAULT_MAINTENANCE_RELATIVE_PATH,

@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { Application, Context, Env, MutableClock, TarvaResponse } from "@tarva/core";
+import { Application, Context, Env, MutableClock, TarvaResponse } from "@tarvajs/core";
 import {
   BroadcastManager,
   CronExpression,
@@ -25,12 +25,12 @@ import {
   WayfinderGenerator,
   WorkflowEngine,
   throttle,
-} from "@tarva/async";
-import { DB, DB_KEY, DatabaseManager, Schema } from "@tarva/database";
-import { openSqlite } from "@tarva/runtime";
-import { TestClient } from "@tarva/testing";
+} from "@tarvajs/async";
+import { DB, DB_KEY, DatabaseManager, Schema } from "@tarvajs/database";
+import { openSqlite } from "@tarvajs/runtime";
+import { TestClient } from "@tarvajs/testing";
 
-describe("@tarva/async — Cache, Queues, Scheduler, Workflows, Events, Storage, Mail, Tracing, Codegen", () => {
+describe("@tarvajs/async — Cache, Queues, Scheduler, Workflows, Events, Storage, Mail, Tracing, Codegen", () => {
   it("supports DatabaseCacheStore TTL, atomic CacheLocks, and throttle HTTP 429 middleware", async () => {
     const db = await openSqlite(":memory:");
     const clock = new MutableClock(new Date("2026-12-14T10:00:00Z"));

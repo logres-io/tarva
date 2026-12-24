@@ -19,7 +19,7 @@ lead: Understand how Tarva specializes HTTP, SQL, hashing, multi-core scaling, a
 
 ## Zero-Overhead Conditional Exports (TypeScript)
 
-Application code imports only `@tarva/runtime`:
+Application code imports only `@tarvajs/runtime`:
 
 ```ts
 import {
@@ -28,18 +28,18 @@ import {
   detectAvailableCores,
   openDatabase,
   runtimeInfo,
-} from "@tarva/runtime";
+} from "@tarvajs/runtime";
 ```
 
-Because `@tarva/runtime/package.json` defines standard conditional `"exports"` (`"bun"` vs `"node"` / `"default"`), Bun and Bun AOT resolve `@tarva/runtime-bun` directly at bundle time (shipping **zero** `uWebSockets.js` or `node:http` code), while Node.js resolves `@tarva/runtime-node` automatically.
+Because `@tarvajs/runtime/package.json` defines standard conditional `"exports"` (`"bun"` vs `"node"` / `"default"`), Bun and Bun AOT resolve `@tarvajs/runtime-bun` directly at bundle time (shipping **zero** `uWebSockets.js` or `node:http` code), while Node.js resolves `@tarvajs/runtime-node` automatically.
 
 ## CPU Worker Offload Pool (`app.cpu` / `createCpuPool`)
 
 Keep the HTTP event loop responsive during CPU-heavy work (hashing, crypto, PDF/report rendering, compression, large JSON transforms) by offloading compute to Tarva's fixed-size `node:worker_threads` pool — works identically on Node.js, Bun, and Bun AOT binaries:
 
 ```ts
-import { Application, Cpu, TarvaResponse } from "@tarva/core";
-import { defaultServer } from "@tarva/runtime";
+import { Application, Cpu, TarvaResponse } from "@tarvajs/core";
+import { defaultServer } from "@tarvajs/runtime";
 
 const app = Application.configure()
   .withServer(defaultServer())
@@ -79,12 +79,12 @@ await app.close();
 You can also create standalone pools with `createCpuPool({ size: 4, maxQueue: 128 })`. Timed-out tasks throw `CpuPoolTimeoutError` (`status: 504`), immediately terminate the stuck worker thread, and replace it automatically; full queues throw `CpuPoolQueueFullError` (`status: 503`).
 
 :::tip Controlling the Node.js HTTP Engine
-On Node.js, `@tarva/runtime-node` uses `uWebSockets.js` by default and automatically falls back to `node:http` with a warning if a host platform lacks a prebuilt binary. Set `HTTP_ENGINE=node` to opt into `node:http` explicitly. See [Deployment](../deployment/) for multi-core `HTTP_WORKERS` tuning.
+On Node.js, `@tarvajs/runtime-node` uses `uWebSockets.js` by default and automatically falls back to `node:http` with a warning if a host platform lacks a prebuilt binary. Set `HTTP_ENGINE=node` to opt into `node:http` explicitly. See [Deployment](../deployment/) for multi-core `HTTP_WORKERS` tuning. It comes from GitHub, not npm, so your app lists it in its own `optionalDependencies`, as new projects do.
 :::
 
 ## Experimental: Perry (TypeScript)
 
-[Perry](https://perryts.com) compiles TypeScript ahead of time to a native binary, with no JavaScript engine inside. Tarva TypeScript applications compile with it unmodified and run on `@tarva/runtime-node`, but **it is not a supported production target**: some features below do not work. For a single-file executable, use [Bun AOT](../deployment/).
+[Perry](https://perryts.com) compiles TypeScript ahead of time to a native binary, with no JavaScript engine inside. Tarva TypeScript applications compile with it unmodified and run on `@tarvajs/runtime-node`, but **it is not a supported production target**: some features below do not work. For a single-file executable, use [Bun AOT](../deployment/).
 
 ```sh
 npx @perryts/perry@0.5.1665 compile src/main.ts -o dist/myapp

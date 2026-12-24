@@ -54,7 +54,7 @@ PostQueries analytics = PostQueries_.of(DB.connection("analytics"));
 long count = analytics.publishedCount();
 ```
 ```ts TypeScript
-import { defineQueries, sqlQuery, type SqlRow } from "@tarva/database";
+import { defineQueries, sqlQuery, type SqlRow } from "@tarvajs/database";
 
 interface PostSummary {
   id: number;
@@ -183,10 +183,10 @@ Both languages handle named parameters consistently:
 
 ### Low-Level Parsing Helpers (TypeScript)
 
-If you are building custom query tooling in TypeScript, `@tarva/database` also exports `parseNamedSql` and `bindNamedSql` directly:
+If you are building custom query tooling in TypeScript, `@tarvajs/database` also exports `parseNamedSql` and `bindNamedSql` directly:
 
 ```ts TypeScript
-import { bindNamedSql, parseNamedSql } from "@tarva/database";
+import { bindNamedSql, parseNamedSql } from "@tarvajs/database";
 
 const parsed = parseNamedSql(
   "SELECT id FROM posts WHERE status = :status AND id IN (:ids) AND created_at::date >= :since",

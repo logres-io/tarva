@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { MessageBundle, Messages, UiKit, UiTheme, rawHtml, type SafeHtml } from "@tarva/ui";
+import { MessageBundle, Messages, UiKit, UiTheme, rawHtml, type SafeHtml } from "@tarvajs/ui";
 import {
   attribute,
   directories,

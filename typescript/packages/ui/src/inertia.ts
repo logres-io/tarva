@@ -8,7 +8,7 @@ import {
   inertiaMount,
   type Middleware,
   type TarvaRequest,
-} from "@tarva/core";
+} from "@tarvajs/core";
 import { Head } from "./head.js";
 import { rawHtml, type SafeHtml } from "./html.js";
 import { Vite } from "./vite.js";
@@ -767,7 +767,7 @@ function resolveVersionOption(options: InertiaMiddlewareOptions): string {
  * Inertia v3 protocol middleware:
  * - Enforces `X-Inertia-Version` (409 `X-Inertia-Location` reload on mismatch, reflashing session)
  * - Shares `errors` (with `X-Inertia-Error-Bag` scoping), user shared props, and server `<head>` tags
- * - Cooperates with `@tarva/core`'s `Router.inertia(...)` request attributes
+ * - Cooperates with `@tarvajs/core`'s `Router.inertia(...)` request attributes
  * - Converts `302` redirects on `PUT`/`PATCH`/`DELETE` into `303`, preserves `#` fragment redirects
  *   as `409 X-Inertia-Redirect`, and keeps unrendered flash data alive across chained redirects
  * - Catches `ValidationException` on Inertia visits with active sessions to flash errors and redirect back

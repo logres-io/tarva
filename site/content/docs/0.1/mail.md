@@ -5,7 +5,7 @@ lead: Send transactional emails via zero-dependency SMTP, Resend, SES, or failov
 
 ## Sending Mail
 
-Both Tarva Java and `@tarva/async` provide zero-dependency mailers (`SmtpMailer` with STARTTLS & implicit TLS, `ResendMailer`, `SesMailer` signed with built-in AWS SigV4, `FailoverMailer`, `LogMailer`, `ArrayMailer`, and `DiscardMailer`) plus fluent `Mailable` and `PendingMail` builders.
+Both Tarva Java and `@tarvajs/async` provide zero-dependency mailers (`SmtpMailer` with STARTTLS & implicit TLS, `ResendMailer`, `SesMailer` signed with built-in AWS SigV4, `FailoverMailer`, `LogMailer`, `ArrayMailer`, and `DiscardMailer`) plus fluent `Mailable` and `PendingMail` builders.
 
 :::tabs
 ```java Java 27
@@ -18,7 +18,7 @@ Mail.to("ada@tarva.dev").send(
 Mail.to("ada@tarva.dev").queue(new InvoicePaidMail(invoice));
 ```
 ```ts TypeScript
-import { FailoverMailer, Mailable, PendingMail, ResendMailer, SesMailer, SmtpMailer } from "@tarva/async";
+import { FailoverMailer, Mailable, PendingMail, ResendMailer, SesMailer, SmtpMailer } from "@tarvajs/async";
 
 const mailer = new FailoverMailer([
   new ResendMailer({ apiKey: process.env.RESEND_API_KEY!, defaultFrom: "billing@tarva.dev" }),
@@ -62,7 +62,7 @@ import {
   NotificationManager,
   SlackNotificationChannel,
   SmsNotificationChannel,
-} from "@tarva/async";
+} from "@tarvajs/async";
 
 const notifications = new NotificationManager()
   .register(new MailNotificationChannel(mailer))
@@ -99,7 +99,7 @@ try (var mail = MailFake.on(app)) {
 }
 ```
 ```ts TypeScript
-import { MailFake, NotificationFake } from "@tarva/async";
+import { MailFake, NotificationFake } from "@tarvajs/async";
 
 const mail = new MailFake();
 await mail.send({ to: ["ada@tarva.dev"], subject: "Welcome", text: "Hi Ada" });

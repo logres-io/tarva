@@ -6,10 +6,10 @@ import {
   HttpException,
   TarvaResponse,
   UploadedFile,
-} from "@tarva/core";
-import { TestClient } from "@tarva/testing";
+} from "@tarvajs/core";
+import { TestClient } from "@tarvajs/testing";
 
-describe("@tarva/testing — withoutMiddleware, withoutExceptionHandling & postMultipart Parity", () => {
+describe("@tarvajs/testing — withoutMiddleware, withoutExceptionHandling & postMultipart Parity", () => {
   it("bypasses all or specific named/grouped middleware with withoutMiddleware() and restores with withMiddleware()", async () => {
     const ran: string[] = [];
 

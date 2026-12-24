@@ -8,7 +8,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { promisify } from "node:util";
-import { Current, HttpException } from "@tarva/core";
+import { Current, HttpException } from "@tarvajs/core";
 
 const scrypt = promisify(scryptCb);
 const UTF8_ENC = new TextEncoder();

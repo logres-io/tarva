@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash, createSign, generateKeyPairSync } from "node:crypto";
 import { describe, it } from "node:test";
-import { Application, Env, fixedClock, TarvaResponse } from "@tarva/core";
-import { openSqlite } from "@tarva/runtime";
+import { Application, Env, fixedClock, TarvaResponse } from "@tarvajs/core";
+import { openSqlite } from "@tarvajs/runtime";
 import {
   ApplicationIdentityService,
   Auth,
@@ -38,10 +38,10 @@ import {
   startSession,
   verifyWebhookSignature,
   webhookSignatureToHeaders,
-} from "@tarva/security";
-import { TestClient } from "@tarva/testing";
+} from "@tarvajs/security";
+import { TestClient } from "@tarvajs/testing";
 
-describe("@tarva/security — Crypto, Sessions, Validation, PQ Passport, OIDC, Webhooks, TOTP", () => {
+describe("@tarvajs/security — Crypto, Sessions, Validation, PQ Passport, OIDC, Webhooks, TOTP", () => {
   it("encrypts with APP_KEY rotation, hashes passwords dual-target, and verifies signed URLs", async () => {
     const k1 = Encrypter.generateKey();
     const k2 = Encrypter.generateKey();

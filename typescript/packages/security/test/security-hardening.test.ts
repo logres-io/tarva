@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash, createSign, generateKeyPairSync, type JsonWebKey } from "node:crypto";
 import { describe, it } from "node:test";
-import { Application, Env, HttpException, MutableClock, TarvaResponse } from "@tarva/core";
-import { openSqlite } from "@tarva/runtime";
+import { Application, Env, HttpException, MutableClock, TarvaResponse } from "@tarvajs/core";
+import { openSqlite } from "@tarvajs/runtime";
 import {
   ApplicationIdentityService,
   DatabasePasswordTokenStore,
@@ -29,8 +29,8 @@ import {
   webhookSignatureToHeaders,
   type CustomerPrincipal,
   type WorkforcePrincipal,
-} from "@tarva/security";
-import { TestClient } from "@tarva/testing";
+} from "@tarvajs/security";
+import { TestClient } from "@tarvajs/testing";
 
 function makeRs256Signer() {
   const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -64,7 +64,7 @@ function makeCustomer(scopes: readonly string[] = ["orders:read"]): CustomerPrin
   };
 }
 
-describe("@tarva/security — Hardening & Negative Security Suite", () => {
+describe("@tarvajs/security — Hardening & Negative Security Suite", () => {
   describe("Encrypter", () => {
     it("rejects raw UTF-8 and Uint8Array keys that are not 32 bytes", () => {
       assert.throws(() => new Encrypter("too-short"), /32 bytes/);

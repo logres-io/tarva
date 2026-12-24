@@ -1,4 +1,4 @@
-import { TarvaResponse } from "@tarva/core";
+import { TarvaResponse } from "@tarvajs/core";
 import { UiAssets, ViewCsp } from "./assets.js";
 import { cx, html, rawHtml, type HtmlPart, type SafeHtml } from "./html.js";
 import type { ThemeValues } from "./theme.js";

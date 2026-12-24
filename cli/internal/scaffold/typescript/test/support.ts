@@ -1,5 +1,5 @@
-import { Env, type Application } from "@tarva/core";
-import { DB, Migrator } from "@tarva/database";
+import { Env, type Application } from "@tarvajs/core";
+import { DB, Migrator } from "@tarvajs/database";
 import { createApp } from "../src/app.ts";
 import { migrations } from "../src/database/migrations.ts";
 

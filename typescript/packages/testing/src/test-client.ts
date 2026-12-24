@@ -1,5 +1,5 @@
-import type { Application, HttpMethod, TarvaResponse, UploadedFile } from "@tarva/core";
-import { encodeMultipartFormData, TarvaRequest } from "@tarva/core";
+import type { Application, HttpMethod, TarvaResponse, UploadedFile } from "@tarvajs/core";
+import { encodeMultipartFormData, TarvaRequest } from "@tarvajs/core";
 import { AssertableJson, deepEqual } from "./assertable-json.js";
 
 const UTF8_ENCODER = new TextEncoder();

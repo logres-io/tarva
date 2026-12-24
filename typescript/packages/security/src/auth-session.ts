@@ -10,7 +10,7 @@ import {
   type Middleware,
   type TarvaRequest,
   type TarvaResponse,
-} from "@tarva/core";
+} from "@tarvajs/core";
 import { constantTimeEquals } from "./crypto.js";
 import { Auth, type Principal } from "./principal.js";
 import { AUTH_QUEUED_COOKIES_ATTR, Session } from "./session.js";

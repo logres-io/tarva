@@ -41,7 +41,7 @@ public record Post(
     @BelongsToMany @Nullable List<Tag> tags) {}    // pivot table: post_tag(post_id, tag_id)
 ```
 ```ts TypeScript
-import { defineModel, type ModelRepository } from "@tarva/database";
+import { defineModel, type ModelRepository } from "@tarvajs/database";
 
 export const Users: ModelRepository<User> = defineModel<User>({
   table: "users",

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Kit, KitClasses, html } from "@tarva/ui";
+import { Kit, KitClasses, html } from "@tarvajs/ui";
 
-describe("@tarva/ui — Kit Parity & kit.css Alignment", () => {
+describe("@tarvajs/ui — Kit Parity & kit.css Alignment", () => {
   it("renders aligned kit.css component classes and auto-escapes untrusted inputs", () => {
     const page = Kit.container({
       maxWidth: "48rem",

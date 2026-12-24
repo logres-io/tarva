@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { Current, HttpException } from "@tarva/core";
-import { fromSqlTimestamp, Schema, toSqlTimestamp, type Database } from "@tarva/database";
+import { Current, HttpException } from "@tarvajs/core";
+import { fromSqlTimestamp, Schema, toSqlTimestamp, type Database } from "@tarvajs/database";
 import { Hasher } from "./crypto.js";
 
 /**

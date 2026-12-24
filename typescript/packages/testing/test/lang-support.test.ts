@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Application, Env, TarvaResponse, Str, Time, Translator, setLocale } from "@tarva/core";
-import { TestClient } from "@tarva/testing";
+import { Application, Env, TarvaResponse, Str, Time, Translator, setLocale } from "@tarvajs/core";
+import { TestClient } from "@tarvajs/testing";
 
-describe("@tarva/core — Translator (Lang), setLocale middleware, Str, and Time", () => {
+describe("@tarvajs/core — Translator (Lang), setLocale middleware, Str, and Time", () => {
   it("translates with casing replacements, fallback locales, pipe pluralization, and request-scoped locale", async () => {
     const lang = new Translator("en", "en")
       .addMessages("en", {

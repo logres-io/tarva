@@ -34,7 +34,7 @@ Application app = Application.configure(env)
     .build();
 ```
 ```ts TypeScript
-import { LocalDisk, MemoryDisk, S3Disk, StorageManager } from "@tarva/async";
+import { LocalDisk, MemoryDisk, S3Disk, StorageManager } from "@tarvajs/async";
 
 // Local filesystem disk (atomic writes, traversal protection, visibility & signed temporaryUrl):
 const local = new LocalDisk("./storage/app", {
@@ -192,7 +192,7 @@ const uploadUrl = s3.temporaryUploadUrl("uploads/user-42/video.mp4", 600);
 ```
 :::
 
-Both runtimes also expose the underlying pure SigV4 helpers directly (`dev.tarva.aws.AwsSigV4` in Java; `signAwsRequest(...)` and `presignAwsUrl(...)` from `@tarva/async` in TypeScript) for signing custom AWS API requests.
+Both runtimes also expose the underlying pure SigV4 helpers directly (`dev.tarva.aws.AwsSigV4` in Java; `signAwsRequest(...)` and `presignAwsUrl(...)` from `@tarvajs/async` in TypeScript) for signing custom AWS API requests.
 
 ## Handling Uploaded Files
 
@@ -224,7 +224,7 @@ public Response uploadAvatar(Request req) {
 }
 ```
 ```ts TypeScript
-import { TarvaResponse, type TarvaRequest } from "@tarva/core";
+import { TarvaResponse, type TarvaRequest } from "@tarvajs/core";
 
 export async function uploadAvatar(req: TarvaRequest) {
   const file = req.file("avatar");
@@ -268,7 +268,7 @@ try (StorageFake fake = StorageFake.on(app, "s3")) {
 }
 ```
 ```ts TypeScript
-import { StorageFake } from "@tarva/async";
+import { StorageFake } from "@tarvajs/async";
 
 const fake = new StorageFake();
 

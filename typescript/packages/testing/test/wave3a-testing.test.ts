@@ -8,10 +8,10 @@ import {
   Redirect,
   TarvaResponse,
   ValidationException,
-} from "@tarva/core";
-import { AssertableJson, TestClient } from "@tarva/testing";
+} from "@tarvajs/core";
+import { AssertableJson, TestClient } from "@tarvajs/testing";
 
-describe("@tarva/testing — Wave 3A: AssertableJson, TestResponse, and TestClient", () => {
+describe("@tarvajs/testing — Wave 3A: AssertableJson, TestResponse, and TestClient", () => {
   it("enforces strict unasserted keys in AssertableJson and supports all fluent assertion methods", async () => {
     const app = Application.configure(Env.of({ APP_ENV: "testing" }))
       .withRouting((r) => {

@@ -1,5 +1,5 @@
 import { describe, it } from "node:test";
-import { TestClient } from "@tarva/testing";
+import { TestClient } from "@tarvajs/testing";
 import { testApp } from "./support.ts";
 
 describe("Tarva TypeScript starter app", () => {

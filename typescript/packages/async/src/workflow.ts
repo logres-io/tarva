@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { Current } from "@tarva/core";
-import { Schema, toSqlTimestamp, type Blueprint, type Database, type SqlRow } from "@tarva/database";
+import { Current } from "@tarvajs/core";
+import { Schema, toSqlTimestamp, type Blueprint, type Database, type SqlRow } from "@tarvajs/database";
 import { resolveBackoffMs, type BackoffStrategy } from "./queue.js";
 
 export type WorkflowStatus =

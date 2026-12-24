@@ -37,9 +37,9 @@ Application app = Application.configure(Env.load(Path.of("").toAbsolutePath()))
     .build();
 ```
 ```ts TypeScript
-import { Application, Env, securityHeaders } from "@tarva/core";
-import { defaultServer } from "@tarva/runtime";
-import { authenticate } from "@tarva/security";
+import { Application, Env, securityHeaders } from "@tarvajs/core";
+import { defaultServer } from "@tarvajs/runtime";
+import { authenticate } from "@tarvajs/security";
 
 const app = Application.configure(Env.system())
   .withProvider(new BillingServiceProvider())
@@ -66,7 +66,7 @@ When a client connects and sends an HTTP request, both runtimes execute the same
 ### 1. Socket Accept & Framing
 
 - **Java 27 (`tarva-http-vertx`):** Vert.x 5 Netty event loops (`HTTP_EVENT_LOOPS`, defaulting to `min(max(1, cores), 4)`) accept sockets, parse HTTP headers (up to `32 KB`), enforce `HTTP_MAX_BODY` (default `2 MB`, returning `413 Payload Too Large` immediately on overflow), reject unknown HTTP verbs with `405`, and collect the request body. When draining during shutdown, the event loop immediately replies `503 Service Unavailable`. Once framed, the event loop hands the immutable `Request` off to a fresh virtual thread (`Thread.startVirtualThread`).
-- **TypeScript (`@tarva/runtime`):** On Node.js, `uWebSockets.js` (with fallback to `node:http`) handles socket I/O and copies the request into an immutable `TarvaRequest`. On Bun (and Bun AOT binaries), Zig-powered `Bun.serve()` parses the request and invokes the application dispatcher. Multi-worker scaling is enabled via `HTTP_WORKERS` (`SO_REUSEPORT` / cluster workers).
+- **TypeScript (`@tarvajs/runtime`):** On Node.js, `uWebSockets.js` (with fallback to `node:http`) handles socket I/O and copies the request into an immutable `TarvaRequest`. On Bun (and Bun AOT binaries), Zig-powered `Bun.serve()` parses the request and invokes the application dispatcher. Multi-worker scaling is enabled via `HTTP_WORKERS` (`SO_REUSEPORT` / cluster workers).
 
 ### 2. Scope Binding & Request ID
 

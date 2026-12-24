@@ -5,7 +5,7 @@ import {
   maintenanceMode,
   type MaintenanceModeOptions,
   type Middleware,
-} from "@tarva/core";
+} from "@tarvajs/core";
 
 export const DEFAULT_MAINTENANCE_RELATIVE_PATH = path.join("storage", "framework", "down");
 
@@ -79,7 +79,7 @@ export function deleteMaintenanceFile(filePath: string): boolean {
 /**
  * File-backed Tarva maintenance middleware that reads the atomic JSON maintenance file
  * created by the `down` console command and delegates request handling directly to
- * `@tarva/core`'s `maintenanceMode(...)` middleware.
+ * `@tarvajs/core`'s `maintenanceMode(...)` middleware.
  */
 export function fileMaintenanceMode(
   filePath: string = DEFAULT_MAINTENANCE_RELATIVE_PATH,

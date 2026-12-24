@@ -86,7 +86,7 @@ Scaffolding a TypeScript project with `tarva new myapp --ts` creates a strict ES
 
 ```text
 myapp/
-├── package.json                     # ESM ("type": "module"), scripts, @tarva/* deps
+├── package.json                     # ESM ("type": "module"), scripts, @tarvajs/* deps
 ├── tsconfig.json                    # strict: true, NodeNext ESM
 ├── .env / .env.example              # Local environment variables & committed template
 ├── .gitignore                       # Ignores node_modules/, dist/, storage/*.db, .env
@@ -112,7 +112,7 @@ myapp/
 
 - **`src/app.ts`**: Exports `async createApp(env: Env = Env.system())`, which opens the database in `DATABASE_URL` and builds the `Application`. Keeping this in a factory lets `src/main.ts`, `src/console.ts` and `test/*.test.ts` start isolated instances with their own `Env.of(...)` values.
 - **`src/main.ts`**: Calls `createApp()`, binds the HTTP server via `await app.serve({ host, port })`, and wires `SIGINT` / `SIGTERM` handlers to `running.close()` and `app.close()`.
-- **`test/`**: Uses `node:test`, `node:assert/strict`, and `@tarva/testing`'s `TestClient` so the exact same test suite runs under both `node --test` and `bun test`.
+- **`test/`**: Uses `node:test`, `node:assert/strict`, and `@tarvajs/testing`'s `TestClient` so the exact same test suite runs under both `node --test` and `bun test`.
 
 The app's own files are imported with their real extension, `./app.ts`. Node.js runs TypeScript directly and does not look for `app.ts` when it is asked for `app.js`; `tsc` writes `.js` into the compiled output (`rewriteRelativeImportExtensions`).
 
@@ -122,19 +122,19 @@ Bun's `--compile --bytecode` AOT compiler optimizes CommonJS bytecode snapshots 
 
 ### TypeScript Workspace Packages
 
-Tarva TypeScript ships as focused `@tarva/*` packages:
+Tarva TypeScript ships as focused `@tarvajs/*` packages:
 
 | Package | Responsibility |
 |---|---|
-| `@tarva/core` | `Application`, `Env`, `Config`, `ServiceKey`, `Current`, `Context`, `Router`, `MiddlewareRegistry`, `TarvaRequest`, `TarvaResponse`, `Cookie`, `Redirect`, `Http` outbound client, `Datastar`, `CpuPool`, `Logger`, production middleware (`handleCors`, `trustProxies`, `trustHosts`, `securityHeaders`, `maintenanceMode`, `healthCheck`, `ByteRanges`) |
-| `@tarva/runtime` | Runtime detection (`runtimeInfo()`) and `defaultServer()` factory selecting Node.js or Bun adapters automatically |
-| `@tarva/runtime-node` | `uWebSockets.js` server, `node:http` fallback, cluster worker coordinator, and Node SQL drivers |
-| `@tarva/runtime-bun` | `Bun.serve()` adapter (with multi-worker `reusePort`) and native Bun SQL drivers |
-| `@tarva/database` | `Database`, `QueryBuilder`, `defineModel`, `defineQueries`, `Schema`, migrations, seeders, optimistic locking |
-| `@tarva/security` | `Session`, `startSession`, `preventRequestForgery`, `Auth`, `authenticate`, `redirectIfAuthenticated`, `requireTwoFactor`, `Passport`, `passportGuard`, `requireScopes`, `Oidc`, `Totp`, `Crypto`, post-quantum crypto, `Validation`, `defineFormRequest`, `verifyWebhookSignature` |
-| `@tarva/async` | `Cache`, `EventDispatcher`, `Queue`, `SqsQueue`, `Redis`, `Scheduler`, `Storage`, `S3Disk`, `Mail`, `Workflows`, `Tracer`, `OpenApiGenerator`, `WayfinderGenerator` |
-| `@tarva/ui` | `Kit` server-rendered UI components, `html` tagged template escaping, `Inertia`, `inertiaMiddleware`, `TarvaDashboard`, `UiAssets`, `i18n` (`setLocale`) |
-| `@tarva/testing` | `TestClient`, `TestResponse`, `AssertableJson`, database assertion helpers |
+| `@tarvajs/core` | `Application`, `Env`, `Config`, `ServiceKey`, `Current`, `Context`, `Router`, `MiddlewareRegistry`, `TarvaRequest`, `TarvaResponse`, `Cookie`, `Redirect`, `Http` outbound client, `Datastar`, `CpuPool`, `Logger`, production middleware (`handleCors`, `trustProxies`, `trustHosts`, `securityHeaders`, `maintenanceMode`, `healthCheck`, `ByteRanges`) |
+| `@tarvajs/runtime` | Runtime detection (`runtimeInfo()`) and `defaultServer()` factory selecting Node.js or Bun adapters automatically |
+| `@tarvajs/runtime-node` | `uWebSockets.js` server, `node:http` fallback, cluster worker coordinator, and Node SQL drivers |
+| `@tarvajs/runtime-bun` | `Bun.serve()` adapter (with multi-worker `reusePort`) and native Bun SQL drivers |
+| `@tarvajs/database` | `Database`, `QueryBuilder`, `defineModel`, `defineQueries`, `Schema`, migrations, seeders, optimistic locking |
+| `@tarvajs/security` | `Session`, `startSession`, `preventRequestForgery`, `Auth`, `authenticate`, `redirectIfAuthenticated`, `requireTwoFactor`, `Passport`, `passportGuard`, `requireScopes`, `Oidc`, `Totp`, `Crypto`, post-quantum crypto, `Validation`, `defineFormRequest`, `verifyWebhookSignature` |
+| `@tarvajs/async` | `Cache`, `EventDispatcher`, `Queue`, `SqsQueue`, `Redis`, `Scheduler`, `Storage`, `S3Disk`, `Mail`, `Workflows`, `Tracer`, `OpenApiGenerator`, `WayfinderGenerator` |
+| `@tarvajs/ui` | `Kit` server-rendered UI components, `html` tagged template escaping, `Inertia`, `inertiaMiddleware`, `TarvaDashboard`, `UiAssets`, `i18n` (`setLocale`) |
+| `@tarvajs/testing` | `TestClient`, `TestResponse`, `AssertableJson`, database assertion helpers |
 
 ## Generating Files with the CLI
 

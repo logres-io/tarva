@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { Current, ServiceKey, type Middleware } from "@tarva/core";
+import { Current, ServiceKey, type Middleware } from "@tarvajs/core";
 import type {
   SqlDialect,
   SqlDriver,

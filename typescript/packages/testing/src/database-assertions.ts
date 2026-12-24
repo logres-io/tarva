@@ -3,8 +3,8 @@ export type SqlValueLike = string | number | bigint | boolean | Uint8Array | Dat
 export type SqlRowLike = Record<string, unknown>;
 
 /**
- * Structural SQL executor interface matching `@tarva/database`'s `Database` and `SqlExecutor`
- * without introducing a circular package dependency between `@tarva/testing` and `@tarva/database`.
+ * Structural SQL executor interface matching `@tarvajs/database`'s `Database` and `SqlExecutor`
+ * without introducing a circular package dependency between `@tarvajs/testing` and `@tarvajs/database`.
  */
 export interface SqlExecutorLike {
   readonly dialect: SqlDialectLike;

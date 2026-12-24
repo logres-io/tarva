@@ -1,4 +1,4 @@
-import { Current, ServiceKey } from "@tarva/core";
+import { Current, ServiceKey } from "@tarvajs/core";
 import { escapeHtml, rawHtml, type SafeHtml } from "./html.js";
 
 export type CanonicalMode = "none" | "current_url" | "explicit";

@@ -16,8 +16,8 @@ import {
   UploadedFile,
   ValidationException,
   encodeMultipartFormData,
-} from "@tarva/core";
-import { openSqlite } from "@tarva/runtime";
+} from "@tarvajs/core";
+import { openSqlite } from "@tarvajs/runtime";
 import {
   AuthSession,
   CookieCipher,
@@ -46,10 +46,10 @@ import {
   validate,
   validateAsync,
   type CustomerPrincipal,
-} from "@tarva/security";
-import { TestClient } from "@tarva/testing";
+} from "@tarvajs/security";
+import { TestClient } from "@tarvajs/testing";
 
-describe("@tarva/security — Cookies, Sessions, Auth, Password Reset, Email Verification, Social OAuth & Validation Parity", () => {
+describe("@tarvajs/security — Cookies, Sessions, Auth, Password Reset, Email Verification, Social OAuth & Validation Parity", () => {
   describe("encryptCookies & CookieCipher (anti-cookie-swapping)", () => {
     it("encrypts outgoing cookies, decrypts incoming cookies, honors except, and blocks cookie swapping & tampering", async () => {
       const oldKey = Encrypter.generateKey();

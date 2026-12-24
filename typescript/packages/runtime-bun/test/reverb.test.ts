@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { TarvaResponse } from "@tarva/core";
+import { TarvaResponse } from "@tarvajs/core";
 import {
   ReverbHub,
   createBunServer,
   createReverbServer,
-} from "@tarva/runtime-bun";
+} from "@tarvajs/runtime-bun";
 
 const isBun = typeof (globalThis as Record<string, unknown>)["Bun"] !== "undefined";
 
@@ -121,7 +121,7 @@ class WsTestClient {
   }
 }
 
-describe("@tarva/runtime-bun Reverb / Pusher Protocol v7 live WebSocket server", () => {
+describe("@tarvajs/runtime-bun Reverb / Pusher Protocol v7 live WebSocket server", () => {
   it("supports full Pusher Protocol v7 lifecycle over native Bun.serve WebSockets", async () => {
     if (!isBun) return;
 

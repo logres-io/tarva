@@ -5,7 +5,7 @@ lead: Define version-controlled cron schedules in code with fluent cadences, tim
 
 ## Defining Scheduled Tasks
 
-Instead of maintaining fragile crontab entries across servers, declare recurring work directly in application code. Tarva Java binds a `Schedule` service via `Schedule.KEY` (supporting callbacks, queued jobs, and shell commands), while Tarva TypeScript provides `Scheduler` in `@tarva/async`.
+Instead of maintaining fragile crontab entries across servers, declare recurring work directly in application code. Tarva Java binds a `Schedule` service via `Schedule.KEY` (supporting callbacks, queued jobs, and shell commands), while Tarva TypeScript provides `Scheduler` in `@tarvajs/async`.
 
 :::tabs
 ```java Java 27
@@ -35,7 +35,7 @@ Application app = Application.configure(env)
     .build();
 ```
 ```ts TypeScript
-import { Scheduler } from "@tarva/async";
+import { Scheduler } from "@tarvajs/async";
 
 const scheduler = new Scheduler(cache);
 
@@ -181,7 +181,7 @@ scheduler
 
 ### CLI Commands (`schedule:run`, `schedule:work`, `schedule:list`)
 
-Both Java (`tarva-console`) and TypeScript (`@tarva/console`) ship `schedule:run`, `schedule:work`, and `schedule:list`:
+Both Java (`tarva-console`) and TypeScript (`@tarvajs/console`) ship `schedule:run`, `schedule:work`, and `schedule:list`:
 
 ```bash
 # Single cron entry executed every minute:
@@ -235,7 +235,7 @@ app.run(() -> {
 });
 ```
 ```ts TypeScript
-import { MemoryCacheStore, Scheduler } from "@tarva/async";
+import { MemoryCacheStore, Scheduler } from "@tarvajs/async";
 
 const ran: string[] = [];
 const scheduler = new Scheduler(new MemoryCacheStore());

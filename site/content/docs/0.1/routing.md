@@ -29,7 +29,7 @@ public final class Web {
 }
 ```
 ```ts TypeScript
-import { TarvaResponse, type Router } from "@tarva/core";
+import { TarvaResponse, type Router } from "@tarvajs/core";
 
 export function registerWebRoutes(router: Router): void {
   router.get("/", () => TarvaResponse.html("<h1>Welcome to Tarva</h1>")).name("home");
@@ -341,7 +341,7 @@ if (!Urls.hasValidSignature(request)) {
 ```
 
 :::note Signed URLs in TypeScript
-In TypeScript, use `@tarva/security`'s `SignedUrl` helper (bound to `APP_KEY`) to sign permanent or expiring URLs and verify incoming requests with constant-time HMAC-SHA256 checks (`SignedUrl.sign(...)`, `SignedUrl.temporarySign(...)`, `SignedUrl.verify(...)`).
+In TypeScript, use `@tarvajs/security`'s `SignedUrl` helper (bound to `APP_KEY`) to sign permanent or expiring URLs and verify incoming requests with constant-time HMAC-SHA256 checks (`SignedUrl.sign(...)`, `SignedUrl.temporarySign(...)`, `SignedUrl.verify(...)`).
 :::
 
 ## Rate Limiting, Payload Limits & Timeouts
@@ -357,7 +357,7 @@ router.post("/api/exports", Exports::create)
     .timeout(Duration.ofSeconds(15)); // 15s cap -> 504 if exceeded
 ```
 ```ts TypeScript
-import { concurrencyLimit, throttle } from "@tarva/async";
+import { concurrencyLimit, throttle } from "@tarvajs/async";
 
 router
   .post("/api/exports", createExport)
@@ -390,8 +390,8 @@ OpenApiGenerator spec = OpenApiGenerator.create("Billing API", "1.0.0")
 router.get("/openapi.json", spec.handler(app));
 ```
 ```ts TypeScript
-import { OpenApiGenerator, WayfinderGenerator } from "@tarva/async";
-import { TarvaResponse } from "@tarva/core";
+import { OpenApiGenerator, WayfinderGenerator } from "@tarvajs/async";
+import { TarvaResponse } from "@tarvajs/core";
 
 // Generate typed TypeScript route helpers from the compiled RouteTable:
 const tsHelpers = WayfinderGenerator.generate(app.routes());
@@ -408,7 +408,7 @@ router.get("/openapi.json", () => TarvaResponse.json(spec));
 
 ## Inspecting Registered Routes (`route:list`)
 
-Inspect every compiled route's HTTP methods, URI, name, and middleware stack in both Java (`tarva-console`) and TypeScript (`@tarva/console`):
+Inspect every compiled route's HTTP methods, URI, name, and middleware stack in both Java (`tarva-console`) and TypeScript (`@tarvajs/console`):
 
 ```sh
 ./tarva route:list

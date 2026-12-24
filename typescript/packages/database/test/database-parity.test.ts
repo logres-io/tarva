@@ -6,7 +6,7 @@ import {
   HttpException,
   TarvaRequest,
   TarvaResponse,
-} from "@tarva/core";
+} from "@tarvajs/core";
 import {
   DB,
   DB_KEY,
@@ -21,7 +21,7 @@ import {
   withStickyScope,
   type ColumnCipher,
   type SqlRow,
-} from "@tarva/database";
+} from "@tarvajs/database";
 import { createMockDriver, openTestSqlite } from "./_sqlite-helper.ts";
 
 describe("1. Read/Write Stickiness (DB_STICKY) & Deadlock Retry", () => {

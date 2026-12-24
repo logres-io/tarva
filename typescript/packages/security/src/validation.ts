@@ -3,8 +3,8 @@ import {
   UploadedFile,
   ValidationException,
   type TarvaRequest,
-} from "@tarva/core";
-import type { Database, SqlValue } from "@tarva/database";
+} from "@tarvajs/core";
+import type { Database, SqlValue } from "@tarvajs/database";
 
 export type FieldRuleResult<T = unknown> =
   | { ok: true; value: T; exclude?: boolean }

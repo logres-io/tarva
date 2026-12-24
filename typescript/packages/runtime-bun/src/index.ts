@@ -1,4 +1,4 @@
-import type { ServerFactory } from "@tarva/core";
+import type { ServerFactory } from "@tarvajs/core";
 import { BunServerAdapter } from "./bun-server.js";
 
 export {
@@ -70,7 +70,7 @@ export {
   type TransferResult,
   type WorkerCountSpec,
   type WorkerRole,
-} from "@tarva/core";
+} from "@tarvajs/core";
 
 export interface RuntimeInfo {
   readonly runtime: "node" | "bun";

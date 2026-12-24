@@ -56,7 +56,7 @@ func TestDiscoverStandaloneAndSubproject(t *testing.T) {
 
 func TestDiscoverTypeScriptProject(t *testing.T) {
 	root := t.TempDir()
-	write(t, filepath.Join(root, "package.json"), `{"name":"ts-app","tarva":{"runtime":"node"},"dependencies":{"@tarva/core":"^0.1.0"}}`)
+	write(t, filepath.Join(root, "package.json"), `{"name":"ts-app","tarva":{"runtime":"node"},"dependencies":{"@tarvajs/core":"^0.1.0"}}`)
 	nested := filepath.Join(root, "src", "routes")
 	if err := os.MkdirAll(nested, 0o755); err != nil {
 		t.Fatal(err)
@@ -97,5 +97,13 @@ func write(t *testing.T, path, content string) {
 	}
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDiscoverTypeScriptProjectWithTheOldScope(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "package.json"), `{"dependencies":{"@tarva/core":"^0.1.0"}}`)
+	if p, err := Discover(root); err != nil || !p.IsTypeScript() {
+		t.Fatalf("Discover() = %+v, %v; want a TypeScript project", p, err)
 	}
 }

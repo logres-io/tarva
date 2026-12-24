@@ -5,7 +5,7 @@ lead: Build React, Vue 3, or Svelte 5 single-page applications backed by server 
 
 ## Middleware & Root Setup
 
-Inertia lets you build modern React, Vue 3, or Svelte 5 frontends without writing a separate REST or GraphQL API. Both Tarva Java (`dev.tarva.inertia`) and Tarva TypeScript (`@tarva/ui`) implement the Inertia v3 server protocol:
+Inertia lets you build modern React, Vue 3, or Svelte 5 frontends without writing a separate REST or GraphQL API. Both Tarva Java (`dev.tarva.inertia`) and Tarva TypeScript (`@tarvajs/ui`) implement the Inertia v3 server protocol:
 
 - Initial HTML root document with `Vary: X-Inertia` and embedded page JSON
 - `X-Inertia: true` JSON visits on client navigation
@@ -37,8 +37,8 @@ var app = Application.configure(env)
     .build();
 ```
 ```ts TypeScript
-import { inertiaMount } from "@tarva/core";
-import { inertiaMiddleware, type InertiaPage } from "@tarva/ui";
+import { inertiaMount } from "@tarvajs/core";
+import { inertiaMiddleware, type InertiaPage } from "@tarvajs/ui";
 
 router.use(
   inertiaMiddleware({
@@ -115,7 +115,7 @@ router.get("/dashboard", req -> Inertia.render("Dashboard",
     "auth.canCreate", Auth.can(User.class, Abilities.CREATE_PROJECT)));
 ```
 ```ts TypeScript
-import { Inertia } from "@tarva/ui";
+import { Inertia } from "@tarvajs/ui";
 
 router.get("/projects/{id}", async (req) => {
   const project = await projects.findOrFail(Number(req.param("id")));
@@ -166,7 +166,7 @@ router.get("/projects", req -> {
 });
 ```
 ```ts TypeScript
-import { Inertia } from "@tarva/ui";
+import { Inertia } from "@tarvajs/ui";
 
 router.get("/projects", async (req) => {
   const page = Number(req.query("page") ?? 1);
@@ -207,7 +207,7 @@ Both Java (`InertiaMiddleware`) and TypeScript (`inertiaMiddleware`) support sha
 
 ## Asset Versioning & Server-Side Rendering (SSR)
 
-Both Java (`Vite.current().version()`) and TypeScript (`new Vite(...).version()` from `@tarva/ui`) compute a deterministic manifest hash for `X-Inertia-Version` (or accept a custom version function/string). When an Inertia `GET` request sends a stale `X-Inertia-Version`, Tarva reflashes session data and responds with `409 Conflict` and `X-Inertia-Location`.
+Both Java (`Vite.current().version()`) and TypeScript (`new Vite(...).version()` from `@tarvajs/ui`) compute a deterministic manifest hash for `X-Inertia-Version` (or accept a custom version function/string). When an Inertia `GET` request sends a stale `X-Inertia-Version`, Tarva reflashes session data and responds with `409 Conflict` and `X-Inertia-Location`.
 
 Both stacks also ship `InertiaSsr` with automatic CSR fallback:
 
@@ -227,7 +227,7 @@ router.get("/_inertia/devtools", devTools.handler());
 
 ## Testing Inertia Responses
 
-Both `tarva-testing` and `@tarva/testing` inspect Inertia pages seamlessly whether the response came from a full HTML initial visit or an `X-Inertia: true` JSON visit:
+Both `tarva-testing` and `@tarvajs/testing` inspect Inertia pages seamlessly whether the response came from a full HTML initial visit or an `X-Inertia: true` JSON visit:
 
 :::tabs
 ```java Java 27

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Application, Env, TarvaResponse } from "@tarva/core";
-import { TestClient } from "@tarva/testing";
-import { Head, HeadConfig, HeadTag, SafeHtml, escapeJsonForScript } from "@tarva/ui";
+import { Application, Env, TarvaResponse } from "@tarvajs/core";
+import { TestClient } from "@tarvajs/testing";
+import { Head, HeadConfig, HeadTag, SafeHtml, escapeJsonForScript } from "@tarvajs/ui";
 
-describe("@tarva/ui — Head Builder, HeadConfig, HeadTag, XSS & JSON-LD escaping", () => {
+describe("@tarvajs/ui — Head Builder, HeadConfig, HeadTag, XSS & JSON-LD escaping", () => {
   it("renders title, titleTemplate, description, canonical, Open Graph, Twitter, meta, link, and JSON-LD", () => {
     const head = Head.create()
       .title("Pricing")

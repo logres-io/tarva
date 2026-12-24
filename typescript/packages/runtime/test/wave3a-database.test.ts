@@ -8,8 +8,8 @@ import {
   defineSeeder,
   type SeederContext,
   type SqlRow,
-} from "@tarva/database";
-import { openSqlite } from "@tarva/runtime";
+} from "@tarvajs/database";
+import { openSqlite } from "@tarvajs/runtime";
 import {
   DatabaseAssertions,
   DatabaseTransactions,
@@ -21,9 +21,9 @@ import {
   assertNotSoftDeleted,
   assertSoftDeleted,
   databaseTransactions,
-} from "@tarva/testing";
+} from "@tarvajs/testing";
 
-describe("@tarva/database & @tarva/testing — Wave 3A: SQL loadAggregates, QueryBuilder parity, Seeders, and DB test helpers", () => {
+describe("@tarvajs/database & @tarvajs/testing — Wave 3A: SQL loadAggregates, QueryBuilder parity, Seeders, and DB test helpers", () => {
   it("executes SQL-level GROUP BY queries in loadAggregates (respecting soft deletes) instead of loading related rows", async () => {
     const db = await openSqlite(":memory:");
     try {

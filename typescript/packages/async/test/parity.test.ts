@@ -3,8 +3,8 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import net from "node:net";
 import { describe, it } from "node:test";
-import { fixedClock } from "@tarva/core";
-import { openSqlite } from "@tarva/runtime";
+import { fixedClock } from "@tarvajs/core";
+import { openSqlite } from "@tarvajs/runtime";
 import {
   BroadcastManager,
   DatabaseNotificationChannel,
@@ -28,7 +28,7 @@ import {
   SqsQueueDriver,
   presignAwsUrl,
   signAwsRequest,
-} from "@tarva/async";
+} from "@tarvajs/async";
 
 async function findFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -89,7 +89,7 @@ async function startTempRedis(): Promise<{ port: number; stop(): Promise<void> }
   return null;
 }
 
-describe("@tarva/async — Redis, AWS SigV4, S3/R2, SMTP/Resend/SES, Notifications, SQS", () => {
+describe("@tarvajs/async — Redis, AWS SigV4, S3/R2, SMTP/Resend/SES, Notifications, SQS", () => {
   it("runs RedisClient, RedisCacheStore, semaphores, RedisQueueDriver, RedisSessionStore, and RedisBroadcaster against live Redis", async (t) => {
     const redisSrv = await startTempRedis();
     if (!redisSrv) {

@@ -406,7 +406,7 @@ export class Application {
   }
 
   /**
-   * Starts the configured HTTP server (`@tarva/runtime` → uWebSockets.js on Node, Bun.serve on Bun).
+   * Starts the configured HTTP server (`@tarvajs/runtime` → uWebSockets.js on Node, Bun.serve on Bun).
    * Respects `options.workers` or `HTTP_WORKERS` (`1`, `N`, or `"auto"`).
    * In a dedicated queue worker process (`TARVA_WORKER_ROLE=queue`), skips binding HTTP cleanly.
    */

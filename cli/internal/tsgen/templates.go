@@ -81,7 +81,7 @@ func makeModel(p *project, o options) error {
 			fmt.Fprintf(&casts, "    %s: %q,\n", f.name, kind.cast)
 		}
 	}
-	if err := p.write(modelFile(name), fmt.Sprintf(`import { defineModel, type SqlRow } from "@tarva/database";
+	if err := p.write(modelFile(name), fmt.Sprintf(`import { defineModel, type SqlRow } from "@tarvajs/database";
 
 export interface %[1]s extends SqlRow {
   readonly id: number;
@@ -177,7 +177,7 @@ func writeMigration(p *project, name, body string) error {
 		id = now.Format("2006_01_02_150405") + "_" + name
 	}
 	constant := naming.Camel(name)
-	if err := p.write("src/database/migrations/"+id+".ts", fmt.Sprintf(`import type { Migration } from "@tarva/database";
+	if err := p.write("src/database/migrations/"+id+".ts", fmt.Sprintf(`import type { Migration } from "@tarvajs/database";
 
 export const %s: Migration = {
   id: %q,
@@ -240,7 +240,7 @@ func writeInput(p *project, name string, fields []field) error {
 	for _, f := range fields {
 		fmt.Fprintf(&rules, "    %s: %s,\n", f.name, fieldTypes[f.kind].rule)
 	}
-	return p.write(inputFile(name), fmt.Sprintf(`import { Rules, defineFormRequest } from "@tarva/security";
+	return p.write(inputFile(name), fmt.Sprintf(`import { Rules, defineFormRequest } from "@tarvajs/security";
 
 export const %s = defineFormRequest({
   // Say who may send this. Until then everyone gets a 403.
@@ -261,7 +261,7 @@ func makeHandler(p *project, o options) error {
 	path := naming.Kebab(name)
 	if !o.flags["resource"] && o.values["model"] == "" {
 		p.res.Next = append(p.res.Next, fmt.Sprintf("Add the route in src/app.ts: r.get(\"/%s\", %s)", path, constant))
-		return p.write(file, fmt.Sprintf(`import { TarvaResponse, type Handler } from "@tarva/core";
+		return p.write(file, fmt.Sprintf(`import { TarvaResponse, type Handler } from "@tarvajs/core";
 
 export const %s: Handler = async (req) => {
   return TarvaResponse.json({ path: req.path });
@@ -271,7 +271,7 @@ export const %s: Handler = async (req) => {
 	p.res.Next = append(p.res.Next, fmt.Sprintf("Add the routes in src/app.ts: r.apiResource(%q, %s)", path, constant))
 	model := o.values["model"]
 	if model == "" {
-		return p.write(file, fmt.Sprintf(`import { HttpException, TarvaResponse, type ResourceController } from "@tarva/core";
+		return p.write(file, fmt.Sprintf(`import { HttpException, TarvaResponse, type ResourceController } from "@tarvajs/core";
 
 export const %s: ResourceController = {
   async index() {
@@ -306,7 +306,7 @@ export const %s: ResourceController = {
 			return err
 		}
 	}
-	return p.write(file, fmt.Sprintf(`import { TarvaResponse, type ResourceController, type TarvaRequest } from "@tarva/core";
+	return p.write(file, fmt.Sprintf(`import { TarvaResponse, type ResourceController, type TarvaRequest } from "@tarvajs/core";
 import { %[2]s } from "../models/%[3]s%[4]s";
 import { %[5]s } from "../requests/%[6]s%[4]s";
 
@@ -342,7 +342,7 @@ func makeMiddleware(p *project, o options) error {
 	}
 	constant := naming.Camel(name)
 	p.res.Next = append(p.res.Next, fmt.Sprintf("Add it in src/app.ts: m.append(%s), or .middleware(%s) on a route", constant, constant))
-	return p.write("src/middleware/"+naming.Kebab(name)+".ts", fmt.Sprintf(`import type { MiddlewareFn } from "@tarva/core";
+	return p.write("src/middleware/"+naming.Kebab(name)+".ts", fmt.Sprintf(`import type { MiddlewareFn } from "@tarvajs/core";
 
 export const %s: MiddlewareFn = async (request, next) => {
   return next(request);
@@ -356,7 +356,7 @@ func makeJob(p *project, o options) error {
 		return err
 	}
 	p.res.Next = append(p.res.Next, fmt.Sprintf("Register it where you make the QueueManager: queue.register(%s)", naming.Camel(name)))
-	return p.write("src/jobs/"+naming.Kebab(name)+".ts", fmt.Sprintf(`import type { JobHandler } from "@tarva/async";
+	return p.write("src/jobs/"+naming.Kebab(name)+".ts", fmt.Sprintf(`import type { JobHandler } from "@tarvajs/async";
 
 export interface %[1]sPayload {
   readonly id: number;
@@ -378,7 +378,7 @@ func makeMail(p *project, o options) error {
 	if err != nil {
 		return err
 	}
-	return p.write("src/mail/"+naming.Kebab(name)+".ts", fmt.Sprintf("import type { MailMessage } from \"@tarva/async\";\nimport { html } from \"@tarva/ui\";\n\n"+`/** Send it with a Mailer: mailer.send(%[1]s("ada@example.com", "Ada")). */
+	return p.write("src/mail/"+naming.Kebab(name)+".ts", fmt.Sprintf("import type { MailMessage } from \"@tarvajs/async\";\nimport { html } from \"@tarvajs/ui\";\n\n"+`/** Send it with a Mailer: mailer.send(%[1]s("ada@example.com", "Ada")). */
 export function %[1]s(to: string, name: string): MailMessage {
   return {
     to: [to],
@@ -419,7 +419,7 @@ func makeNotification(p *project, o options) error {
 		channels = append(channels, `"slack"`)
 		fmt.Fprintf(&methods, "    toSlack: () => ({ text: %q }),\n", words(name)+".")
 	}
-	return p.write("src/notifications/"+naming.Kebab(name)+".ts", fmt.Sprintf(`import type { Notification } from "@tarva/async";
+	return p.write("src/notifications/"+naming.Kebab(name)+".ts", fmt.Sprintf(`import type { Notification } from "@tarvajs/async";
 
 export function %s(id: number): Notification {
   return {
@@ -465,7 +465,7 @@ func writePolicy(p *project, name, model string) error {
 	}
 	function := "register" + name
 	p.res.Next = append(p.res.Next, fmt.Sprintf("Call %s(gate) where you make the Gate", function))
-	return p.write("src/policies/"+naming.Kebab(name)+".ts", fmt.Sprintf(`import type { Gate, Principal } from "@tarva/security";
+	return p.write("src/policies/"+naming.Kebab(name)+".ts", fmt.Sprintf(`import type { Gate, Principal } from "@tarvajs/security";
 import type { %[1]s } from "../models/%[2]s%[3]s";
 
 /** Check it with gate.authorize("%[4]s.update", record), which answers 403 to everyone else. */
@@ -495,7 +495,7 @@ func makeCommand(p *project, o options) error {
 	}
 	file := naming.Kebab(strings.TrimSuffix(name, "Command"))
 	constant := naming.Camel(name)
-	if err := p.write("src/commands/"+file+".ts", fmt.Sprintf(`import type { ConsoleCommand } from "@tarva/console";
+	if err := p.write("src/commands/"+file+".ts", fmt.Sprintf(`import type { ConsoleCommand } from "@tarvajs/console";
 
 export const %s: ConsoleCommand = {
   name: %q,
@@ -535,10 +535,10 @@ describe(%q, () => {
 	}
 	setup, app := `import { testApp } from "./support`+p.ext+`";`, "testApp()"
 	if !p.exists("test/support.ts") {
-		setup, app = `import { Env } from "@tarva/core";`+"\n"+`import { createApp } from "../src/app`+p.ext+`";`, `createApp(Env.of({ APP_ENV: "testing" }))`
+		setup, app = `import { Env } from "@tarvajs/core";`+"\n"+`import { createApp } from "../src/app`+p.ext+`";`, `createApp(Env.of({ APP_ENV: "testing" }))`
 	}
 	return p.write(file, fmt.Sprintf(`import { describe, it } from "node:test";
-import { TestClient } from "@tarva/testing";
+import { TestClient } from "@tarvajs/testing";
 %s
 
 describe(%q, () => {
@@ -587,7 +587,7 @@ func makeFactory(p *project, o options) error {
 	if !strings.Contains(values.String(), "n}") && !strings.Contains(values.String(), ": n,") {
 		argument = ""
 	}
-	return p.write("src/database/factories/"+naming.Kebab(name)+".ts", fmt.Sprintf(`import { defineFactory } from "@tarva/database";
+	return p.write("src/database/factories/"+naming.Kebab(name)+".ts", fmt.Sprintf(`import { defineFactory } from "@tarvajs/database";
 import { %[1]s } from "../../models/%[2]s%[3]s";
 
 export const %[4]s = defineFactory(%[1]s, (%[5]s) => ({
@@ -601,7 +601,7 @@ func makeSeeder(p *project, o options) error {
 		return err
 	}
 	constant := naming.Camel(name)
-	if err := p.write("src/database/seeders/"+naming.Kebab(name)+".ts", fmt.Sprintf(`import { defineSeeder } from "@tarva/database";
+	if err := p.write("src/database/seeders/"+naming.Kebab(name)+".ts", fmt.Sprintf(`import { defineSeeder } from "@tarvajs/database";
 
 export const %s = defineSeeder(%q, async () => {
   // Create rows here, for example with a factory: await postFactory.count(10).createMany();
@@ -618,7 +618,7 @@ func makeQueries(p *project, o options) error {
 	if err != nil {
 		return err
 	}
-	return p.write("src/queries/"+naming.Kebab(name)+".ts", fmt.Sprintf(`import { defineQueries, sqlQuery } from "@tarva/database";
+	return p.write("src/queries/"+naming.Kebab(name)+".ts", fmt.Sprintf(`import { defineQueries, sqlQuery } from "@tarvajs/database";
 
 /** Each query binds its :names as parameters: await %[1]s.one({ value: 1 }). */
 export const %[1]s = defineQueries({
@@ -636,7 +636,7 @@ func makeProvider(p *project, o options) error {
 	}
 	constant := naming.Camel(name)
 	p.res.Next = append(p.res.Next, fmt.Sprintf("Add it in src/app.ts: .withProvider(%s)", constant))
-	return p.write("src/providers/"+naming.Kebab(name)+".ts", fmt.Sprintf(`import type { ServiceProvider } from "@tarva/core";
+	return p.write("src/providers/"+naming.Kebab(name)+".ts", fmt.Sprintf(`import type { ServiceProvider } from "@tarvajs/core";
 
 export const %s: ServiceProvider = {
   register(builder) {

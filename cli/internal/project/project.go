@@ -85,7 +85,7 @@ func Discover(startDir string) (*Project, error) {
 		return &Project{Kind: "blood", BloodEntry: entry, Dir: bloodDir}, nil
 	}
 
-	return nil, fmt.Errorf("not inside a Tarva project (no build.gradle.kts, @tarva/* package.json or Tarva package.blood found above %s)", abs)
+	return nil, fmt.Errorf("not inside a Tarva project (no build.gradle.kts, @tarvajs/* package.json or Tarva package.blood found above %s)", abs)
 }
 
 var (
@@ -108,6 +108,11 @@ func findBloodDir(start string) (string, string) {
 	}
 }
 
+// isTarvaPackage also accepts the scope that projects made with 0.8.0 or earlier use.
+func isTarvaPackage(name string) bool {
+	return strings.HasPrefix(name, "@tarvajs/") || strings.HasPrefix(name, "@tarva/")
+}
+
 func findTypeScriptDir(start string) (string, string) {
 	dir := start
 	for {
@@ -123,14 +128,14 @@ func findTypeScriptDir(start string) (string, string) {
 			if json.Unmarshal(raw, &parsed) == nil {
 				hasTarva := false
 				for k := range parsed.Dependencies {
-					if strings.HasPrefix(k, "@tarva/") {
+					if isTarvaPackage(k) {
 						hasTarva = true
 						break
 					}
 				}
 				if !hasTarva {
 					for k := range parsed.DevDependencies {
-						if strings.HasPrefix(k, "@tarva/") {
+						if isTarvaPackage(k) {
 							hasTarva = true
 							break
 						}

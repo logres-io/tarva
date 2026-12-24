@@ -8,7 +8,7 @@ import {
   type Application,
   type Config,
   type TarvaRequest,
-} from "@tarva/core";
+} from "@tarvajs/core";
 import { constantTimeEquals } from "./crypto.js";
 import { Session } from "./session.js";
 

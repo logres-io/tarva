@@ -7,8 +7,8 @@ import {
   type Middleware,
   type ScopeFrame,
   type TarvaRequest,
-} from "@tarva/core";
-import { Schema, type Database } from "@tarva/database";
+} from "@tarvajs/core";
+import { Schema, type Database } from "@tarvajs/database";
 
 export interface CacheLock {
   readonly key: string;

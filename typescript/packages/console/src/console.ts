@@ -1,7 +1,7 @@
 import path from "node:path";
-import type { Application, MaintenanceMode } from "@tarva/core";
-import type { Database, DatabaseSeeders, Migration, Migrator, SeederInput } from "@tarva/database";
-import type { QueueManager, Scheduler } from "@tarva/async";
+import type { Application, MaintenanceMode } from "@tarvajs/core";
+import type { Database, DatabaseSeeders, Migration, Migrator, SeederInput } from "@tarvajs/database";
+import type { QueueManager, Scheduler } from "@tarvajs/async";
 import { createBuiltInCommands } from "./commands.js";
 import { DEFAULT_MAINTENANCE_RELATIVE_PATH } from "./maintenance.js";
 import { ConsoleOutput, type ConsoleWriter } from "./output.js";

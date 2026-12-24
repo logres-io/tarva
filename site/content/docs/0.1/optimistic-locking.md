@@ -57,7 +57,7 @@ public record Account(
     Instant updatedAt) {}
 ```
 ```ts TypeScript
-import { defineModel } from "@tarva/database";
+import { defineModel } from "@tarvajs/database";
 
 export interface Account {
   readonly id: number;
@@ -128,8 +128,8 @@ try {
 }
 ```
 ```ts TypeScript
-import { OptimisticLockException } from "@tarva/database";
-import { TarvaResponse } from "@tarva/core";
+import { OptimisticLockException } from "@tarvajs/database";
+import { TarvaResponse } from "@tarvajs/core";
 
 // Reload -> compute patch -> update, retrying up to maxAttempts (default 3):
 const saved = await Accounts.updateWithRetry(
@@ -184,8 +184,8 @@ public Response update(Request req) {
 }
 ```
 ```ts TypeScript
-import { TarvaResponse, type TarvaRequest } from "@tarva/core";
-import { OptimisticLock } from "@tarva/database";
+import { TarvaResponse, type TarvaRequest } from "@tarvajs/core";
+import { OptimisticLock } from "@tarvajs/database";
 
 // GET /accounts/:id — emits ETag: "v3"
 async function show(req: TarvaRequest) {
@@ -237,7 +237,7 @@ void detects_concurrent_modification() {
 }
 ```
 ```ts TypeScript
-import { OptimisticLockException } from "@tarva/database";
+import { OptimisticLockException } from "@tarvajs/database";
 
 const initial = await Accounts.create({ owner: "Ada", balance: 1000 });
 const copyA = await Accounts.findOrFail(initial.id);

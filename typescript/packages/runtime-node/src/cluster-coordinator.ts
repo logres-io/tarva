@@ -6,7 +6,7 @@ import {
   allocateEphemeralPort,
   type RunningServer,
   type ServeOptions,
-} from "@tarva/core";
+} from "@tarvajs/core";
 
 export interface NodeWorkerReadyMessage {
   type?: string;

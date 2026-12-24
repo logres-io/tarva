@@ -8,7 +8,7 @@ lead: First-class NIST FIPS 204 ML-DSA, Ed25519+ML-DSA-65 hybrid signatures, NIS
 Tarva ships post-quantum cryptography out of the box with zero native C/JNI build steps:
 
 - **Java 27 (`dev.tarva.crypto.pq`):** Uses **JDK 27's built-in JCA providers** (JEP 496 `ML-KEM`, JEP 497 `ML-DSA`, and `Ed25519`)—zero external crypto dependencies.
-- **TypeScript (`@tarva/security`):** Uses audited pure-TypeScript **`@noble/post-quantum`** (`ml_dsa44`/`65`/`87`, `ml_kem768`/`1024`) paired with Node/Bun `node:crypto` (`Ed25519` & `AES-256-GCM`), fully compatible with Bun AOT single-file compilation.
+- **TypeScript (`@tarvajs/security`):** Uses audited pure-TypeScript **`@noble/post-quantum`** (`ml_dsa44`/`65`/`87`, `ml_kem768`/`1024`) paired with Node/Bun `node:crypto` (`Ed25519` & `AES-256-GCM`), fully compatible with Bun AOT single-file compilation.
 
 | Algorithm | Standard | Security Level | Java Enum (`SigningAlgorithm` / `KemAlgorithm`) | TypeScript Literal | Use Case |
 |---|---|---|---|---|---|
@@ -61,7 +61,7 @@ SigningKeyPair imported = SigningKeyPair.fromJwk(jwk);
 assertTrue(imported.verify(message, signature));
 ```
 ```ts TypeScript
-import { SigningKeyPair } from "@tarva/security";
+import { SigningKeyPair } from "@tarvajs/security";
 
 // Default algorithm is "Ed25519+ML-DSA-65"; kid is optional:
 const kp = SigningKeyPair.generate("Ed25519+ML-DSA-65", "sig-2026-01");
@@ -107,7 +107,7 @@ SigningKeyRing remoteVerifier = SigningKeyRing.fromJwks(jwks);
 ring = ring.revoke("key-2026-01");
 ```
 ```ts TypeScript
-import { SigningKeyPair, SigningKeyRing } from "@tarva/security";
+import { SigningKeyPair, SigningKeyRing } from "@tarvajs/security";
 
 const k1 = SigningKeyPair.generate("Ed25519+ML-DSA-65", "key-2026-01");
 const k2 = SigningKeyPair.generate("Ed25519+ML-DSA-65", "key-2026-07");
@@ -162,7 +162,7 @@ boolean bytesOk = ExportSigner.verifyBytes(ring, csvBytes, parsed);
 boolean fileOk  = ExportSigner.verifyFile(ring, Path.of("/var/exports/audit-2026.tar.gz"), fileManifest);
 ```
 ```ts TypeScript
-import { ExportSigner, SigningKeyPair, SigningKeyRing } from "@tarva/security";
+import { ExportSigner, SigningKeyPair, SigningKeyRing } from "@tarvajs/security";
 
 const kp   = SigningKeyPair.generate("Ed25519+ML-DSA-65", "exp-2026");
 const ring = new SigningKeyRing(kp);
@@ -223,7 +223,7 @@ PqEnvelope restored = PqEnvelope.fromJson(json);
 byte[] plaintext = restored.open(recipient);
 ```
 ```ts TypeScript
-import { PqEnvelope } from "@tarva/security";
+import { PqEnvelope } from "@tarvajs/security";
 
 const recipient = PqEnvelope.generateKeyPair("ML-KEM-768", "kem-2026");
 

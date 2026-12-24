@@ -37,7 +37,7 @@ Application app = Application.configure(env)
     .build();
 ```
 ```ts TypeScript
-import { DatabaseWorkflowStore, MemoryWorkflowStore, WorkflowEngine } from "@tarva/async";
+import { DatabaseWorkflowStore, MemoryWorkflowStore, WorkflowEngine } from "@tarvajs/async";
 
 // Persistent SQL store (creates "tarva_workflows" table if missing):
 const store = new DatabaseWorkflowStore(db);
@@ -299,7 +299,7 @@ app.run(() -> {
 });
 ```
 ```ts TypeScript
-import { MemoryWorkflowStore, WorkflowEngine } from "@tarva/async";
+import { MemoryWorkflowStore, WorkflowEngine } from "@tarvajs/async";
 
 const engine = new WorkflowEngine(new MemoryWorkflowStore());
 let charges = 0;

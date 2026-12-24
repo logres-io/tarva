@@ -1,7 +1,25 @@
 {
-  "name": "@tarva/security",
+  "name": "@tarvajs/security",
   "version": "0.1.0",
+  "description": "Tarva sessions, authentication, authorization, validation, encryption and OAuth server",
+  "license": "Apache-2.0",
+  "homepage": "https://tarva.logres.io",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/logres-io/tarva.git",
+    "directory": "typescript/packages/security"
+  },
   "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -12,11 +30,11 @@
   },
   "dependencies": {
     "@noble/post-quantum": "^0.4.1",
-    "@tarva/core": "workspace:*",
-    "@tarva/database": "workspace:*"
+    "@tarvajs/core": "workspace:*",
+    "@tarvajs/database": "workspace:*"
   },
   "devDependencies": {
-    "@tarva/runtime": "workspace:*",
-    "@tarva/testing": "workspace:*"
+    "@tarvajs/runtime": "workspace:*",
+    "@tarvajs/testing": "workspace:*"
   }
 }

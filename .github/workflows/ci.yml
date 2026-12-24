@@ -106,6 +106,22 @@ jobs:
             ../tarva test
             ../tarva migrate
           done
+      - name: Install the packed packages in new projects, as from npm
+        run: |
+          typescript/scripts/pack.sh 9.9.9 "$RUNNER_TEMP/npm"
+          python3 typescript/scripts/registry.py "$RUNNER_TEMP/npm" 4899 &
+          (cd cli && go build -ldflags "-X main.version=9.9.9" -o "$RUNNER_TEMP/tarva" ./cmd/tarva)
+          for manager in bun npm pnpm; do
+            cd "$RUNNER_TEMP"
+            runtime=node
+            if [ $manager = bun ]; then runtime=bun; fi
+            ./tarva new "from-$manager" --ts --runtime=$runtime
+            cd "from-$manager"
+            echo "@tarvajs:registry=http://127.0.0.1:4899/" >> .npmrc
+            $manager install
+            test -d node_modules/@tarvajs/core/dist
+            ../tarva test
+          done
 
   blood:
     name: Tarva Blood (experimental)

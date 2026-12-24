@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { TarvaResponse } from "@tarva/core";
+import { TarvaResponse } from "@tarvajs/core";
 import {
   ReverbHub,
   createNodeHttpServer,
   createReverbServer,
-} from "@tarva/runtime-node";
+} from "@tarvajs/runtime-node";
 
 interface ParsedFrame {
   event: string;
@@ -119,7 +119,7 @@ class WsTestClient {
   }
 }
 
-describe("@tarva/runtime-node Reverb / Pusher Protocol v7 live WebSocket server", () => {
+describe("@tarvajs/runtime-node Reverb / Pusher Protocol v7 live WebSocket server", () => {
   it("supports connection_established, ping/pong, public subscribe, server broadcast, private auth, presence, whispers, and stats", async () => {
     const server = await createReverbServer({
       host: "127.0.0.1",

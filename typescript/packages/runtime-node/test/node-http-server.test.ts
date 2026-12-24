@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { describe, it } from "node:test";
-import { TarvaResponse } from "@tarva/core";
-import { createNodeHttpServer } from "@tarva/runtime-node";
+import { TarvaResponse } from "@tarvajs/core";
+import { createNodeHttpServer } from "@tarvajs/runtime-node";
 
-describe("@tarva/runtime-node node:http adapter", () => {
+describe("@tarvajs/runtime-node node:http adapter", () => {
   it("reads every body framing correctly over one keep-alive connection", async () => {
     const server = await createNodeHttpServer(
       async (req) => TarvaResponse.text(`${req.method}:${Buffer.from(req.body).toString("utf8")}`),

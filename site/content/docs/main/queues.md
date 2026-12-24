@@ -56,7 +56,7 @@ import {
   RedisClient,
   RedisQueueDriver,
   SqsQueueDriver,
-} from "@tarva/async";
+} from "@tarvajs/async";
 
 // Database driver (creates "tarva_jobs" and "tarva_failed_jobs" tables):
 const dbDriver = new DatabaseQueueDriver(db);
@@ -118,7 +118,7 @@ Queue.of(new SendInvoiceEmail(42))
     .dispatch();
 ```
 ```ts TypeScript
-import type { JobHandler } from "@tarva/async";
+import type { JobHandler } from "@tarvajs/async";
 
 const SendInvoiceEmail: JobHandler<{ invoiceId: number }> = {
   name: "SendInvoiceEmail",
@@ -237,7 +237,7 @@ Batch status = Queue.findBatch(batch.id()); // processedJobs(), progress(), fini
 Queue.cancelBatch(batch.id());
 ```
 ```ts TypeScript
-import { DatabaseBatchRepository } from "@tarva/async";
+import { DatabaseBatchRepository } from "@tarvajs/async";
 
 const batchRepo = new DatabaseBatchRepository(db);
 await batchRepo.ensureTable();
@@ -266,9 +266,9 @@ await queue.cancelBatch(batch.id);
 
 ## Running Workers & CLI Commands
 
-### CLI Commands (`tarva-console` & `@tarva/console`)
+### CLI Commands (`tarva-console` & `@tarvajs/console`)
 
-Run workers and manage failed jobs from the CLI in both Java and TypeScript (`@tarva/console`):
+Run workers and manage failed jobs from the CLI in both Java and TypeScript (`@tarvajs/console`):
 
 ```bash
 # Consume queues in priority order ("high" before "default") with 8 virtual-thread workers
@@ -352,7 +352,7 @@ try (QueueFake queue = QueueFake.only(app, SendInvoiceEmail.class)) {
 }
 ```
 ```ts TypeScript
-import { MemoryQueueDriver, QueueFake, QueueManager } from "@tarva/async";
+import { MemoryQueueDriver, QueueFake, QueueManager } from "@tarvajs/async";
 
 // Zero-execution fake assertions:
 const fake = new QueueFake();

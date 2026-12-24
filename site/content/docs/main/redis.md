@@ -5,7 +5,7 @@ lead: Zero-dependency RESP2 Redis/Valkey clients for Java 27 and TypeScript powe
 
 ## Zero-Dependency RESP2 Clients
 
-Both Tarva Java (`tarva-redis`) and Tarva TypeScript (`@tarva/async`) implement RESP2 directly over native sockets (`java.net.Socket` on virtual threads in Java; `node:net` / `node:tls` in Node.js, Bun, and Bun AOT) — no Lettuce/Netty event-loop jars and no `ioredis` dependency.
+Both Tarva Java (`tarva-redis`) and Tarva TypeScript (`@tarvajs/async`) implement RESP2 directly over native sockets (`java.net.Socket` on virtual threads in Java; `node:net` / `node:tls` in Node.js, Bun, and Bun AOT) — no Lettuce/Netty event-loop jars and no `ioredis` dependency.
 
 Both implementations back the same set of distributed primitives:
 - **`RedisCacheStore`**: byte/JSON caching, atomic owner-checked Lua locks, and ZSET-backed distributed counting semaphores (`acquirePermit` in Java, `acquireSemaphore` in TypeScript).
@@ -28,7 +28,7 @@ redis.setPx("banner:v1", "hello".getBytes(StandardCharsets.UTF_8), 60_000);
 long count = redis.incrBy("metrics:signups", 1);
 ```
 ```ts TypeScript
-import { RedisClient } from "@tarva/async";
+import { RedisClient } from "@tarvajs/async";
 
 const redis = new RedisClient(process.env.REDIS_URL ?? "redis://127.0.0.1:6379/0");
 
@@ -62,7 +62,7 @@ import {
   RedisClient,
   RedisQueueDriver,
   RedisSessionStore,
-} from "@tarva/async";
+} from "@tarvajs/async";
 
 const redis = new RedisClient(process.env.REDIS_URL ?? "redis://127.0.0.1:6379/0");
 

@@ -1,11 +1,11 @@
 ---
 title: UI Kit, Tracing & Dashboard
-lead: Build zero-Node server-rendered interfaces with the 118-component tarva-ui JTE library and @tarva/ui, plus built-in W3C traceparent tracing and the live TarvaDashboard operational UI.
+lead: Build zero-Node server-rendered interfaces with the 118-component tarva-ui JTE library and @tarvajs/ui, plus built-in W3C traceparent tracing and the live TarvaDashboard operational UI.
 ---
 
 ## The `tarva-ui` Component Library (118 JTE Components)
 
-Tarva ships a complete, design-token-driven server-rendered UI library (`tarva-ui` in Java 27 with 118 precompiled JTE components; `@tarva/ui` in TypeScript with matching `kit.css` Tailwind utility classes and XSS-safe `html` templates). Both share the same `kit.css`, vendored Datastar 1.0.5 runtime (`datastar.js`), Lucide SVG icon sprite (`lucide-sprite.svg`), `tokens.json` design tokens, and `en`/`af` localization bundles.
+Tarva ships a complete, design-token-driven server-rendered UI library (`tarva-ui` in Java 27 with 118 precompiled JTE components; `@tarvajs/ui` in TypeScript with matching `kit.css` Tailwind utility classes and XSS-safe `html` templates). Both share the same `kit.css`, vendored Datastar 1.0.5 runtime (`datastar.js`), Lucide SVG icon sprite (`lucide-sprite.svg`), `tokens.json` design tokens, and `en`/`af` localization bundles.
 
 In Java, every component is precompiled into bytecode at build time and exposed as a static factory on `dev.tarva.ui.kit.Kit` taking strongly typed `Props.*` records and lazy `gg.jte.Content` slots:
 
@@ -20,7 +20,7 @@ In Java, every component is precompiled into bytecode at build time and exposed 
 
 ### Layouts & `UiViews` (Java) vs `Kit` (TypeScript)
 
-In Java, `UiViews` wraps every page in a full HTML document (with `AppShell`, theme cookies, flash stack, strict CSP, and security headers) on normal browser navigation, and automatically switches to a Datastar SSE morph of `#tarva-page` when `Datastar-Request: true` is present. In TypeScript, `@tarva/ui`'s `Kit` provides pixel-identical layout primitives (`document`, `page`, `appShell`, `pageHeader`, `container`, `stack`, `row`, `grid`, `card`, `statCard`) on the same `kit.css`:
+In Java, `UiViews` wraps every page in a full HTML document (with `AppShell`, theme cookies, flash stack, strict CSP, and security headers) on normal browser navigation, and automatically switches to a Datastar SSE morph of `#tarva-page` when `Datastar-Request: true` is present. In TypeScript, `@tarvajs/ui`'s `Kit` provides pixel-identical layout primitives (`document`, `page`, `appShell`, `pageHeader`, `container`, `stack`, `row`, `grid`, `card`, `statCard`) on the same `kit.css`:
 
 :::tabs
 ```java Java 27
@@ -54,7 +54,7 @@ router.get("/projects", req -> ui.page(req, "Projects", out -> {
 }));
 ```
 ```ts TypeScript
-import { Kit, UiAssets, html } from "@tarva/ui";
+import { Kit, UiAssets, html } from "@tarvajs/ui";
 
 UiAssets.mount(router); // Mounts GET /_tarva/ui/{file}
 
@@ -95,7 +95,7 @@ router.get("/projects", () =>
 
 ### Forms, Tables & Modals
 
-Both `tarva-ui` and `@tarva/ui` use native HTML `<dialog>` elements (with keyboard `Escape` support and top-layer focus trapping), semantic `<table>` markup, and accessible `<label>` + `role="alert"` error wiring:
+Both `tarva-ui` and `@tarvajs/ui` use native HTML `<dialog>` elements (with keyboard `Escape` support and top-layer focus trapping), semantic `<table>` markup, and accessible `<label>` + `role="alert"` error wiring:
 
 :::tabs
 ```java Java 27
@@ -127,7 +127,7 @@ Content confirm = Kit.confirmDialog(new Props.ConfirmDialog(
     null));
 ```
 ```ts TypeScript
-import { Kit, html } from "@tarva/ui";
+import { Kit, html } from "@tarvajs/ui";
 
 const form = Kit.stack(
   "0.75rem",
@@ -173,7 +173,7 @@ Security and accessibility are enforced structurally in both packages:
 
 - **Contextual HTML Escaping:** Java JTE runs in `ContentType.Html` (OWASP HTML output), and TypeScript's `html` tagged template automatically escapes every non-`SafeHtml` interpolation.
 - **Attribute & URL Guardrails (Java `Markup`):** `Markup.attrs(...)` refuses any attribute starting with `on` (blocking inline event handlers like `onclick`) and passes `href`, `action`, `formaction`, `src`, and `xlink:href` through `Markup.url(...)`, neutralizing `javascript:`, `data:`, and `vbscript:` schemes to `about:invalid#blocked`. Values embedded inside Datastar expressions (`Markup.id`, `Markup.signal`, `Markup.path`, `Markup.localPath`) are validated against strict regexes so user data can never inject expressions.
-- **Validated Design Tokens (`ThemeValues`):** Both Java (`dev.tarva.ui.theme.ThemeValues`) and TypeScript (`@tarva/ui`'s `ThemeValues`) validate light/dark CSS custom property overrides against `tokens.json`. Java validates every value against a strict CSS grammar per token kind (`COLOR`, `BACKGROUND`, `SHADOW`, `LENGTH`, `NUMBER`, `FONT`), requires mode tokens to specify both light and dark values, and refuses CSS injection characters.
+- **Validated Design Tokens (`ThemeValues`):** Both Java (`dev.tarva.ui.theme.ThemeValues`) and TypeScript (`@tarvajs/ui`'s `ThemeValues`) validate light/dark CSS custom property overrides against `tokens.json`. Java validates every value against a strict CSS grammar per token kind (`COLOR`, `BACKGROUND`, `SHADOW`, `LENGTH`, `NUMBER`, `FONT`), requires mode tokens to specify both light and dark values, and refuses CSS injection characters.
 - **Strict Content Security Policy (`ViewCsp`):** `UiViews` (Java) and `Kit.page` (TypeScript) attach a Datastar-safe `Content-Security-Policy` header automatically (`default-src 'self'; script-src 'self' 'unsafe-eval'; ... frame-ancestors 'none'`).
 
 :::tabs
@@ -186,7 +186,7 @@ ThemeValues brandTheme = new ThemeValues(
 // brandTheme.problem() is Optional.empty(); brandTheme.css() emits :root{...}\n.dark{...}
 ```
 ```ts TypeScript
-import { ClientTheme, Kit, ThemeValues } from "@tarva/ui";
+import { ClientTheme, Kit, ThemeValues } from "@tarvajs/ui";
 
 const brandTheme = new ThemeValues(
   { "--primary": "#2563eb" },
@@ -224,7 +224,7 @@ var app = Application.configure(env)
 String result = Tracer.KEY.get().inSpan("billing.charge", SpanKind.CLIENT, () -> chargeStripe());
 ```
 ```ts TypeScript
-import { Tracer } from "@tarva/async";
+import { Tracer } from "@tarvajs/async";
 
 const tracer = new Tracer();
 router.use(tracer.middleware());
@@ -259,7 +259,7 @@ TarvaDashboard.builder()
     .routes(router);
 ```
 ```ts TypeScript
-import { TarvaDashboard } from "@tarva/ui";
+import { TarvaDashboard } from "@tarvajs/ui";
 
 const dashboard = new TarvaDashboard({
   prefix: "/_tarva",

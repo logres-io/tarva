@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { TarvaRequest, ValidationException } from "@tarva/core";
-import { Schema } from "@tarva/database";
-import { openSqlite } from "@tarva/runtime";
-import { Rules, defineFormRequest, validate, validateAsync } from "@tarva/security";
+import { TarvaRequest, ValidationException } from "@tarvajs/core";
+import { Schema } from "@tarvajs/database";
+import { openSqlite } from "@tarvajs/runtime";
+import { Rules, defineFormRequest, validate, validateAsync } from "@tarvajs/security";
 
-describe("@tarva/security — Full Validation Rules Catalog & Async DB Rules", () => {
+describe("@tarvajs/security — Full Validation Rules Catalog & Async DB Rules", () => {
   it("validates string, network, format, date, numeric, conditional, array, and transform rules", () => {
     const out = validate(
       {

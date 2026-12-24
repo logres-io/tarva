@@ -1,12 +1,12 @@
 ---
 name: tarva
-description: Build, test and change Tarva TypeScript apps (a Laravel-style framework for Bun and Node.js). Use for any work in a project whose package.json depends on @tarva/core - routes, handlers, models, migrations, validation, sessions, jobs, cache, mail, UI or tests.
+description: Build, test and change Tarva TypeScript apps (a Laravel-style framework for Bun and Node.js). Use for any work in a project whose package.json depends on @tarvajs/core - routes, handlers, models, migrations, validation, sessions, jobs, cache, mail, UI or tests.
 ---
 
 # Tarva TypeScript
 
 The packages ship their types: when unsure of a name or a signature, read
-`node_modules/@tarva/<package>/dist/*.d.ts` instead of guessing from Laravel.
+`node_modules/@tarvajs/<package>/dist/*.d.ts` instead of guessing from Laravel.
 
 ## Work loop
 
@@ -53,7 +53,7 @@ Keep the `// tarva:...` comments: generators add lines above them.
 - Migrations only go forward. Never edit one that has run: add another.
 - Put slow work in a job: `await QUEUE_KEY.get().dispatch(sendInvoice, { id })`, and register the job in
   `createApp()` or the worker cannot run it. A job can run twice, so make a repeat harmless.
-- ``html`...` `` from `@tarva/ui` escapes what you insert; `rawHtml` does not. Every form needs the
+- ``html`...` `` from `@tarvajs/ui` escapes what you insert; `rawHtml` does not. Every form needs the
   session's token in a field named `_token`.
 - Build pages from `UiKit` before writing your own markup: `UiKit.button({ variant: "outline" }, { body:
   "Save" })` takes props, then content. Its types list every component and prop. It throws on an unknown
@@ -75,4 +75,4 @@ await app.close();
 ```
 
 `await app.call(() => Posts.create({ ... }))` reaches the database outside a request. `QueueFake`,
-`MailFake`, `EventFake` and `StorageFake` from `@tarva/async` record instead of doing.
+`MailFake`, `EventFake` and `StorageFake` from `@tarvajs/async` record instead of doing.

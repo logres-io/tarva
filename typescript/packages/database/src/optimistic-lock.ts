@@ -1,4 +1,4 @@
-import { HttpException, type TarvaRequest, type TarvaResponse } from "@tarva/core";
+import { HttpException, type TarvaRequest, type TarvaResponse } from "@tarvajs/core";
 
 /**
  * Thrown when an optimistic-locking update fails because the row was modified

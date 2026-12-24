@@ -12,22 +12,25 @@
     "build:bun-aot": "bun build src/main.ts --compile --bytecode --outfile out/bun-aot/tarva-ts-bench"
   },
   "dependencies": {
-    "@tarva/core": "file:../../../typescript/packages/core",
-    "@tarva/database": "file:../../../typescript/packages/database",
-    "@tarva/runtime": "file:../../../typescript/packages/runtime",
-    "@tarva/security": "file:../../../typescript/packages/security"
+    "@tarvajs/core": "file:../../../typescript/packages/core",
+    "@tarvajs/database": "file:../../../typescript/packages/database",
+    "@tarvajs/runtime": "file:../../../typescript/packages/runtime",
+    "@tarvajs/security": "file:../../../typescript/packages/security"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
     "typescript": "^5.8.3"
   },
+  "optionalDependencies": {
+    "uWebSockets.js": "github:uNetworking/uWebSockets.js#v20.72.0"
+  },
   "overrides": {
-    "@tarva/core": "file:../../../typescript/packages/core",
-    "@tarva/database": "file:../../../typescript/packages/database",
-    "@tarva/runtime": "file:../../../typescript/packages/runtime",
-    "@tarva/runtime-bun": "file:../../../typescript/packages/runtime-bun",
-    "@tarva/runtime-node": "file:../../../typescript/packages/runtime-node",
-    "@tarva/security": "file:../../../typescript/packages/security",
-    "@tarva/testing": "file:../../../typescript/packages/testing"
+    "@tarvajs/core": "file:../../../typescript/packages/core",
+    "@tarvajs/database": "file:../../../typescript/packages/database",
+    "@tarvajs/runtime": "file:../../../typescript/packages/runtime",
+    "@tarvajs/runtime-bun": "file:../../../typescript/packages/runtime-bun",
+    "@tarvajs/runtime-node": "file:../../../typescript/packages/runtime-node",
+    "@tarvajs/security": "file:../../../typescript/packages/security",
+    "@tarvajs/testing": "file:../../../typescript/packages/testing"
   }
 }

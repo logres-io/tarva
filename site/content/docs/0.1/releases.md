@@ -17,7 +17,7 @@ Tarva follows semantic versioning (`MAJOR.MINOR.PATCH`). Documentation is versio
 - **Lean production packaging:** `tarva build --bundle --aot` (54 MB `jlink` runtime + JDK 27 AOT cache) and `tarva build --native --pgo` (7 MB idle GraalVM native image).
 
 ### TypeScript Dual-Target Runtime
-- **Write once against `@tarva/*`:** zero-overhead conditional `package.json` `"exports"` select the best native engine per runtime.
+- **Write once against `@tarvajs/*`:** zero-overhead conditional `package.json` `"exports"` select the best native engine per runtime.
 - **Node.js default:** `uWebSockets.js` `v20.72` (with automatic `node:http` fallback) + `node:sqlite`, `postgres.js`, and `mysql2`.
 - **Bun & Bun AOT default:** native Zig `Bun.serve()`, `bun:sqlite`, and `Bun.SQL` — compiling to an 18 ms startup single executable with `tarva build --target=bun-aot`.
 

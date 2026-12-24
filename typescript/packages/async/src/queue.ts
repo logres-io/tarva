@@ -8,8 +8,8 @@ import {
   startQueueWorker,
   type QueueWorkerHandle,
   type StartQueueWorkerOptions,
-} from "@tarva/core";
-import { DB, fromSqlTimestamp, Schema, toSqlTimestamp, type Database } from "@tarva/database";
+} from "@tarvajs/core";
+import { DB, fromSqlTimestamp, Schema, toSqlTimestamp, type Database } from "@tarvajs/database";
 import { TooManyAttemptsException } from "./cache.js";
 
 export type BackoffStrategy = number | readonly number[] | ((attempt: number) => number);

@@ -5,7 +5,7 @@ import {
   type Middleware,
   type TarvaRequest,
   type TarvaResponse,
-} from "@tarva/core";
+} from "@tarvajs/core";
 import type { AuthSession } from "./auth-session.js";
 import { constantTimeEquals, sha256Hex, SignedUrl } from "./crypto.js";
 import { Auth, type Principal } from "./principal.js";

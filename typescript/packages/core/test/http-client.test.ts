@@ -22,7 +22,7 @@ import {
   StrayRequestError,
   TarvaRequest,
   TarvaResponse,
-} from "@tarva/core";
+} from "@tarvajs/core";
 
 async function readIncomingBody(req: IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -53,7 +53,7 @@ async function startLocalServer(
   };
 }
 
-describe("@tarva/core — Outbound HTTP Client (Http, PendingRequest, ClientResponse, StreamedResponse, HttpFake, Http.pool)", () => {
+describe("@tarvajs/core — Outbound HTTP Client (Http, PendingRequest, ClientResponse, StreamedResponse, HttpFake, Http.pool)", () => {
   it("executes real HTTP requests (JSON, form, multipart, files, redirects, sink, SSE, pool, timeout) against a local server", async () => {
     let flakyCount = 0;
     const server = await startLocalServer(async (req, res, body) => {

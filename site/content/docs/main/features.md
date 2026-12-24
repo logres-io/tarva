@@ -5,7 +5,7 @@ lead: Roll out features incrementally per user, team, or environment with boolea
 
 ## Configuring Feature Storage
 
-Both Java 27 (`FeatureManager` / `Feature`) and TypeScript (`FeatureManager` in `@tarva/async`) provide Laravel Pennant-style feature flags backed by either in-memory storage or `DatabaseFeatureStore` (SQL persistence across SQLite, PostgreSQL, and MySQL), plus scoped interactions via `forScope(...)` and `FeatureFake` for tests.
+Both Java 27 (`FeatureManager` / `Feature`) and TypeScript (`FeatureManager` in `@tarvajs/async`) provide Laravel Pennant-style feature flags backed by either in-memory storage or `DatabaseFeatureStore` (SQL persistence across SQLite, PostgreSQL, and MySQL), plus scoped interactions via `forScope(...)` and `FeatureFake` for tests.
 
 :::tabs
 ```java Java 27
@@ -29,7 +29,7 @@ Application dbApp = Application.configure(env)
     .build();
 ```
 ```ts TypeScript
-import { DatabaseFeatureStore, FeatureManager } from "@tarva/async";
+import { DatabaseFeatureStore, FeatureManager } from "@tarvajs/async";
 
 // In-memory store (default):
 const memoryFeatures = new FeatureManager();
@@ -206,7 +206,7 @@ try (FeatureFake fake = FeatureFake.on(app)) {
 }
 ```
 ```ts TypeScript
-import { FeatureFake } from "@tarva/async";
+import { FeatureFake } from "@tarvajs/async";
 
 const fake = new FeatureFake({ "ai-copilot": true, "legacy-ui": false });
 fake.set("beta-search", true, "user:42");

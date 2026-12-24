@@ -1,7 +1,25 @@
 {
-  "name": "@tarva/runtime-node",
+  "name": "@tarvajs/runtime-node",
   "version": "0.1.0",
+  "description": "Tarva on Node.js: uWebSockets.js or node:http, with SQLite, PostgreSQL and MySQL drivers",
+  "license": "Apache-2.0",
+  "homepage": "https://tarva.logres.io",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/logres-io/tarva.git",
+    "directory": "typescript/packages/runtime-node"
+  },
   "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -11,12 +29,22 @@
     }
   },
   "dependencies": {
-    "@tarva/core": "workspace:*",
-    "@tarva/database": "workspace:*"
+    "@tarvajs/core": "workspace:*",
+    "@tarvajs/database": "workspace:*"
   },
   "optionalDependencies": {
     "mysql2": "^3.14.0",
-    "postgres": "^3.4.5",
+    "postgres": "^3.4.5"
+  },
+  "peerDependencies": {
+    "uWebSockets.js": "*"
+  },
+  "peerDependenciesMeta": {
+    "uWebSockets.js": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
     "uWebSockets.js": "github:uNetworking/uWebSockets.js#v20.72.0"
   }
 }

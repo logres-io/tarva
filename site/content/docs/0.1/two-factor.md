@@ -5,7 +5,7 @@ lead: RFC 6238 TOTP authenticator codes, encrypted secret storage, single-use re
 
 ## Overview
 
-Tarva ships zero-dependency **RFC 6238 TOTP** (`HMAC-SHA1`, 6 digits, 30-second time step, ±1-step drift window) across both Java 27 (`dev.tarva.auth.Totp`, `TwoFactor`, `RequireTwoFactor`) and TypeScript (`Totp`, `TwoFactor`, `requireTwoFactor` in `@tarva/security`), compatible with 1Password, Google Authenticator, Microsoft Authenticator, and Authy.
+Tarva ships zero-dependency **RFC 6238 TOTP** (`HMAC-SHA1`, 6 digits, 30-second time step, ±1-step drift window) across both Java 27 (`dev.tarva.auth.Totp`, `TwoFactor`, `RequireTwoFactor`) and TypeScript (`Totp`, `TwoFactor`, `requireTwoFactor` in `@tarvajs/security`), compatible with 1Password, Google Authenticator, Microsoft Authenticator, and Authy.
 
 ## Generating Secrets & `otpauth://` Provisioning URIs
 
@@ -27,7 +27,7 @@ String uri = Totp.provisioningUri("Tarva", user.email(), secret);
 List<String> recoveryCodes = Totp.generateRecoveryCodes(8);
 ```
 ```ts TypeScript
-import { Totp } from "@tarva/security";
+import { Totp } from "@tarvajs/security";
 
 // 160-bit Base32 shared secret (default 20 bytes):
 const secret = Totp.generateSecret();
@@ -66,7 +66,7 @@ users.saveTwoFactorEnrollment(user.id(), encryptedSecret, hashedCodes);
 // Show `uri` (as QR code) and `plainCodes` to the user once.
 ```
 ```ts TypeScript
-import { Encrypter, Totp, sha256Hex } from "@tarva/security";
+import { Encrypter, Totp, sha256Hex } from "@tarvajs/security";
 
 const encrypter = new Encrypter(process.env.APP_KEY!);
 
@@ -103,7 +103,7 @@ boolean relaxed = Totp.verify(secret, submittedCode.strip(), clock, 2);
 String expected = Totp.codeAt(secret, clock.instant());
 ```
 ```ts TypeScript
-import { Totp } from "@tarva/security";
+import { Totp } from "@tarvajs/security";
 
 const secret = encrypter.decrypt(user.twoFactorSecretEncrypted);
 
@@ -166,8 +166,8 @@ Response verifyTwoFactor(Request req) {
 }
 ```
 ```ts TypeScript
-import { Redirect, type TarvaRequest } from "@tarva/core";
-import { Auth, Session, Totp, TwoFactor, constantTimeEquals, sha256Hex } from "@tarva/security";
+import { Redirect, type TarvaRequest } from "@tarvajs/core";
+import { Auth, Session, Totp, TwoFactor, constantTimeEquals, sha256Hex } from "@tarvajs/security";
 
 async function verifyTwoFactor(req: TarvaRequest) {
   const principal = Auth.requireCustomer();
@@ -225,7 +225,7 @@ router.group(sensitive -> {
 });
 ```
 ```ts TypeScript
-import { authenticate, requireTwoFactor } from "@tarva/security";
+import { authenticate, requireTwoFactor } from "@tarvajs/security";
 
 router.group((sensitive) => {
   sensitive.middleware(
@@ -276,8 +276,8 @@ clock.advance(Duration.ofSeconds(90));
 assertFalse(Totp.verify(secret, validCode, clock));
 ```
 ```ts TypeScript
-import { TestClient } from "@tarva/testing";
-import { Totp } from "@tarva/security";
+import { TestClient } from "@tarvajs/testing";
+import { Totp } from "@tarvajs/security";
 
 const secret = Totp.generateSecret();
 // ...enroll user with encrypter.encrypt(secret)

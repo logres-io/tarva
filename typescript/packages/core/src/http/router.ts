@@ -112,7 +112,7 @@ function defaultInertiaRootHtml(page: InertiaPagePayload): string {
 }
 
 /**
- * Lightweight Inertia response helper with zero dependency on `@tarva/ui`.
+ * Lightweight Inertia response helper with zero dependency on `@tarvajs/ui`.
  * Automatically cooperates with `inertiaMiddleware` shared props, version, and root template
  * when mounted, and returns either an `X-Inertia: true` JSON page or an HTML `data-page` shell.
  */

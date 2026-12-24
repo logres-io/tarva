@@ -5,7 +5,7 @@ lead: Dedicated B2B OpenID Connect authentication for Microsoft Entra ID single-
 
 ## Deliberately Separate from Consumer Social Login
 
-Consumer social login (`GitHub`, `Google`) serves B2C end-users (`CustomerPrincipal`). Enterprise SSO (`dev.tarva.oidc` in Java 27, `OidcProvider` in `@tarva/security`) is intentionally separate and produces strongly typed **`WorkforcePrincipal`**s carrying verified `tenantId`, `issuer`, `roles`, and raw IdP claims.
+Consumer social login (`GitHub`, `Google`) serves B2C end-users (`CustomerPrincipal`). Enterprise SSO (`dev.tarva.oidc` in Java 27, `OidcProvider` in `@tarvajs/security`) is intentionally separate and produces strongly typed **`WorkforcePrincipal`**s carrying verified `tenantId`, `issuer`, `roles`, and raw IdP claims.
 
 | Capability | Consumer OAuth (`dev.tarva.oauth` / `OAuthManager`) | Enterprise OIDC (`dev.tarva.oidc` / `OidcProvider`) |
 |---|---|---|
@@ -51,7 +51,7 @@ oidc.register(OidcProviderConfig.entraMultiTenant(
         "App.SuperAdmin", "SuperAdmin")));
 ```
 ```ts TypeScript
-import { OidcProvider } from "@tarva/security";
+import { OidcProvider } from "@tarvajs/security";
 
 // Single-tenant Microsoft Entra ID:
 const entraSingle = OidcProvider.entraSingleTenant({
@@ -100,7 +100,7 @@ oidc.register(OidcProviderConfig.generic(
         "https://idp.internal.example/.well-known/jwks.json"));
 ```
 ```ts TypeScript
-import { OidcProvider } from "@tarva/security";
+import { OidcProvider } from "@tarvajs/security";
 
 const okta = OidcProvider.generic({
   name: "okta",
@@ -152,8 +152,8 @@ router.get("/oidc/{provider}/callback", (Request req) -> {
 });
 ```
 ```ts TypeScript
-import { Http, HttpException, Redirect, type TarvaRequest } from "@tarva/core";
-import { Session } from "@tarva/security";
+import { Http, HttpException, Redirect, type TarvaRequest } from "@tarvajs/core";
+import { Session } from "@tarvajs/security";
 
 router.get("/oidc/entra/redirect", () => {
   const { url, state, nonce, codeVerifier } = entraMulti.beginAuthorization();
@@ -215,7 +215,7 @@ Both `dev.tarva.oidc.OidcManager` and `dev.tarva.oauth.OAuthDriver` harden brows
 
 ## Consumer Social OAuth (GitHub, Google & Generic)
 
-For B2C customer login, both Java (`dev.tarva.oauth`) and TypeScript (`@tarva/security` `OAuthManager`) include Socialite-style social OAuth with built-in `GitHubProvider` (automatically querying `/user/emails` when primary email is private), `GoogleProvider`, and `GenericOAuthProvider`, using cryptographic `state` and PKCE S256 by default. Configure via `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` / `GITHUB_REDIRECT_URI` (or `GOOGLE_*`), or register providers programmatically:
+For B2C customer login, both Java (`dev.tarva.oauth`) and TypeScript (`@tarvajs/security` `OAuthManager`) include Socialite-style social OAuth with built-in `GitHubProvider` (automatically querying `/user/emails` when primary email is private), `GoogleProvider`, and `GenericOAuthProvider`, using cryptographic `state` and PKCE S256 by default. Configure via `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` / `GITHUB_REDIRECT_URI` (or `GOOGLE_*`), or register providers programmatically:
 
 :::tabs
 ```java Java 27
@@ -242,7 +242,7 @@ router.get("/auth/github/callback", req -> {
 });
 ```
 ```ts TypeScript
-import { GitHubProvider, OAuthManager } from "@tarva/security";
+import { GitHubProvider, OAuthManager } from "@tarvajs/security";
 
 // Auto-load from GITHUB_* / GOOGLE_* env vars or register providers explicitly:
 const oauth = OAuthManager.fromConfig(app.config).register(
@@ -309,7 +309,7 @@ try (OAuthFake oauthFake = OAuthFake.on(app).user("github", new OAuthUser(
 }
 ```
 ```ts TypeScript
-import { OAuthFake, OAuthManager, OidcFake, type WorkforcePrincipal } from "@tarva/security";
+import { OAuthFake, OAuthManager, OidcFake, type WorkforcePrincipal } from "@tarvajs/security";
 
 // Enterprise OIDC test with OidcFake:
 const workforceFixture: WorkforcePrincipal = {

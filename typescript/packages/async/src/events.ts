@@ -5,8 +5,8 @@ import {
   TarvaResponse,
   type Handler,
   type TarvaRequest,
-} from "@tarva/core";
-import { DB, Schema, toSqlTimestamp, type Database } from "@tarva/database";
+} from "@tarvajs/core";
+import { DB, Schema, toSqlTimestamp, type Database } from "@tarvajs/database";
 
 export type EventListener<T = unknown> = (payload: T, eventName?: string) => void | Promise<void>;
 

@@ -21,5 +21,5 @@
     "HTTP_ENGINE": "node"
   },
   "artifacts": ["out/perry/tarva-ts-bench"],
-  "notes": "Tarva TypeScript compiled to a native binary by Perry, with no JavaScript engine. It uses @tarva/runtime-node on Perry's node:http and postgres.js (16-connection pool)."
+  "notes": "Tarva TypeScript compiled to a native binary by Perry, with no JavaScript engine. It uses @tarvajs/runtime-node on Perry's node:http and postgres.js (16-connection pool)."
 }

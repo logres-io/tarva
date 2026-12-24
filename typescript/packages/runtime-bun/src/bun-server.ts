@@ -14,7 +14,7 @@ import {
   type ServeOptions,
   type ServerAdapter,
   type StreamWriter,
-} from "@tarva/core";
+} from "@tarvajs/core";
 import {
   ReverbHub,
   extractReverbAppKey,

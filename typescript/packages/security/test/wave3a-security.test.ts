@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Application, Env, Redirect, TarvaResponse } from "@tarva/core";
+import { Application, Env, Redirect, TarvaResponse } from "@tarvajs/core";
 import {
   Auth,
   AuthSession,
@@ -11,10 +11,10 @@ import {
   redirectIfAuthenticated,
   startSession,
   type CustomerPrincipal,
-} from "@tarva/security";
-import { TestClient } from "@tarva/testing";
+} from "@tarvajs/security";
+import { TestClient } from "@tarvajs/testing";
 
-describe("@tarva/security — Wave 3A: AuthSession, authenticate/guest middleware, Gate parity, and Session testing", () => {
+describe("@tarvajs/security — Wave 3A: AuthSession, authenticate/guest middleware, Gate parity, and Session testing", () => {
   it("handles AuthSession attempt/validate/login/logout/check/guest/user/id, open-redirect guard, and session assertions", async () => {
     const store = new MemorySessionStore();
     const users = new Map<string, CustomerPrincipal>([

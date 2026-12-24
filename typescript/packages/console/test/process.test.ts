@@ -14,8 +14,8 @@ async function runFor(ms: number, command: string): Promise<{ code: number | nul
     const file = path.join(dir, "console.mjs");
     writeFileSync(
       file,
-      `import { ConsoleApplication } from "@tarva/console";
-import { MemoryQueueDriver, QueueManager, Scheduler } from "@tarva/async";
+      `import { ConsoleApplication } from "@tarvajs/console";
+import { MemoryQueueDriver, QueueManager, Scheduler } from "@tarvajs/async";
 const cli = new ConsoleApplication({ queue: new QueueManager(new MemoryQueueDriver()), scheduler: new Scheduler() });
 process.stdout.write("ready\\n");
 void cli.run([${JSON.stringify(command)}]).then((code) => process.exit(code));

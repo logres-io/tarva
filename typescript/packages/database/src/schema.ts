@@ -1,4 +1,4 @@
-import { Current, SystemClock, type Clock } from "@tarva/core";
+import { Current, SystemClock, type Clock } from "@tarvajs/core";
 import type { Database } from "./database.js";
 import { normalizeSqlParam, quoteIdent, type SqlDialect, type SqlRow, type SqlValue } from "./driver.js";
 

@@ -5,7 +5,7 @@ lead: Fluent, Laravel-idiomatic outbound HTTP client for both Java 27 and TypeSc
 
 ## Making Requests
 
-Both Tarva Java (`dev.tarva.httpclient.Http`) and Tarva TypeScript (`@tarva/core`'s `Http`) provide an identical, immutable fluent API for outbound HTTP. Java runs on JDK 27's virtual-thread-native `HttpClient` (with optional HTTP/3), while TypeScript builds on native Web `fetch` across Node.js and Bun.
+Both Tarva Java (`dev.tarva.httpclient.Http`) and Tarva TypeScript (`@tarvajs/core`'s `Http`) provide an identical, immutable fluent API for outbound HTTP. Java runs on JDK 27's virtual-thread-native `HttpClient` (with optional HTTP/3), while TypeScript builds on native Web `fetch` across Node.js and Bun.
 
 :::tabs
 ```java Java 27
@@ -26,7 +26,7 @@ Charge fetched = Http.withToken(apiKey)
     .getJson("https://api.stripe.com/v1/charges/ch_1", Charge.class);
 ```
 ```ts TypeScript
-import { Http } from "@tarva/core";
+import { Http } from "@tarvajs/core";
 
 const res = await Http.withToken(apiKey)
   .timeout(5_000)
@@ -118,7 +118,7 @@ Http.withToken(token)
     .get("https://api.example.com/exports/ledger.csv");
 ```
 ```ts TypeScript
-import { Attachment, Http } from "@tarva/core";
+import { Attachment, Http } from "@tarvajs/core";
 
 // URL-encoded form submission
 const tokenRes = await Http.asForm()
@@ -169,7 +169,7 @@ ClientResponse check = Http.get("https://api.example.com/v1/orders/42")
     .throwIf(r -> r.status() == 409 || r.serverError());
 ```
 ```ts TypeScript
-import { Http, HttpConnectionError } from "@tarva/core";
+import { Http, HttpConnectionError } from "@tarvajs/core";
 
 const res = await Http.withToken(apiKey)
   .connectTimeout(2_000)
@@ -319,7 +319,7 @@ fake.assertSentCount(2)
     .assertNotSent(req -> req.url().contains("admin"));
 ```
 ```ts TypeScript
-import { Http, HttpFake } from "@tarva/core";
+import { Http, HttpFake } from "@tarvajs/core";
 
 const fake = HttpFake.on(app)
   .preventStrayRequests()

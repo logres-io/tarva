@@ -11,14 +11,14 @@ import {
   Cpu,
   Env,
   TarvaResponse,
-} from "@tarva/core";
+} from "@tarvajs/core";
 import {
   DatabaseQueueDriver,
   MemoryQueueDriver,
   QueueManager,
   QueueWorker,
   Scheduler,
-} from "@tarva/async";
+} from "@tarvajs/async";
 import {
   CpuPoolClosedError,
   CpuPoolQueueFullError,
@@ -37,7 +37,7 @@ import {
   shouldRunBackgroundWorkers,
   splitPoolSize,
   startQueueWorker,
-} from "@tarva/runtime";
+} from "@tarvajs/runtime";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_APP = path.join(__dirname, "fixtures", "multi-worker-app.ts");

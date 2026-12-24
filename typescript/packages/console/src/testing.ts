@@ -1,4 +1,4 @@
-import type { Application } from "@tarva/core";
+import type { Application } from "@tarvajs/core";
 import {
   ConsoleApplication,
   type ConsoleCommand,

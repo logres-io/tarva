@@ -5,7 +5,7 @@ lead: Return text, HTML, JSON records, cookies, flashed redirects, views, file d
 
 ## Creating Responses
 
-Responses in both Java (`dev.tarva.http.Response`) and TypeScript (`@tarva/core`'s `TarvaResponse`) are **immutable value objects**. Every fluent modifier (`withStatus`, `withHeader`, `withAddedHeader`, `withCookie`) returns a new instance without mutating the original.
+Responses in both Java (`dev.tarva.http.Response`) and TypeScript (`@tarvajs/core`'s `TarvaResponse`) are **immutable value objects**. Every fluent modifier (`withStatus`, `withHeader`, `withAddedHeader`, `withCookie`) returns a new instance without mutating the original.
 
 :::tabs
 ```java Java 27
@@ -19,7 +19,7 @@ Response empty = Response.noContent();                                // 204
 Response accepted = Response.status(202);                             // 202 empty body
 ```
 ```ts TypeScript
-import { TarvaResponse } from "@tarva/core";
+import { TarvaResponse } from "@tarvajs/core";
 
 const text     = TarvaResponse.text("Hello, Tarva");                  // 200 text/plain; charset=utf-8
 const html     = TarvaResponse.html("<h1>Hello</h1>");                // 200 text/html; charset=utf-8
@@ -73,7 +73,7 @@ return Response.text("Preferences saved")
     .withoutCookie("legacy_token");   // sends expired Cookie.forget(...)
 ```
 ```ts TypeScript
-import { Cookie, TarvaResponse } from "@tarva/core";
+import { Cookie, TarvaResponse } from "@tarvajs/core";
 
 const prefs = new Cookie("locale", "fr", {
   maxAgeSeconds: 30 * 86_400,
@@ -118,7 +118,7 @@ return Redirect.back("/posts")
 return Auth.redirectIntended("/dashboard");
 ```
 ```ts TypeScript
-import { Redirect, TarvaResponse } from "@tarva/core";
+import { Redirect, TarvaResponse } from "@tarvajs/core";
 
 // Basic redirect:
 const moved = TarvaResponse.redirect("/v2/docs", 301);
@@ -142,7 +142,7 @@ Java's `Redirect.back(...)` refuses cross-host `Referer` headers and falls back 
 ## Views & Inertia Responses
 
 - **Java 27:** Render JTE or custom `ViewEngine` templates via `Views.of("posts.index", "posts", posts)` or build custom status/headers with `Views.make("errors.404").with("path", req.path()).toResponse().withStatus(404)`. For Inertia SPAs, return `Inertia.render("Posts/Show", Map.of("post", post))`.
-- **TypeScript:** Return server-rendered HTML with `@tarva/ui`'s `Kit.page(...)` and auto-escaping `html` tagged templates, or `Inertia.render("Posts/Show", { post })`.
+- **TypeScript:** Return server-rendered HTML with `@tarvajs/ui`'s `Kit.page(...)` and auto-escaping `html` tagged templates, or `Inertia.render("Posts/Show", { post })`.
 
 See [Views & Templates](../views/) and [Inertia.js](../inertia/) for full details.
 
@@ -172,7 +172,7 @@ In TypeScript, return binary downloads with `TarvaResponse.bytes(...)` (or `Tarv
 
 ```ts
 import { readFile } from "node:fs/promises";
-import { TarvaResponse } from "@tarva/core";
+import { TarvaResponse } from "@tarvajs/core";
 
 router.get("/invoices/{id}/download", async (req) => {
   const bytes = await readFile(`storage/invoices/${req.paramInt("id")}.pdf`);
@@ -206,7 +206,7 @@ router.get("/events/orders", req ->
     }));
 ```
 ```ts TypeScript
-import { Datastar, TarvaResponse } from "@tarva/core";
+import { Datastar, TarvaResponse } from "@tarvajs/core";
 
 // 1. Chunked streaming response (works on uWebSockets.js, Node HTTP, and Bun.serve):
 router.get("/exports/orders.csv", () =>
@@ -251,7 +251,7 @@ router.get("/media/{file}", req ->
     Response.file(req, mediaDir.resolve(req.param("file")), "video/mp4"));
 ```
 ```ts TypeScript
-import { serveBytesWithRange } from "@tarva/core";
+import { serveBytesWithRange } from "@tarvajs/core";
 
 router.get("/media/clip.mp3", (req) =>
   serveBytesWithRange(req, clipBytes, "audio/mpeg"),

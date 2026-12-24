@@ -15,7 +15,7 @@ func app(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	put(t, dir, "tsconfig.json", `{"compilerOptions":{"rewriteRelativeImportExtensions":true}}`)
-	put(t, dir, migrationsFile, "import type { Migration } from \"@tarva/database\";\n// tarva:imports\n\nexport const migrations: readonly Migration[] = [\n  // tarva:migrations\n];\n")
+	put(t, dir, migrationsFile, "import type { Migration } from \"@tarvajs/database\";\n// tarva:imports\n\nexport const migrations: readonly Migration[] = [\n  // tarva:migrations\n];\n")
 	put(t, dir, consoleFile, "// tarva:imports\nseeders: [\n  // tarva:seeders\n],\n  // tarva:commands\n")
 	return dir
 }
