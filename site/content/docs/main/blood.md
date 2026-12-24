@@ -185,6 +185,8 @@ Choose where they live once, where the app starts:
 
 `tarva.lock(name, seconds)` returns a token when the lock is free, and `tarva.unlock(name, token)` releases only your own.
 
+`Storage.files("invoices")?` returns the path of every file in a folder and the folders below it. It reads them all into memory, with one request for each 1,000 files in a bucket, so keep a table of files that you search or show in pages.
+
 For a private file in a bucket, `config.temporary_url("invoices/42.pdf", 900)?` makes a link that works for 900 seconds, at most a week. The browser then gets the file from the bucket, so check that this user may read it before you make the link. `Storage.S3` reads the usual `AWS_*` variables, with `AWS_SESSION_TOKEN` for temporary keys, and signs with the [`aws`](https://github.com/adonm/blood-aws) package.
 
 ## Live Updates

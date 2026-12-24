@@ -9,6 +9,9 @@ pub service Storage {
     fn exists(path: str) -> bool fails { http.Answered }
     /// Deletes the file, if it is there.
     fn remove(path: str) fails { http.Answered }
+    /// The path of every file in `folder` and the folders below it, in order; an empty `folder` is
+    /// all of them. They are read into memory, so keep a table of files that you search or page.
+    fn files(folder: str) -> Vec<str> fails { http.Answered }
 }
 
 /// The file at `path` as an answer, or a 404. `content_type` is yours to give, since one guessed
@@ -42,7 +45,7 @@ priv fn storage_error(what: str, cause: str) -> http.Answered needs { std.Log } 
 }
 
 /// Files in the folder `root`. A file is replaced in one step, so nobody reads half of one. Links
-/// inside the folder are followed.
+/// inside the folder are followed, but `files` leaves them out.
 pub layer Storage.Local(root: str): Storage needs { std.sys.Fs, std.Log } {
     fn put(path: str, bytes: [u8]) fails { http.Answered } {
         check_path(path)?
@@ -85,6 +88,33 @@ pub layer Storage.Local(root: str): Storage needs { std.sys.Fs, std.Log } {
             let cause = "${e.kind}"
             fail storage_error("remove", cause)
         }
+    }
+
+    fn files(folder: str) -> Vec<str> fails { http.Answered } {
+        if folder.len() > 0 { check_path(folder)? }
+        let found: Vec<str> = []
+        let waiting: Vec<str> = [folder.clone()]
+        while (try waiting.pop()) is .Ok(next) {
+            let prefix = if next.len() == 0 { "" } else { "$next/" }
+            let listed: Result<Vec<std.sys.DirEntry>, std.sys.IoError> = try std.sys.Fs.list("$root/$prefix")
+            match move listed {
+                .Ok(entries) => {
+                    for entry in entries {
+                        // One that is being written.
+                        if entry.name.contains(".blood-tmp-") { continue }
+                        let path = "$prefix${entry.name}"
+                        if entry.kind is .Dir { waiting.push(path) } else if entry.kind is .File && is_safe_path(path) { found.push(path) }
+                    }
+                }
+                .Err(e) => {
+                    if e.kind is .NotFound || e.kind is .NotDir { continue }
+                    let cause = "${e.kind}"
+                    fail storage_error("files", cause)
+                }
+            }
+        }
+        found.sort()
+        found
     }
 }
 

@@ -94,12 +94,49 @@ pub layer Storage.S3(config: S3Config): Storage needs { http.Client, std.sys.Clo
         let res = s3_send(config, .Delete, path, [])?
         if res.status / 100 != 2 && res.status != 404 { fail s3_refused("remove", res.status) }
     }
+
+    /// One request for each 1,000 files.
+    fn files(folder: str) -> Vec<str> fails { http.Answered } {
+        if folder.len() > 0 { check_path(folder)? }
+        let found: Vec<str> = []
+        let after = ""
+        loop {
+            let options = aws.ListObjectsV2Options { prefix: if folder.len() == 0 { "" } else { "$folder/" }, continuation_token: after.clone() }
+            let place = aws.S3UrlConfig { endpoint: config.endpoint.clone(), aws_region: config.location.clone() }
+            let made = aws.s3_list_objects_v2_request(config.bucket, place, s3_stamp(), config.credentials(), options)
+            let req = with_signature(http.ClientRequest.new(.Get, made.url), made.headers) catch { _ => fail unsignable() }
+            let res = s3_execute(req)?
+            if res.status != 200 { fail s3_refused("files", res.status) }
+            let page = aws.parse_list_objects_v2_xml(plain_entities(res.body))
+            // A folder made in a console is an empty object whose name ends with a slash.
+            for object in page.objects { if is_safe_path(object.key) { found.push(object.key.clone()) } }
+            if !page.is_truncated { break }
+            let next = page.next_continuation_token
+            if next.len() == 0 || next == after { fail storage_error("files", "the bucket did not say where the next page starts") }
+            after = next.clone()
+        }
+        found.sort()
+        found
+    }
 }
 
 priv fn s3_refused(what: str, status: u16) -> http.Answered needs { std.Log } { storage_error(what, "the bucket answered $status") }
 
+/// Servers written in Go escape quotes by number, which the `aws` package leaves as they are.
+priv fn plain_entities(xml: [u8]) -> Vec<u8> {
+    let text = std.text.from_utf8_lossy(xml).replace("&#39;", "&apos;").replace("&#34;", "&quot;")
+    let raw: [u8] = text
+    raw.to_vec()
+}
+
+priv fn unsignable() -> http.Answered needs { std.Log } { storage_error("sign a request", "a setting has a character that headers cannot") }
+
 priv fn s3_send(config: S3Config, method: http.Method, path: str, body: [u8]) -> http.ClientResponse needs { http.Client, std.sys.Clock, std.Log } fails { http.Answered } {
-    let req = aws_request(method, config.endpoint, "/${config.bucket}/$path", "s3", config.location, config.credentials(), body) catch { _ => fail storage_error("sign a request", "a setting has a character that headers cannot") }
+    let req = aws_request(method, config.endpoint, "/${config.bucket}/$path", "s3", config.location, config.credentials(), body) catch { _ => fail unsignable() }
+    s3_execute(req)?
+}
+
+priv fn s3_execute(req: http.ClientRequest) -> http.ClientResponse needs { http.Client, std.Log } fails { http.Answered } {
     http.Client.execute(req) catch { e => {
         let cause = std.text.show(e)
         fail storage_error("reach the bucket", cause)
@@ -117,11 +154,16 @@ priv fn aws_request(method: http.Method, endpoint: str, path: str, service: str,
         payload_sha256: aws.sha256_hex(body),
         amz_date: s3_stamp(),
     }, keys)
-    let req = http.ClientRequest.new(method, "$endpoint${aws.aws_uri_encode(path, false)}")
-    req = req.with_header("x-amz-date", signed.x_amz_date)?
-    req = req.with_header("x-amz-content-sha256", signed.x_amz_content_sha256)?
-    req = req.with_header("authorization", signed.authorization)?
-    if keys.session_token.len() > 0 { req = req.with_header("x-amz-security-token", signed.x_amz_security_token)? }
+    let req = with_signature(http.ClientRequest.new(method, "$endpoint${aws.aws_uri_encode(path, false)}"), signed)?
     if body.len > 0 { req = req.with_bytes_body(body.to_vec()) }
     req
+}
+
+priv fn with_signature(move req: http.ClientRequest, signed: aws.SignedHeaders) -> http.ClientRequest fails { http.InvalidHeader } {
+    let out = req
+        .with_header("x-amz-date", signed.x_amz_date)?
+        .with_header("x-amz-content-sha256", signed.x_amz_content_sha256)?
+        .with_header("authorization", signed.authorization)?
+    if signed.x_amz_security_token.len() > 0 { out = out.with_header("x-amz-security-token", signed.x_amz_security_token)? }
+    out
 }

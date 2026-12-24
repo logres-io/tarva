@@ -73,6 +73,13 @@ priv fn storage_contract() needs { Storage } fails { http.Answered } {
     assert res.status == 200 && res.header("Content-Disposition") == .Some("attachment")
     Storage.put("empty", [])?
     assert Storage.read("empty")? is .Some(none) && none.len() == 0
+    Storage.put("ab", b"x")?
+    Storage.put("a/deep/it's \"&#39;&amp;.txt", b"x")?
+    assert Storage.files("a")? == ["a/b c+☃.txt", "a/deep/it's \"&#39;&amp;.txt"]
+    assert Storage.files("")?.len() == 4 && Storage.files("ab")?.len() == 0 && Storage.files("none")?.len() == 0
+    assert (try Storage.files("../")) is .Err(_)
+    Storage.remove("ab")?
+    Storage.remove("a/deep/it's \"&#39;&amp;.txt")?
     Storage.remove("a/b c+☃.txt")?
     Storage.remove("a/b c+☃.txt")?
     Storage.remove("empty")?
