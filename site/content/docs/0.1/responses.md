@@ -246,7 +246,7 @@ Both runtimes include RFC 9110 `Range: bytes=...` support for audio/video scrubb
 router.get("/media/clip.mp3", req ->
     ByteRanges.serveBytes(req, clipBytes, "audio/mpeg"));
 
-// On-disk file (seeks directly via SeekableByteChannel; streams ranges > 2 MiB):
+// On-disk file (seeks directly via SeekableByteChannel; sends the part from disk):
 router.get("/media/{file}", req ->
     Response.file(req, mediaDir.resolve(req.param("file")), "video/mp4"));
 ```
@@ -264,6 +264,6 @@ router.get("/media/clip.mp3", (req) =>
 In Tarva Java, any directory configured by `APP_PUBLIC_DIR` (default `public/` under the working directory) is automatically served by `PublicFiles` for `GET` and `HEAD` requests that do not match an explicit route:
 
 - **In-memory cache with mtime invalidation:** Files up to 2 MiB are cached in memory (capped at 32 MiB total) and automatically reloaded when file size or modification time changes on disk.
-- **Conditional `304 Not Modified` & `ByteRanges`:** Every file includes a weak `ETag` (`W/"<size>-<mtime>"`), answers `If-None-Match` with `304`, and supports `Range: bytes=...`.
+- **Conditional `304 Not Modified` & `ByteRanges`:** Every file includes a weak `ETag` (`W/"<size>-<mtime>"`), answers `If-None-Match` with `304`, and supports `Range: bytes=...`. In Java, files over 2 MiB are sent from disk without being read into memory, and each file has a `Last-Modified` date: a download that resumes with `If-Range` starts again when the file has changed.
 - **Immutable Vite assets:** Paths under `/build/assets/` automatically receive `Cache-Control: public, max-age=31536000, immutable`.
 - **Hardened path traversal protection:** Requests containing `..`, backslashes, control characters, or dot-prefixed segments (such as `/build/.vite/manifest.json` or `/.env`) are never served, and every response carries `X-Content-Type-Options: nosniff`.

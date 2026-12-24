@@ -12,6 +12,11 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 - `Mailer.Smtp` now encrypts with STARTTLS or TLS from the start, checks the server's certificate, and logs in with `AUTH PLAIN` or `AUTH LOGIN`, so it works with mail providers and not only with a private relay. Set `MAIL_ENCRYPTION`, `MAIL_USERNAME` and `MAIL_PASSWORD`. See [Blood](../blood/).
 - **Changed:** port 587 now uses STARTTLS and 465 uses TLS unless `MAIL_ENCRYPTION` is `none`. `SmtpConfig.from_env()` can fail with `MailFailed`, and `Mailer.Smtp` also needs `std.sys.Random` and `std.sys.TlsRoots`.
 
+### Large Public Files (Java, next release)
+- **Fixed:** a `Range` of more than 2 MiB was sent with both a `Content-Length` and chunked encoding, which strict clients and proxies refuse. The part now goes out from disk with its length.
+- Public files over 2 MiB are no longer read into memory for each request.
+- Public files have a `Last-Modified` date, and a range request with `If-Range` gets the whole file when it has changed, so a resumed download cannot mix two versions. `ByteRanges.serveFile` and `serveBytes` take the date too.
+
 ### Packages Are Now `@tarvajs/*` (TypeScript, v0.8.1)
 - The TypeScript packages have a new npm scope: `@tarva/core` is now `@tarvajs/core`, and so on for all ten. The old scope belongs to someone else, and Tarva was never published there.
 - **Upgrade:** replace `@tarva/` with `@tarvajs/` in your imports and `package.json`, then install again. `tarva` still recognizes projects that use the old names.

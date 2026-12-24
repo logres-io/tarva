@@ -62,6 +62,21 @@ final class ByteRangesTest {
       pubRange.assertStatus(206);
       assertThat(pubRange.text()).isEqualTo("CDEF");
       assertThat(pubRange.header("Content-Range")).isEqualTo("bytes 2-5/10");
+
+      // A resumed download continues only when the file is still the one it started with.
+      String modified = pubRange.header("Last-Modified");
+      assertThat(modified).endsWith(" GMT");
+      var resumed =
+          client.withHeader("Range", "bytes=2-").withHeader("If-Range", modified).get("/clip.txt");
+      resumed.assertStatus(206);
+      assertThat(resumed.text()).isEqualTo("CDEFGHIJ");
+      for (String other :
+          new String[] {"Wed, 21 Oct 2015 07:28:00 GMT", pubRange.header("ETag"), "\"x\""}) {
+        var restarted =
+            client.withHeader("Range", "bytes=2-").withHeader("If-Range", other).get("/clip.txt");
+        restarted.assertStatus(200);
+        assertThat(restarted.text()).isEqualTo("ABCDEFGHIJ");
+      }
     }
   }
 }

@@ -8,6 +8,8 @@ import dev.tarva.validation.ValidationErrors;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -356,8 +358,11 @@ public record Response(int status, List<Header> headers, ResponseBody body) {
       case ViewBody v -> v.content();
       case EmptyBody e -> new byte[0];
       case FileBody f -> {
-        try {
-          yield Files.readAllBytes(f.path());
+        try (SeekableByteChannel file = Files.newByteChannel(f.path())) {
+          file.position(f.offset());
+          ByteBuffer content = ByteBuffer.allocate(f.length());
+          while (content.hasRemaining() && file.read(content) >= 0) {}
+          yield Arrays.copyOf(content.array(), content.position());
         } catch (IOException e) {
           throw new UncheckedIOException(e);
         }
