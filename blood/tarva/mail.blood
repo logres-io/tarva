@@ -1,8 +1,15 @@
-/// Plain-text email. Send from a job, since a mail server can take seconds to answer.
+/// Email. Send from a job, since a mail server can take seconds to answer.
 namespace tarva
 
 @derive(Eq, Show, std.Json)
-pub struct Mail { pub to: str, pub subject: str, pub text: str }
+pub struct Mail {
+    pub to: str,
+    pub subject: str,
+    pub text: str,
+    /// The same message as a page, for mail apps that show one. Build it with `http.HtmlBuf`, which
+    /// escapes what users typed.
+    pub html: str = "",
+}
 
 @derive(Eq, Show)
 pub struct MailFailed { pub reason: str }
@@ -71,8 +78,6 @@ priv fn is_address(text: str) -> bool {
 /// The message as it goes to the server. The body is base64, so no line of it can end the message.
 priv fn mail_source(from: str, mail: Mail, date: str) -> str {
     let raw_subject: [u8] = mail.subject
-    let raw_text: [u8] = mail.text
-    let body = std.enc.base64_str(raw_text, .Standard)
     let out = "From: <$from>\r\nTo: <${mail.to}>\r\nDate: $date\r\n"
     // One encoded word holds 45 bytes, and must not split a character.
     out.push("Subject:")
@@ -86,7 +91,24 @@ priv fn mail_source(from: str, mail: Mail, date: str) -> str {
         at = end
     }
     if raw_subject.len == 0 { out.push("\r\n") }
-    out.push("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n")
+    out.push("MIME-Version: 1.0\r\n")
+    if mail.html.len() == 0 {
+        push_part(mut out, "plain", mail.text)
+        return out
+    }
+    // Base64 has no "_", so no line of a part can be the boundary.
+    out.push("Content-Type: multipart/alternative; boundary=\"tarva_part\"\r\n\r\n--tarva_part\r\n")
+    push_part(mut out, "plain", mail.text)
+    out.push("--tarva_part\r\n")
+    push_part(mut out, "html", mail.html)
+    out.push("--tarva_part--\r\n")
+    out
+}
+
+priv fn push_part(mut out: str, kind: str, text: str) {
+    let raw: [u8] = text
+    let body = std.enc.base64_str(raw, .Standard)
+    out.push("Content-Type: text/$kind; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n")
     let line: u64 = 0
     while line < body.len() {
         let end = if line + 76 > body.len() { body.len() } else { line + 76 }
@@ -94,7 +116,6 @@ priv fn mail_source(from: str, mail: Mail, date: str) -> str {
         out.push("\r\n")
         line = end
     }
-    out
 }
 
 /// `Wed, 23 Dec 2026 16:00:00 +0000`.

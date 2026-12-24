@@ -99,25 +99,29 @@ pub layer Storage.S3(config: S3Config): Storage needs { http.Client, std.sys.Clo
 priv fn s3_refused(what: str, status: u16) -> http.Answered needs { std.Log } { storage_error(what, "the bucket answered $status") }
 
 priv fn s3_send(config: S3Config, method: http.Method, path: str, body: [u8]) -> http.ClientResponse needs { http.Client, std.sys.Clock, std.Log } fails { http.Answered } {
-    let target = "/${config.bucket}/$path"
-    let signed = aws.sign_v4(aws.SigV4Request {
-        method: method_name(method),
-        service: "s3",
-        aws_region: config.location.clone(),
-        host: config.host(),
-        path: target.clone(),
-        payload_sha256: aws.sha256_hex(body),
-        amz_date: s3_stamp(),
-    }, config.credentials())
-    let req = http.ClientRequest.new(method, "${config.endpoint}${aws.aws_uri_encode(target, false)}")
-    let headers: Vec<(str, str)> = [("x-amz-date", signed.x_amz_date.clone()), ("x-amz-content-sha256", signed.x_amz_content_sha256.clone()), ("authorization", signed.authorization.clone())]
-    if config.session_token.len() > 0 { headers.push(("x-amz-security-token", signed.x_amz_security_token.clone())) }
-    for (name, value): (str, str) in headers {
-        req = req.with_header(name, value) catch { _ => fail storage_error("sign a request", "a setting has a character that headers cannot") }
-    }
-    if body.len > 0 { req = req.with_bytes_body(body.to_vec()) }
+    let req = aws_request(method, config.endpoint, "/${config.bucket}/$path", "s3", config.location, config.credentials(), body) catch { _ => fail storage_error("sign a request", "a setting has a character that headers cannot") }
     http.Client.execute(req) catch { e => {
         let cause = std.text.show(e)
         fail storage_error("reach the bucket", cause)
     } }
+}
+
+/// A signed request to an AWS service, or one that answers like it.
+priv fn aws_request(method: http.Method, endpoint: str, path: str, service: str, location: str, keys: aws.Credentials, body: [u8]) -> http.ClientRequest needs { std.sys.Clock } fails { http.InvalidHeader } {
+    let signed = aws.sign_v4(aws.SigV4Request {
+        method: method_name(method),
+        service: service.clone(),
+        aws_region: location.clone(),
+        host: endpoint.replace("https://", "").replace("http://", ""),
+        path: path.clone(),
+        payload_sha256: aws.sha256_hex(body),
+        amz_date: s3_stamp(),
+    }, keys)
+    let req = http.ClientRequest.new(method, "$endpoint${aws.aws_uri_encode(path, false)}")
+    req = req.with_header("x-amz-date", signed.x_amz_date)?
+    req = req.with_header("x-amz-content-sha256", signed.x_amz_content_sha256)?
+    req = req.with_header("authorization", signed.authorization)?
+    if keys.session_token.len() > 0 { req = req.with_header("x-amz-security-token", signed.x_amz_security_token)? }
+    if body.len > 0 { req = req.with_bytes_body(body.to_vec()) }
+    req
 }

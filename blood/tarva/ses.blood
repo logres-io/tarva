@@ -1,0 +1,63 @@
+/// Email through Amazon SES, over HTTPS. The [`aws`](https://github.com/adonm/blood-aws) package signs
+/// the requests.
+namespace tarva
+
+pub struct SesConfig {
+    pub location: str = "us-east-1",
+    pub access_key: str,
+    pub secret_key: str,
+    /// Comes with temporary keys, such as those of an AWS role.
+    pub session_token: str = "",
+    /// An address or domain that SES has verified.
+    pub from: str,
+    /// For a stand-in for SES in tests. Otherwise leave it "".
+    pub endpoint: str = "",
+}
+
+/// `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`,
+/// `AWS_ENDPOINT_URL_SESV2` and `MAIL_FROM_ADDRESS`.
+pub fn SesConfig.from_env() -> SesConfig needs { std.sys.Env } {
+    SesConfig {
+        location: env("AWS_REGION", "us-east-1"),
+        access_key: env("AWS_ACCESS_KEY_ID", ""),
+        secret_key: env("AWS_SECRET_ACCESS_KEY", ""),
+        session_token: env("AWS_SESSION_TOKEN", ""),
+        from: env("MAIL_FROM_ADDRESS", "hello@example.com"),
+        endpoint: env("AWS_ENDPOINT_URL_SESV2", ""),
+    }
+}
+
+@derive(std.Json)
+priv struct SesText { Data: str, Charset: str }
+
+@derive(std.Json)
+priv struct SesRefusal { message: str = "" }
+
+/// Provide `http.DnsLookup` and `http.ClientFetch(http.ClientFetchConfig.default())` before it.
+pub layer Mailer.Ses(config: SesConfig): Mailer needs { http.Client, std.sys.Clock } {
+    fn send(mail: Mail) fails { MailFailed } {
+        check_mail(mail)?
+        if !is_address(config.from) { fail MailFailed { reason: "MAIL_FROM_ADDRESS is not an email address" } }
+        let endpoint = if config.endpoint == "" { "https://email.${config.location}.amazonaws.com" } else { config.endpoint.clone() }
+        let raw: [u8] = ses_message(config.from, mail)
+        let keys = aws.Credentials { access_key_id: config.access_key.clone(), secret_access_key: config.secret_key.clone(), session_token: config.session_token.clone() }
+        let req = aws_request(.Post, endpoint, "/v2/email/outbound-emails", "ses", config.location, keys, raw) catch { _ => fail MailFailed { reason: "an AWS setting has a character that headers cannot" } }
+        let ready = req.with_header("content-type", "application/json") catch { _ => fail MailFailed { reason: "the request could not be made" } }
+        let res = http.Client.execute(ready.with_timeout(http.ClientTimeout { total_ms: 30_000 })) catch { e => {
+            let cause = std.text.show(e)
+            fail MailFailed { reason: "SES could not be reached: $cause" }
+        } }
+        if res.status / 100 != 2 {
+            // Such as "Email address is not verified".
+            let why: SesRefusal = std.json.decode<SesRefusal>(std.bytes.to_str(res.body) ?? "") catch { _ => SesRefusal {} }
+            fail MailFailed { reason: "SES answered ${res.status} ${why.message}" }
+        }
+    }
+}
+
+priv fn ses_message(from: str, mail: Mail) -> str {
+    let html = if mail.html.len() == 0 { "" } else { ",\"Html\":${ses_text(mail.html)}" }
+    "{\"FromEmailAddress\":${std.json.encode(from)},\"Destination\":{\"ToAddresses\":[${std.json.encode(mail.to)}]},\"Content\":{\"Simple\":{\"Subject\":${ses_text(mail.subject)},\"Body\":{\"Text\":${ses_text(mail.text)}$html}}}}"
+}
+
+priv fn ses_text(text: str) -> str { std.json.encode(SesText { Data: text.clone(), Charset: "UTF-8" }) }

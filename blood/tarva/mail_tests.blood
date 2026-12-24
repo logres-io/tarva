@@ -17,6 +17,26 @@ test "a message is encoded so no line of it can end it" {
     assert source.ends_with("\r\n\r\nSGkNCi4NClFVSVQ=\r\n")
 }
 
+test "a message with a page has both parts" {
+    let both = Mail { to: "ada@example.com", subject: "Hi", text: "Hello", html: "<p>Hello</p>" }
+    let source = mail_source("from@example.com", both, "now")
+    assert source.contains("boundary=\"tarva_part\"\r\n\r\n--tarva_part\r\nContent-Type: text/plain; charset=utf-8\r\n")
+    assert source.contains("\r\nSGVsbG8=\r\n--tarva_part\r\nContent-Type: text/html; charset=utf-8\r\n") && source.ends_with("\r\n--tarva_part--\r\n")
+    // A job queued before `html` existed still decodes.
+    assert std.json.decode<Mail>("{\"to\":\"a@b.c\",\"subject\":\"s\",\"text\":\"t\"}")?.html == ""
+}
+
+priv fn refused(sent: Result<(), MailFailed>) -> str { match sent { .Ok(_) => "", .Err(e) => e.reason.clone() } }
+
+test "SES says why it refused a message" {
+    let config = SesConfig { access_key: "AKID", secret_key: "SECRET", from: "from@example.com" }
+    let refusal = http.StubRoute.text(.Post, .Url("https://email.us-east-1.amazonaws.com/v2/email/outbound-emails"), 400, "{\"message\":\"Email address is not verified.\"}")
+    provide { std.sys.Clock.Live, http.Client.Stub(http.ClientStubConfig.empty().with_route(refusal)), Mailer.Ses(config) } {
+        assert refused(try Mailer.send(mail("ada@example.com", "Hi"))) == "SES answered 400 Email address is not verified."
+        assert refused(try Mailer.send(mail("ada@example.com\r\nBcc: x@y.z", "Hi"))) == "the recipient is not an email address"
+    }
+}
+
 test "replies end at the last line" {
     assert reply_done(b"250 OK\r\n") && reply_done(b"250-one\r\n250 two\r\n")
     for part in ["", "250 OK", "250-one\r\n", "250-one\r\n25"] {

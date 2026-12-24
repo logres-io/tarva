@@ -1,7 +1,7 @@
 # Tarva Blood (experimental)
 
 Tarva's conventions on [Blood](https://blood-lang.org), a native-code language with no garbage
-collector. This is a first slice, not a supported port: Blood 0.0.20 is a pre-alpha with no
+collector. This is a first slice, not a supported port: Blood 0.0.22 is a pre-alpha with no
 compatibility promise, and its cryptography and TLS are unaudited. **Do not use it in production.**
 
 | Path | What it holds |
@@ -68,7 +68,7 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 | Forms | `tarva.Input.form`, `validate_or_back(path)`, `old(field)`, `field_error(field)`, `csrf_field` |
 | Views | Blood's `http.HtmlBuf`, which escapes text and attributes |
 | Migrations | `tarva.migrate` with a list of `sql.Migration`; it also creates this package's tables |
-| Mail | `tarva.Mailer.send`, with a `Mailer.Smtp` or `Mailer.Log` layer; plain text only |
+| Mail | `tarva.Mailer.send`, text with an optional HTML part, with a `Mailer.Ses`, `Mailer.Smtp` or `Mailer.Log` layer |
 | Password resets | `create_reset_token(email)`, `use_reset_token(email, token)`, `logout_everywhere(user_id)` |
 | Remember me | `tarva.remember_me()` after `login`, with the `tarva.RememberLogin` layer after `VerifyCsrf` |
 | Email verification | `create_verification_token(id, email)`, `use_verification_token(id, email, token)`, `require_verified(...)` (403) |
@@ -112,7 +112,7 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
   per email also lets anyone who knows an address hold up its logins for a minute at a time.
 - **A job may run twice**, after its worker dies or when it takes over 90 seconds. Run workers in
   their own process, since a trap in a job ends it.
-- **Mail needs a relay you trust the network to.** It is sent without encryption or a login, so point
+- **`Mailer.Smtp` needs a relay you trust the network to.** It is sent without encryption or a login, so point
   `MAIL_HOST` at Postfix or similar on the same machine or private network. A job that is tried again
   can send a message twice.
 - **Two-factor secrets are stored as they are**, so whoever can read the database can make codes.
@@ -121,8 +121,8 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
   JSON, for browsers too.
 - Session cookies are `Secure`. Over plain HTTP, other than `localhost`, set
   `SESSION_SECURE_COOKIE=false`.
-- Building on Linux needs Clang 19 or later, though Blood asks for 16: 0.0.20 emits an LLVM
-  intrinsic without declaring it.
+- Building on Linux needs Clang 19 or later, though Blood asks for 16: 0.0.20 emitted an LLVM
+  intrinsic that Clang 16 refuses, and later versions were not tried with it.
 - **S3 and Redis hold the worker** until they answer. S3 opens a connection for each call and reads
   the whole file into memory.
 - **A lock ends after its seconds**, even if its holder is still working, so give it enough.
