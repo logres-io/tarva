@@ -917,7 +917,8 @@ export function createBuiltInCommands(): ConsoleCommand[] {
     description: "Run due tasks at the start of each minute until stopped",
     options: [
       { name: "interval", type: "number", default: 60_000, description: "Run every so many milliseconds instead of each minute" },
-      { name: "ticks", alias: "max-ticks", type: "number", description: "Maximum number of scheduler ticks to execute before stopping" },
+      { name: "max-ticks", type: "number", description: "Maximum number of scheduler ticks to execute before stopping" },
+      { name: "ticks", type: "number", description: "The same as --max-ticks" },
       { name: "once", type: "boolean", description: "Run a single scheduler tick and exit" },
     ],
     async run(ctx) {
@@ -928,7 +929,7 @@ export function createBuiltInCommands(): ConsoleCommand[] {
       }
 
       const intervalMs = Math.max(10, ctx.numberOption("interval") ?? 60_000);
-      const maxTicks = ctx.flag("once") ? 1 : ctx.numberOption("ticks");
+      const maxTicks = ctx.flag("once") ? 1 : (ctx.numberOption("max-ticks") ?? ctx.numberOption("ticks"));
       if (maxTicks !== undefined && (!Number.isInteger(maxTicks) || maxTicks <= 0)) {
         ctx.out.error(`--ticks must be a positive integer, got: ${maxTicks}`);
         return 1;

@@ -572,6 +572,8 @@ describe("@tarvajs/console CLI kernel, built-in commands, and TestConsole", () =
         .assertSuccessful()
         .expectsOutputToContain("Scheduler worker stopped after 2 tick(s).");
       assert.equal(runs.length, 3);
+      (await tester.call("schedule:work", "--interval", "10", "--max-ticks=1")).assertSuccessful();
+      assert.equal(runs.length, 4);
     } finally {
       await app.close();
     }
