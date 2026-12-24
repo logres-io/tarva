@@ -23,7 +23,7 @@ const (
 	bloodToolchain = "0.0.22"
 	tarvaGitURL    = "https://github.com/logres-io/tarva.git"
 	// bloodFrameworkRev is the commit whose blood/tarva new projects build against.
-	bloodFrameworkRev = "94b0dc2012608fb5e3b36c37828b35e9b22ac0c1"
+	bloodFrameworkRev = "7d502a64e816db9423999bfade19e4aa3bd5ba09"
 )
 
 // CreateBlood scaffolds an experimental Tarva Blood application: pages, forms, a login and a
