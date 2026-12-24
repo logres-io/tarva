@@ -1,5 +1,5 @@
 import { createHash, createPublicKey, createVerify, randomBytes, type JsonWebKey } from "node:crypto";
-import { Current, HttpException } from "@tarva/core";
+import { Current, HttpException } from "@tarvajs/core";
 import type { SigningKeyRing } from "./pq.js";
 import type { WorkforcePrincipal } from "./principal.js";
 

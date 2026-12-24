@@ -8,7 +8,7 @@ lead: Express clean, type-safe authorization checks with Abilities, Policies, Ga
 Tarva provides idiomatic authorization tailored to each language's type system while sharing the same HTTP semantics (`401 Unauthorized` when unauthenticated, `403 Forbidden` or `404 Not Found` when denied):
 
 - **Java 27 (`dev.tarva.auth`):** Uses **compile-time typed `Ability<U>` and `GuestAbility<U>` functional interfaces**, rich **`AuthResponse`** decisions (custom messages, `404` masking via `denyAsNotFound()`, custom HTTP status codes), and static **Policy classes** evaluated via `Auth.authorize(...)`, `Auth.can(...)`, and `Auth.cannot(...)`.
-- **TypeScript (`@tarva/security`):** Uses a fluent **`Gate`** registry supporting named abilities, **`before(...)` / `after(...)` hooks**, and async checks evaluated via `gate.authorize(...)`, `gate.allows(...)`, `gate.denies(...)`, `gate.any(...)`, and `gate.none(...)`.
+- **TypeScript (`@tarvajs/security`):** Uses a fluent **`Gate`** registry supporting named abilities, **`before(...)` / `after(...)` hooks**, and async checks evaluated via `gate.authorize(...)`, `gate.allows(...)`, `gate.denies(...)`, `gate.any(...)`, and `gate.none(...)`.
 
 ## Defining Abilities & Gates
 
@@ -52,7 +52,7 @@ GuestAbility<Principal> viewArticle = principal ->
 Auth.authorizeGuest(Principal.class, viewArticle);
 ```
 ```ts TypeScript
-import { Gate, type Principal } from "@tarva/security";
+import { Gate, type Principal } from "@tarvajs/security";
 
 const gate = new Gate()
   .define("approve-invoice", (principal: Principal, invoice: unknown) => {
@@ -110,7 +110,7 @@ public final class Policies {
 }
 ```
 ```ts TypeScript
-import { Gate } from "@tarva/security";
+import { Gate } from "@tarvajs/security";
 
 const gate = new Gate()
   // Runs before every ability; return true/false to short-circuit, undefined to fall through:
@@ -189,8 +189,8 @@ Invoice invoice = invoices.findOrFail(req.param("id"));
 Auth.authorize(Principal.class, InvoicePolicy.approve(invoice));
 ```
 ```ts TypeScript
-import { HttpException } from "@tarva/core";
-import { Auth, type Principal } from "@tarva/security";
+import { HttpException } from "@tarvajs/core";
+import { Auth, type Principal } from "@tarvajs/security";
 
 export const InvoicePolicy = {
   canView(principal: Principal, invoice: Invoice): boolean {
@@ -290,7 +290,7 @@ public record ApproveInvoiceRequest(String invoiceId, String note) implements Fo
 }
 ```
 ```ts TypeScript
-import { defineFormRequest, Rules } from "@tarva/security";
+import { defineFormRequest, Rules } from "@tarvajs/security";
 
 const ApproveInvoiceRequest = defineFormRequest({
   async authorize(req) {
@@ -314,7 +314,7 @@ router.post("/invoices/:id/approve", async (req) => {
 Enforce OAuth / Personal Access Token scopes directly on routes with `RequireScopes` (Java) or `requireScopes(...)` (TypeScript). Both return `401 Unauthorized` when unauthenticated and `403 Forbidden` when scopes are missing, and both treat the wildcard scope `"*"` as matching any scope.
 
 - **Java 27 (`dev.tarva.passport.RequireScopes`):** Provides both `RequireScopes.all("a", "b")` (caller must hold *every* listed scope) and `RequireScopes.any("a", "b")` (caller must hold *at least one*).
-- **TypeScript (`requireScopes` in `@tarva/security`):** Requires the caller to hold *every* listed scope.
+- **TypeScript (`requireScopes` in `@tarvajs/security`):** Requires the caller to hold *every* listed scope.
 
 :::tabs
 ```java Java 27
@@ -339,8 +339,8 @@ Middleware requireFinanceRole = (req, next) -> {
 };
 ```
 ```ts TypeScript
-import type { Middleware } from "@tarva/core";
-import { passportGuard, requireScopes } from "@tarva/security";
+import type { Middleware } from "@tarvajs/core";
+import { passportGuard, requireScopes } from "@tarvajs/security";
 
 // Enforce all listed scopes:
 router.post("/api/invoices", Invoices.store)
@@ -393,8 +393,8 @@ http.actingAs(otherTenant).getJson("/api/invoices/" + acmeInvoice.id())
     .assertNotFound();
 ```
 ```ts TypeScript
-import { TestClient } from "@tarva/testing";
-import type { WorkforcePrincipal } from "@tarva/security";
+import { TestClient } from "@tarvajs/testing";
+import type { WorkforcePrincipal } from "@tarvajs/security";
 
 const acmeApprover: WorkforcePrincipal = {
   kind: "workforce",

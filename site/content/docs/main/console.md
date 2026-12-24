@@ -1,6 +1,6 @@
 ---
 title: Console & CLI
-lead: Unified native Go CLI for Java 27 and TypeScript projects, built-in console commands in both tarva-console and @tarva/console, all 16 make:* code generators for both languages, custom commands, and TestConsole testing.
+lead: Unified native Go CLI for Java 27 and TypeScript projects, built-in console commands in both tarva-console and @tarvajs/console, all 16 make:* code generators for both languages, custom commands, and TestConsole testing.
 ---
 
 ## Unified `tarva` CLI
@@ -22,12 +22,12 @@ tarva <command> [options]               # Run any console command of your app
 
 Every Java project also includes `./tarva` and `./artisan` POSIX shims that delegate to `tarva` on `PATH` (or fall back to `./gradlew run --args=...`).
 
-## Built-In Console Commands (`tarva-console` & `@tarva/console`)
+## Built-In Console Commands (`tarva-console` & `@tarvajs/console`)
 
 Both stacks ship a full operational CLI kernel:
 
 - **Java 27 (`tarva-console`):** `Console.of(app)` registers built-in commands out of the box, and `DatabaseCommands.register(console, () -> Migrations.ALL)` adds the database suite.
-- **TypeScript (`@tarva/console`):** `ConsoleApplication` registers all 18 operational commands (`about`, `key:generate`, `route:list`, `wayfinder:generate`, `openapi:generate`, `down`, `up`, `migrate`, `migrate:status`, `migrate:fresh`, `db:seed`, `queue:work`, `queue:failed`, `queue:retry`, `queue:flush`, `schedule:run`, `schedule:list`, `schedule:work`) with zero external dependencies and full `TestConsole` support.
+- **TypeScript (`@tarvajs/console`):** `ConsoleApplication` registers all 18 operational commands (`about`, `key:generate`, `route:list`, `wayfinder:generate`, `openapi:generate`, `down`, `up`, `migrate`, `migrate:status`, `migrate:fresh`, `db:seed`, `queue:work`, `queue:failed`, `queue:retry`, `queue:flush`, `schedule:run`, `schedule:list`, `schedule:work`) with zero external dependencies and full `TestConsole` support.
 
 ### Runtime, Inspection, Maintenance & Security
 
@@ -72,7 +72,7 @@ Both stacks ship a full operational CLI kernel:
 | `skills:install` | `--dir` | Install Tarva's coding-agent `SKILL.md` into `.agents/skills/tarva/SKILL.md`. In a TypeScript or [Tarva Blood](../blood/) project the CLI installs a guide for that language |
 
 :::note TypeScript CLI & Programmatic Codegen
-In TypeScript projects, `@tarva/console` runs `wayfinder:generate`, `openapi:generate`, `route:list`, `down`/`up`, `migrate*`, `db:seed`, `queue:*`, and `schedule:*` directly via `ConsoleApplication`. You can also invoke `WayfinderGenerator.generate(app.routes())` and `OpenApiGenerator.generate(app.routes(), { title, version })` from `@tarva/async` directly in build scripts.
+In TypeScript projects, `@tarvajs/console` runs `wayfinder:generate`, `openapi:generate`, `route:list`, `down`/`up`, `migrate*`, `db:seed`, `queue:*`, and `schedule:*` directly via `ConsoleApplication`. You can also invoke `WayfinderGenerator.generate(app.routes())` and `OpenApiGenerator.generate(app.routes(), { title, version })` from `@tarvajs/async` directly in build scripts.
 :::
 
 ## All 16 `make:*` Code Generators
@@ -170,7 +170,7 @@ public final class SendDigestCommand implements Callable<Integer> {
 }
 ```
 ```ts TypeScript
-import { ConsoleApplication } from "@tarva/console";
+import { ConsoleApplication } from "@tarvajs/console";
 
 const consoleApp = ConsoleApplication.for(app, { db, migrations, seeders, queue, scheduler })
   .command(
@@ -209,7 +209,7 @@ Because `Console` resolves a single named subcommand lazily instead of scanning 
 
 ## Testing Console Commands (`TestConsole`)
 
-Use `dev.tarva.console.TestConsole` (Java) or `TestConsole` from `@tarva/console` (TypeScript) to invoke built-in or custom commands in memory with captured stdout/stderr and Laravel-style `PendingCommand` assertions:
+Use `dev.tarva.console.TestConsole` (Java) or `TestConsole` from `@tarvajs/console` (TypeScript) to invoke built-in or custom commands in memory with captured stdout/stderr and Laravel-style `PendingCommand` assertions:
 
 :::tabs
 ```java Java 27
@@ -242,7 +242,7 @@ final class ConsoleTest {
 }
 ```
 ```ts TypeScript
-import { ConsoleApplication, TestConsole } from "@tarva/console";
+import { ConsoleApplication, TestConsole } from "@tarvajs/console";
 
 const cli = ConsoleApplication.for(app, { db, migrations });
 

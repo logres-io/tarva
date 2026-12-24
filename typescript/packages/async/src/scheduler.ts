@@ -1,4 +1,4 @@
-import { Current, shouldRunBackgroundWorkers } from "@tarva/core";
+import { Current, shouldRunBackgroundWorkers } from "@tarvajs/core";
 import type { CacheStore } from "./cache.js";
 import { QUEUE_KEY, type JobHandler, type QueueManager } from "./queue.js";
 import { ProcessRunner } from "./storage-mail.js";

@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { HttpException, TarvaResponse, type Router, type TarvaRequest } from "@tarva/core";
+import { HttpException, TarvaResponse, type Router, type TarvaRequest } from "@tarvajs/core";
 
 export interface UiAssetEntry {
   readonly name: string;

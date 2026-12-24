@@ -20,8 +20,8 @@ import {
   securityHeaders,
   serveBytesWithRange,
   trustHosts,
-} from "@tarva/core";
-import { TestClient } from "@tarva/testing";
+} from "@tarvajs/core";
+import { TestClient } from "@tarvajs/testing";
 import { Kit, UiAssets, ViewCsp } from "../../ui/dist/index.js";
 
 const XSS_SCRIPT = "<script>alert(1)</script>";
@@ -38,7 +38,7 @@ function assertNoRawXss(htmlStr: string, componentName: string): void {
   );
 }
 
-describe("@tarva/core & @tarva/ui — HTTP, Config, Logging, Datastar & Kit XSS Edge Cases", () => {
+describe("@tarvajs/core & @tarvajs/ui — HTTP, Config, Logging, Datastar & Kit XSS Edge Cases", () => {
   describe("Config & Env.parseDotEnv", () => {
     it("lets a quoted value run over several lines", () => {
       const env = Env.parseDotEnv(

@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { Current, HttpException } from "@tarva/core";
+import { Current, HttpException } from "@tarvajs/core";
 import { DB, Database } from "./database.js";
 import { quoteIdent, toSqlTimestamp, type SqlDialect, type SqlRow, type SqlValue } from "./driver.js";
 import { OptimisticLockException } from "./optimistic-lock.js";
@@ -39,13 +39,13 @@ export interface CustomColumnCast<TValue = unknown> {
 export type ColumnCastSpec = ColumnCastKind | CustomColumnCast;
 
 export interface ModelCastOptions {
-  /** Cipher for `"encrypted"` and `"encrypted:json"` columns (compatible with `@tarva/security` `Encrypter`). */
+  /** Cipher for `"encrypted"` and `"encrypted:json"` columns (compatible with `@tarvajs/security` `Encrypter`). */
   readonly cipher?: ColumnCipher;
   /** Direct encrypt function (alternative to `cipher`). */
   readonly encrypt?: (plaintext: string) => string | Promise<string>;
   /** Direct decrypt function (alternative to `cipher`). */
   readonly decrypt?: (ciphertext: string) => string | Promise<string>;
-  /** Hasher object or hash function for `"hashed"` columns (compatible with `@tarva/security` `Hasher`). */
+  /** Hasher object or hash function for `"hashed"` columns (compatible with `@tarvajs/security` `Hasher`). */
   readonly hasher?: ColumnHasher | ColumnHashFn;
   /** Direct hash function (alternative to `hasher`). */
   readonly hash?: ColumnHashFn;

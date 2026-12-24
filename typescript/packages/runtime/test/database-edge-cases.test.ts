@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { HttpException, TarvaRequest } from "@tarva/core";
+import { HttpException, TarvaRequest } from "@tarvajs/core";
 import {
   OptimisticLock,
   OptimisticLockException,
@@ -12,8 +12,8 @@ import {
   type Database,
   type ModelRepository,
   type SqlRow,
-} from "@tarva/database";
-import { openSqlite } from "@tarva/runtime";
+} from "@tarvajs/database";
+import { openSqlite } from "@tarvajs/runtime";
 
 async function withDb(fn: (db: Database) => Promise<void>): Promise<void> {
   const db = await openSqlite(":memory:");
@@ -48,7 +48,7 @@ async function seedProductsSchema(db: Database): Promise<void> {
   await db.table("products").insert({ category_id: null, sku: "MISC-1", name: "Sticker Pack", price: 10, tag: null });
 }
 
-describe("@tarva/database — Edge Cases, Transactions, Relations & Locking", () => {
+describe("@tarvajs/database — Edge Cases, Transactions, Relations & Locking", () => {
   describe("QueryBuilder", () => {
     it("supports INNER JOIN matching only rows with related records", async () => {
       await withDb(async (db) => {

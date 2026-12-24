@@ -13,7 +13,7 @@ Instead of cramming end-users, internal employees, and service-to-service API to
 | `WorkforcePrincipal` | B2B employees & admins | Enterprise OIDC (Microsoft Entra ID, Okta, etc.) carrying `tenantId`, `issuer` / `identityProviderId`, and `roles` |
 | `ApplicationPrincipal` | M2M backend services | `ApplicationIdentityService` + Passport `client_credentials` grant |
 
-In Java 27 (`dev.tarva.identity.Principal`), `Principal` is a `sealed interface` extending `Authenticatable` and permitting only `CustomerPrincipal`, `WorkforcePrincipal`, and `ApplicationPrincipal`, with helper methods `hasScope(String)` (honoring wildcard `*`) and `hasRole(String)`. In TypeScript (`@tarva/security`), `Principal` is a discriminated union keyed by `kind: "customer" | "workforce" | "application"`.
+In Java 27 (`dev.tarva.identity.Principal`), `Principal` is a `sealed interface` extending `Authenticatable` and permitting only `CustomerPrincipal`, `WorkforcePrincipal`, and `ApplicationPrincipal`, with helper methods `hasScope(String)` (honoring wildcard `*`) and `hasRole(String)`. In TypeScript (`@tarvajs/security`), `Principal` is a discriminated union keyed by `kind: "customer" | "workforce" | "application"`.
 
 :::tabs
 ```java Java 27
@@ -32,7 +32,7 @@ String label = switch (principal) {
 };
 ```
 ```ts TypeScript
-import { Auth } from "@tarva/security";
+import { Auth } from "@tarvajs/security";
 
 const principal = Auth.require();
 
@@ -87,7 +87,7 @@ router.group(web -> {
 });
 ```
 ```ts TypeScript
-import { AuthSession, Hasher, startSession, type CustomerPrincipal } from "@tarva/security";
+import { AuthSession, Hasher, startSession, type CustomerPrincipal } from "@tarvajs/security";
 
 const auth = new AuthSession<CustomerPrincipal, { email: string; password: string }>({
   loginUrl: "/login",
@@ -148,7 +148,7 @@ String userId    = Auth.id();
 User current     = Auth.requireUser(User.class); // throws 401 if guest
 ```
 ```ts TypeScript
-import { Redirect, type TarvaRequest } from "@tarva/core";
+import { Redirect, type TarvaRequest } from "@tarvajs/core";
 
 async function login(req: TarvaRequest) {
   const { email, password } = req.form();
@@ -177,7 +177,7 @@ const current  = await auth.user();
 Both runtimes support persistent `remember_web` cookies and cross-device session invalidation:
 
 - **Java 27:** Passing `remember = true` to `Auth.attempt(...)` or `Auth.login(...)` generates a high-entropy remember token, stores it via `UserProvider.updateRememberToken(...)`, and sets an encrypted `remember_web` cookie containing `id|token|passwordFingerprint`. Every session also stores an HMAC password fingerprint (`_auth_pwd_fp`), and `Auth.updatePassword(newPassword)` updates the hash, clears the remember token, updates the active session's fingerprint, and calls `SessionStore.destroyOthers(...)` to sign out other devices.
-- **TypeScript (`@tarva/security`):** Configure `rememberStore` (e.g. `MemoryRememberTokenStore` or a DB-backed `RememberTokenStore`) on `AuthSession`, pass `{ remember: true }` to `auth.attempt(...)` / `auth.login(...)`, and call `sessionStore.destroyOthers(...)` on password changes to invalidate other devices.
+- **TypeScript (`@tarvajs/security`):** Configure `rememberStore` (e.g. `MemoryRememberTokenStore` or a DB-backed `RememberTokenStore`) on `AuthSession`, pass `{ remember: true }` to `auth.attempt(...)` / `auth.login(...)`, and call `sessionStore.destroyOthers(...)` on password changes to invalidate other devices.
 
 ## Protecting Routes (`Authenticate` & `RedirectIfAuthenticated`)
 
@@ -205,7 +205,7 @@ router.group(app -> {
 });
 ```
 ```ts TypeScript
-import { authenticate, redirectIfAuthenticated } from "@tarva/security";
+import { authenticate, redirectIfAuthenticated } from "@tarvajs/security";
 
 router.group((guest) => {
   guest.middleware(redirectIfAuthenticated(auth, { redirectTo: "/dashboard" }));
@@ -241,8 +241,8 @@ router.group(api -> {
 });
 ```
 ```ts TypeScript
-import { HttpException, type Middleware } from "@tarva/core";
-import { Auth } from "@tarva/security";
+import { HttpException, type Middleware } from "@tarvajs/core";
+import { Auth } from "@tarvajs/security";
 
 const apiKeyGuard: Middleware = async (req, next) => {
   const key = req.header("x-api-key");
@@ -276,7 +276,7 @@ router.post("/login", LoginController::store)
             .bucket("login"));
 ```
 ```ts TypeScript
-import { throttle } from "@tarva/async";
+import { throttle } from "@tarvajs/async";
 
 router.post("/login", LoginController.store).middleware(
   throttle({
@@ -294,7 +294,7 @@ router.post("/login", LoginController.store).middleware(
 Password verification is integrated directly with authentication. See [Encryption & Hashing](../encryption/#password-hashing) for full configuration details:
 
 - **Java 27 (`dev.tarva.hash.Hash` / `Hasher`):** Supports both **bcrypt** (default, `$2b$`) and pure-Java RFC 9106 **Argon2id** (`HASH_DRIVER=argon2id`), automatically offloaded to `Threads.compute(...)` so virtual-thread carriers never block. `Auth.validate(...)` and `Auth.currentPasswordRule()` verify either format seamlessly and auto-rehash on login when parameters change.
-- **TypeScript (`Hasher` in `@tarva/security`):** Uses native `Bun.password` (`argon2id`) on Bun and `node:crypto.scrypt` on Node.js, verifying both formats transparently across runtimes.
+- **TypeScript (`Hasher` in `@tarvajs/security`):** Uses native `Bun.password` (`argon2id`) on Bun and `node:crypto.scrypt` on Node.js, verifying both formats transparently across runtimes.
 
 ## Password Resets
 
@@ -334,7 +334,7 @@ Response performReset(Request req) {
 }
 ```
 ```ts TypeScript
-import { DatabasePasswordTokenStore, Hasher, PasswordBroker } from "@tarva/security";
+import { DatabasePasswordTokenStore, Hasher, PasswordBroker } from "@tarvajs/security";
 
 const resetStore = new DatabasePasswordTokenStore(db);
 await resetStore.ensureTable();
@@ -367,7 +367,7 @@ if (status !== PasswordBroker.PASSWORD_RESET) {
 Both runtimes provide signed-URL email verification (`EmailVerification`) and route protection (`RequireVerifiedEmail` / `requireVerifiedEmail`):
 
 - **Java 27:** Implement `MustVerifyEmail` on your user record and protect routes with `RequireVerifiedEmail.INSTANCE`. `EmailVerification.verificationUrl(user)` creates a 60-minute temporary signed URL pointing to `verification.verify` (`{id}` and `{hash}`), and `EmailVerification.verify(request, userProvider, User.class)` verifies the signature, user ID, and email hash before marking the user verified.
-- **TypeScript (`@tarva/security`):** Protect routes with `requireVerifiedEmail(...)`, generate 60-minute signed URLs with `emailVerification.generateUrl(userId, email)`, and verify callbacks with `emailVerification.assertValidRequest(req, userId, email)`.
+- **TypeScript (`@tarvajs/security`):** Protect routes with `requireVerifiedEmail(...)`, generate 60-minute signed URLs with `emailVerification.generateUrl(userId, email)`, and verify callbacks with `emailVerification.assertValidRequest(req, userId, email)`.
 
 :::tabs
 ```java Java 27
@@ -397,8 +397,8 @@ router.get("/email/verify/{id}/{hash}", (Request req) -> {
 String verifyLink = EmailVerification.verificationUrl(user);
 ```
 ```ts TypeScript
-import { Redirect } from "@tarva/core";
-import { Auth, EmailVerification, authenticate, requireVerifiedEmail } from "@tarva/security";
+import { Redirect } from "@tarvajs/core";
+import { Auth, EmailVerification, authenticate, requireVerifiedEmail } from "@tarvajs/security";
 
 const verification = new EmailVerification({
   baseUrl: "https://app.example.com",
@@ -468,7 +468,7 @@ ApplicationPrincipal p2 = appIds.authenticate(clientId, secret2);
 appIds.revokePreviousSecret(issued.principal().principalId());
 ```
 ```ts TypeScript
-import { ApplicationIdentityService, DatabaseApplicationIdentityStore } from "@tarva/security";
+import { ApplicationIdentityService, DatabaseApplicationIdentityStore } from "@tarvajs/security";
 
 const store = new DatabaseApplicationIdentityStore(db);
 await store.ensureTable();
@@ -521,8 +521,8 @@ http.actingAs(customer)
 Auth.withUser(customer, () -> billingService.syncCurrentUser());
 ```
 ```ts TypeScript
-import { TestClient } from "@tarva/testing";
-import type { CustomerPrincipal } from "@tarva/security";
+import { TestClient } from "@tarvajs/testing";
+import type { CustomerPrincipal } from "@tarvajs/security";
 
 const customer: CustomerPrincipal = {
   kind: "customer",

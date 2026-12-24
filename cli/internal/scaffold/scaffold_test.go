@@ -214,6 +214,7 @@ func TestCreateScaffoldsTypeScriptStarter(t *testing.T) {
 		TypeScript: true,
 		Runtime:    "bun",
 		Database:   "sqlite",
+		CLIVersion: "1.2.3",
 	})
 	if err != nil {
 		t.Fatalf("CreateTypeScript() error: %v", err)
@@ -225,8 +226,8 @@ func TestCreateScaffoldsTypeScriptStarter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(pkg), `"@tarva/runtime"`) || !strings.Contains(string(pkg), `"runtime": "bun"`) {
-		t.Fatalf("package.json missing @tarva/runtime or bun runtime:\n%s", pkg)
+	if !strings.Contains(string(pkg), `"@tarvajs/runtime": "^1.2.3"`) || !strings.Contains(string(pkg), `"runtime": "bun"`) {
+		t.Fatalf("package.json missing @tarvajs/runtime of the CLI's version or bun runtime:\n%s", pkg)
 	}
 	for _, rel := range []string{"src/app.ts", "src/main.ts", "test/app.test.ts", "tsconfig.json", ".env", "src/console.ts", "src/database/migrations.ts", "test/support.ts", "storage/.gitignore", skillPath} {
 		if _, err := os.Stat(filepath.Join(dir, rel)); err != nil {
@@ -241,7 +242,8 @@ func TestTypeScriptStarterForNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	for file, wants := range map[string][]string{
-		"package.json":  {`"postgres": "`, `"@tarva/console"`, "--env-file-if-exists=.env"},
+		"package.json":  {`"postgres": "`, `"@tarvajs/console"`, "--env-file-if-exists=.env", `"uWebSockets.js": "github:`},
+		".npmrc":        {"allow-git=root"},
 		"tsconfig.json": {"rewriteRelativeImportExtensions", "erasableSyntaxOnly"},
 		"src/main.ts":   {`from "./app.ts"`}, // Node.js does not look for app.ts under the name app.js
 		"src/app.ts":    {"node-demo Dashboard"},

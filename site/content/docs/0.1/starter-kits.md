@@ -105,7 +105,7 @@ tarva new pulse --ts --runtime=node
 cd pulse && pnpm install && tarva dev
 ```
 
-Both TypeScript starters include `@tarva/core`, `@tarva/async`, `@tarva/database`, `@tarva/runtime`, `@tarva/security`, `@tarva/ui`, and `@tarva/testing`, pre-wired with:
+Both TypeScript starters include `@tarvajs/core`, `@tarvajs/async`, `@tarvajs/database`, `@tarvajs/runtime`, `@tarvajs/security`, `@tarvajs/ui`, and `@tarvajs/testing`, pre-wired with:
 - `Tracer` W3C `traceparent` middleware
 - `TarvaDashboard` mounted at `/_tarva`
 - `UiAssets.mount(r)` + `Kit.appShell` home page with a live Datastar SSE endpoint (`GET /ping-sse`)

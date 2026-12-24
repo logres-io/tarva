@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { TarvaRequest } from "@tarva/core";
+import type { TarvaRequest } from "@tarvajs/core";
 import { UI_ASSETS_DIR } from "./assets.js";
 
 export type MessageDict = Readonly<Record<string, string>>;

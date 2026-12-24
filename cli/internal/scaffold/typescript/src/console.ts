@@ -1,5 +1,5 @@
-import { Scheduler } from "@tarva/async";
-import { ConsoleApplication } from "@tarva/console";
+import { Scheduler } from "@tarvajs/async";
+import { ConsoleApplication } from "@tarvajs/console";
 import { createApp } from "./app.ts";
 import { migrations } from "./database/migrations.ts";
 // tarva:imports

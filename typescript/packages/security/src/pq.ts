@@ -10,7 +10,7 @@ import {
 } from "node:crypto";
 import { ml_dsa44, ml_dsa65, ml_dsa87 } from "@noble/post-quantum/ml-dsa";
 import { ml_kem1024, ml_kem768 } from "@noble/post-quantum/ml-kem";
-import { Current } from "@tarva/core";
+import { Current } from "@tarvajs/core";
 
 export type SigningAlgorithm =
   | "Ed25519"

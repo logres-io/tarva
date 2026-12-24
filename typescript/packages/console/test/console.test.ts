@@ -11,7 +11,7 @@ import {
   TarvaRequest,
   TarvaResponse,
   fixedClock,
-} from "@tarva/core";
+} from "@tarvajs/core";
 import {
   DB,
   DB_KEY,
@@ -20,21 +20,21 @@ import {
   Migrator,
   defineSeeder,
   type Migration,
-} from "@tarva/database";
+} from "@tarvajs/database";
 import {
   MemoryQueueDriver,
   QueueManager,
   Scheduler,
   type JobHandler,
-} from "@tarva/async";
-import { openSqlite } from "@tarva/runtime";
+} from "@tarvajs/async";
+import { openSqlite } from "@tarvajs/runtime";
 import {
   ConsoleApplication,
   ConsoleKernel,
   TestConsole,
   fileMaintenanceMode,
   readMaintenanceFile,
-} from "@tarva/console";
+} from "@tarvajs/console";
 
 function makeTempDir(): string {
   return mkdtempSync(path.join(tmpdir(), "tarva-console-test-"));
@@ -65,7 +65,7 @@ function buildTestApp(envOverrides: Record<string, string> = {}) {
     .build();
 }
 
-describe("@tarva/console CLI kernel, built-in commands, and TestConsole", () => {
+describe("@tarvajs/console CLI kernel, built-in commands, and TestConsole", () => {
   it("renders root --help, command --help, handles unknown commands/options, and supports ConsoleKernel alias", async () => {
     const app = buildTestApp();
     const kernel = new ConsoleKernel({ app, version: "0.2.0" });

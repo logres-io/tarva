@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Schema, defineModel, type SqlRow } from "@tarva/database";
-import { openSqlite } from "@tarva/runtime";
+import { Schema, defineModel, type SqlRow } from "@tarvajs/database";
+import { openSqlite } from "@tarvajs/runtime";
 
-describe("@tarva/database — Eloquent Model Parity (belongsToMany, through, morph, aggregates, hooks)", () => {
+describe("@tarvajs/database — Eloquent Model Parity (belongsToMany, through, morph, aggregates, hooks)", () => {
   it("supports belongsToMany attach/detach/sync with pivot columns, hasManyThrough, morphMany/morphTo, aggregates, and lifecycle hooks", async () => {
     const db = await openSqlite(":memory:");
     try {

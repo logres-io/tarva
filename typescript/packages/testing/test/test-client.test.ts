@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Application, Env, HttpException, TarvaResponse, ValidationException } from "@tarva/core";
-import { TestClient } from "@tarva/testing";
+import { Application, Env, HttpException, TarvaResponse, ValidationException } from "@tarvajs/core";
+import { TestClient } from "@tarvajs/testing";
 
-describe("@tarva/testing — TestClient & TestResponse Laravel parity helpers", () => {
+describe("@tarvajs/testing — TestClient & TestResponse Laravel parity helpers", () => {
   it("supports withToken, withBasicAuth, postForm, status assertions, assertJson, assertJsonCount, and assertInertia", async () => {
     const app = Application.configure(Env.of({ APP_ENV: "testing" }))
       .withRouting((r) => {

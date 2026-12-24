@@ -46,7 +46,7 @@ public final class Migrations {
 }
 ```
 ```ts TypeScript
-import { Migrator, type Migration } from "@tarva/database";
+import { Migrator, type Migration } from "@tarvajs/database";
 
 export const createUsers: Migration = {
   id: "2026_12_01_000001_create_users_table",
@@ -122,7 +122,7 @@ Schema.withoutForeignKeyConstraints(() -> {
 });
 ```
 ```ts TypeScript
-import { Schema } from "@tarva/database";
+import { Schema } from "@tarvajs/database";
 
 const schema = new Schema(db);
 
@@ -226,7 +226,7 @@ List<MigrationStatus> statuses = migrator.status(); // RAN, PENDING, PENDING_OUT
 List<String> fresh = migrator.fresh();              // drops all tables and re-runs every migration
 ```
 ```ts TypeScript
-import { Migrator } from "@tarva/database";
+import { Migrator } from "@tarvajs/database";
 
 const migrator = new Migrator(db, ALL_MIGRATIONS);
 
@@ -238,14 +238,14 @@ const pending = await migrator.pending(); // Migration[] not yet applied
 
 ### CLI Commands
 
-Both Java (`tarva-console` via `DatabaseCommands.register(...)`) and TypeScript (`@tarva/console` via `ConsoleApplication`) include built-in migration commands:
+Both Java (`tarva-console` via `DatabaseCommands.register(...)`) and TypeScript (`@tarvajs/console` via `ConsoleApplication`) include built-in migration commands:
 
 :::tabs
 ```java Java 27
 DatabaseCommands.register(console, () -> Migrations.ALL, () -> AppSeeders.all());
 ```
 ```ts TypeScript
-import { ConsoleApplication } from "@tarva/console";
+import { ConsoleApplication } from "@tarvajs/console";
 
 const consoleApp = new ConsoleApplication({ db, migrations: ALL_MIGRATIONS, seeders });
 await consoleApp.run(process.argv.slice(2));

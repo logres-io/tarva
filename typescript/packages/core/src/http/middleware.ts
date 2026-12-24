@@ -153,8 +153,8 @@ export class MiddlewareRegistry {
 
   /**
    * Registers the standard Laravel-style `web` middleware aliases (`encrypt_cookies`,
-   * `start_session`, `csrf`) and group (`"web"` by default) without coupling `@tarva/core` to
-   * `@tarva/security`.
+   * `start_session`, `csrf`) and group (`"web"` by default) without coupling `@tarvajs/core` to
+   * `@tarvajs/security`.
    */
   webDefaults(options: WebDefaultsOptions): this {
     const members: MiddlewareRef[] = [];

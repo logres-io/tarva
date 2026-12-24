@@ -32,7 +32,7 @@ Application app = Application.configure(env)
     .build();
 ```
 ```ts TypeScript
-import { EventBus } from "@tarva/async";
+import { EventBus } from "@tarvajs/async";
 
 interface OrderPlaced {
   readonly orderId: number;
@@ -135,8 +135,8 @@ DB.transaction(() -> {
 });
 ```
 ```ts TypeScript
-import { EventBus } from "@tarva/async";
-import { DB } from "@tarva/database";
+import { EventBus } from "@tarvajs/async";
+import { DB } from "@tarvajs/database";
 
 const events = new EventBus();
 
@@ -208,7 +208,7 @@ try (EventFake events = EventFake.on(app)) {
 }
 ```
 ```ts TypeScript
-import { EventFake } from "@tarva/async";
+import { EventFake } from "@tarvajs/async";
 
 // Fake all events:
 const events = new EventFake();

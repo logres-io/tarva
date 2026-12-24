@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { openDatabase } from "@tarva/runtime";
+import { openDatabase } from "@tarvajs/runtime";
 import {
   DatabaseApplicationIdentityStore,
   DatabasePassportStore,
   DatabasePasswordTokenStore,
   DatabaseSessionStore,
   type ApplicationIdentityRecord,
-} from "@tarva/security";
+} from "@tarvajs/security";
 
 // PostgreSQL and MySQL run when their URL is set, to an empty database that the test may fill.
 const urls: Record<string, string | undefined> = {
@@ -17,7 +17,7 @@ const urls: Record<string, string | undefined> = {
 };
 
 for (const [name, url] of Object.entries(urls)) {
-  describe(`@tarva/security — database stores on ${name}`, { skip: url ? false : "no URL set" }, () => {
+  describe(`@tarvajs/security — database stores on ${name}`, { skip: url ? false : "no URL set" }, () => {
     it("creates its tables and keeps an application identity", async () => {
       const db = await openDatabase(url!);
       try {

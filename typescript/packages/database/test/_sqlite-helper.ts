@@ -7,7 +7,7 @@ import {
   type SqlRow,
   type SqlTransaction,
   type SqlValue,
-} from "@tarva/database";
+} from "@tarvajs/database";
 
 interface RawSqliteStmt {
   all(...params: unknown[]): SqlRow[];

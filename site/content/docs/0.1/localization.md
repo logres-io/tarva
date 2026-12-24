@@ -5,7 +5,7 @@ lead: Multi-locale message catalogs, case-aware parameter substitution, Laravel 
 
 ## Configuring `Translator` & Message Catalogs
 
-Both Tarva Java (`dev.tarva.lang.Translator` & `Lang`) and Tarva TypeScript (`@tarva/core`'s `Translator`) provide a Laravel-idiomatic localization engine with dot-flattened catalogs, `:param` interpolation, pipe pluralization, fallback locales, and scoped per-request locale overrides (`ScopedValue` in Java 27; `AsyncLocalStorage` in TypeScript).
+Both Tarva Java (`dev.tarva.lang.Translator` & `Lang`) and Tarva TypeScript (`@tarvajs/core`'s `Translator`) provide a Laravel-idiomatic localization engine with dot-flattened catalogs, `:param` interpolation, pipe pluralization, fallback locales, and scoped per-request locale overrides (`ScopedValue` in Java 27; `AsyncLocalStorage` in TypeScript).
 
 In Java, `Translator::boot` reads `APP_LOCALE` (default `en`), `APP_FALLBACK_LOCALE` (default `en`), and `APP_LANG_PATH` (default `resources/lang`), automatically loading both flat `<locale>.json` files and grouped `<locale>/<group>.json` files (so `resources/lang/af/messages.json` keys resolve as `messages.<key>`).
 
@@ -37,7 +37,7 @@ String msg = Lang.get("messages.welcome", Map.of("name", "alice")); // "Welcome,
 boolean exists = Lang.has("messages.welcome");                      // true
 ```
 ```ts TypeScript
-import { ServiceKey, Translator } from "@tarva/core";
+import { ServiceKey, Translator } from "@tarvajs/core";
 
 export const TRANSLATOR = ServiceKey.create<Translator>("translator");
 
@@ -153,7 +153,7 @@ When a key is missing in the active locale:
 Attach `SetLocale` (Java) or `setLocale` (TypeScript) to negotiate the active locale per HTTP request without mutating shared global state:
 
 - **Java (`dev.tarva.lang.SetLocale`):** Checks `?lang=` (configurable query param; persists the chosen locale into `Session` under `"locale"` when a session is active), then the stored session locale, then `Accept-Language` matched against `supported` locales (supporting base-language fallback like `af-ZA` → `af`), and binds `Translator.CURRENT_LOCALE` via `ScopedValue`.
-- **TypeScript (`@tarva/core`'s `setLocale`):** Checks `?lang=` (configurable `queryParam`), then `Accept-Language` matched against `supported` locales, and runs the downstream handler inside `translator.withLocale(...)` (`AsyncLocalStorage`).
+- **TypeScript (`@tarvajs/core`'s `setLocale`):** Checks `?lang=` (configurable `queryParam`), then `Accept-Language` matched against `supported` locales, and runs the downstream handler inside `translator.withLocale(...)` (`AsyncLocalStorage`).
 
 :::tabs
 ```java Java 27
@@ -167,7 +167,7 @@ var app = Application.configure(env)
     .build();
 ```
 ```ts TypeScript
-import { setLocale } from "@tarva/core";
+import { setLocale } from "@tarvajs/core";
 
 router.use(setLocale(translator, {
   supported: ["en", "af", "fr"],
@@ -196,9 +196,9 @@ const invoiceSubject = translator.withLocale(customer.locale, () =>
 ```
 :::
 
-## UI Kit Message Bundles (`tarva-ui` & `@tarva/ui`)
+## UI Kit Message Bundles (`tarva-ui` & `@tarvajs/ui`)
 
-Both `tarva-ui` (Java) and `@tarva/ui` (TypeScript) ship built-in `en` and `af` UI kit message catalogs using `{placeholder}` syntax (and CLDR plural categories in Java) for pagination, dialogs, toolbars, and empty states.
+Both `tarva-ui` (Java) and `@tarvajs/ui` (TypeScript) ship built-in `en` and `af` UI kit message catalogs using `{placeholder}` syntax (and CLDR plural categories in Java) for pagination, dialogs, toolbars, and empty states.
 
 :::tabs
 ```java Java 27
@@ -227,7 +227,7 @@ Messages msg = ui.messages(request);
 String label = msg.t("kit.diagram.source_label", Map.of("label", "Architecture"));
 ```
 ```ts TypeScript
-import { LocaleResolver, MessageBundle } from "@tarva/ui";
+import { LocaleResolver, MessageBundle } from "@tarvajs/ui";
 
 const bundle = new MessageBundle()
   .addLocale("en", { "app.welcome": "Welcome, {name}" })

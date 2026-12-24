@@ -6,8 +6,8 @@ import {
   getHttpWorkerInfo,
   shouldRunBackgroundWorkers,
   splitPoolSize,
-} from "@tarva/core";
-import { defaultServer } from "@tarva/runtime";
+} from "@tarvajs/core";
+import { defaultServer } from "@tarvajs/runtime";
 
 async function main(): Promise<void> {
   const info = getHttpWorkerInfo();

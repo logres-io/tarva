@@ -1,7 +1,25 @@
 {
-  "name": "@tarva/testing",
+  "name": "@tarvajs/testing",
   "version": "0.1.0",
+  "description": "Test client and assertions for Tarva TypeScript apps",
+  "license": "Apache-2.0",
+  "homepage": "https://tarva.logres.io",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/logres-io/tarva.git",
+    "directory": "typescript/packages/testing"
+  },
   "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -11,6 +29,6 @@
     }
   },
   "dependencies": {
-    "@tarva/core": "workspace:*"
+    "@tarvajs/core": "workspace:*"
   }
 }

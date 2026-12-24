@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Application, Env, fixedClock, TarvaResponse } from "@tarva/core";
+import { Application, Env, fixedClock, TarvaResponse } from "@tarvajs/core";
 import {
   DB,
   DB_KEY,
@@ -16,9 +16,9 @@ import {
   parseNamedSql,
   sqlQuery,
   translatePlaceholders,
-} from "@tarva/database";
-import { openSqlite } from "@tarva/runtime";
-import { TestClient } from "@tarva/testing";
+} from "@tarvajs/database";
+import { openSqlite } from "@tarvajs/runtime";
+import { TestClient } from "@tarvajs/testing";
 
 interface Author {
   [key: string]: unknown;
@@ -39,7 +39,7 @@ interface Post {
   readonly views: number;
 }
 
-describe("@tarva/database dual-target SQL, Models, Optimistic Locking, and Typed SQL", () => {
+describe("@tarvajs/database dual-target SQL, Models, Optimistic Locking, and Typed SQL", () => {
   it("selects the native runtime SQLite driver and runs forward-only migrations", async () => {
     const isBun = typeof (globalThis as Record<string, unknown>)["Bun"] !== "undefined";
     const db = await openSqlite(":memory:");

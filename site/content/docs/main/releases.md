@@ -5,6 +5,12 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
+### Packages Are Now `@tarvajs/*` (TypeScript, next release)
+- The TypeScript packages have a new npm scope: `@tarva/core` is now `@tarvajs/core`, and so on for all ten. The old scope belongs to someone else, and Tarva was never published there.
+- **Upgrade:** replace `@tarva/` with `@tarvajs/` in your imports and `package.json`, then install again. `tarva` still recognizes projects that use the old names.
+- `uWebSockets.js` comes from GitHub, not npm, so each Node.js app now lists it itself, as new projects do. Add `"uWebSockets.js": "github:uNetworking/uWebSockets.js#v20.72.0"` to `optionalDependencies`, and `allow-git=root` to `.npmrc` for npm 12. Without it the app runs on `node:http`.
+- New projects depend on the packages of the same version as the CLI.
+
 ### Gradle Wrapper in New Projects (Java, next release)
 - **Fixed:** `tarva new` now adds the Gradle 9.2 wrapper to Java projects, so `tarva dev` and `tarva test` work without Gradle installed. In a project made with 0.8.0 or earlier, run `gradle wrapper --gradle-version 9.2.0` once, or copy `gradlew`, `gradlew.bat` and `gradle/wrapper/` from a new project.
 
@@ -25,7 +31,7 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 - **Fixed:** stopping `tarva dev` on Node.js could leave the server running and its port taken.
 
 ### All UI Components (TypeScript, v0.8.0)
-- `UiKit` in `@tarva/ui` has every component of the Java kit, with the same props and the same HTML: tables with toolbars and paging, dialogs, drawers, menus, form fields, pick lists, charts, a calendar, a command palette, workflow progress and more. The same test cases check both. `Kit` is unchanged. See [Views](../views/#ui-components).
+- `UiKit` in `@tarvajs/ui` has every component of the Java kit, with the same props and the same HTML: tables with toolbars and paging, dialogs, drawers, menus, form fields, pick lists, charts, a calendar, a command palette, workflow progress and more. The same test cases check both. `Kit` is unchanged. See [Views](../views/#ui-components).
 - `Messages.current()` and `Messages.using(messages, fn)` set the language that components use, and `UiTheme` keeps the visitor's light or dark theme.
 - **Fixed:** `Messages.t` changed values that contain `$&` or `$1`.
 
@@ -77,7 +83,7 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 - Multi-core HTTP clustering (`HTTP_WORKERS=auto|N`) across both Bun (`Bun.spawn` with `reusePort: true`) and Node.js (`node:cluster` with `SO_REUSEPORT`), saturating 4+ CPU containers alongside Tarva Java, Laravel Go, and Laravel Rust.
 
 ### Full Laravel-Style HTTP Client Parity (Java 27 & TypeScript)
-- Unified fluent outbound `Http` / `PendingRequest` / `ClientResponse` / `HttpPool` / `HttpFake` APIs across both Tarva Java and `@tarva/core` TypeScript — including `withToken`, `baseUrl`, `withUrlParameters`, `asForm`, `asMultipart`, `attach`, `sink`, `Retry-After`-aware `retry` / `retryWhen`, concurrent `Http.pool(...)`, WHATWG SSE streaming (`stream().events()` / `forEachEvent()`), automatic W3C `traceparent` injection, and per-application `HttpFake` test isolation.
+- Unified fluent outbound `Http` / `PendingRequest` / `ClientResponse` / `HttpPool` / `HttpFake` APIs across both Tarva Java and `@tarvajs/core` TypeScript — including `withToken`, `baseUrl`, `withUrlParameters`, `asForm`, `asMultipart`, `attach`, `sink`, `Retry-After`-aware `retry` / `retryWhen`, concurrent `Http.pool(...)`, WHATWG SSE streaming (`stream().events()` / `forEachEvent()`), automatic W3C `traceparent` injection, and per-application `HttpFake` test isolation.
 
 ## Planned on `main` (Next Release)
 

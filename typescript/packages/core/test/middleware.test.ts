@@ -18,7 +18,7 @@ import {
   terminableMiddleware,
   trustProxies,
   type Middleware,
-} from "@tarva/core";
+} from "@tarvajs/core";
 
 function mwTag(label: string, trace: string[]): Middleware {
   const fn: Middleware = async (req, next) => {
@@ -30,7 +30,7 @@ function mwTag(label: string, trace: string[]): Middleware {
   return fn;
 }
 
-describe("@tarva/core — Laravel Middleware Parity", () => {
+describe("@tarvajs/core — Laravel Middleware Parity", () => {
   describe("Terminable middleware", () => {
     it("runs terminate(req, res) on global and route middleware after response with ambient scope", async () => {
       const METRICS = ServiceKey.create<string[]>("metrics");

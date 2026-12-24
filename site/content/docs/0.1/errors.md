@@ -31,7 +31,7 @@ HttpException.abortIf(order.isArchived(), 410, "This order has been archived.");
 HttpException.abortUnless(user.canManage(team), 403, "Team admin role required.");
 ```
 ```ts TypeScript
-import { HttpException } from "@tarva/core";
+import { HttpException } from "@tarvajs/core";
 
 // Built-in status factories:
 throw HttpException.badRequest("Invalid cursor format.");      // 400
@@ -99,7 +99,7 @@ Application app = Application.configure(env)
     .build();
 ```
 ```ts TypeScript
-import { Application, Redirect, TarvaResponse, ValidationException } from "@tarva/core";
+import { Application, Redirect, TarvaResponse, ValidationException } from "@tarvajs/core";
 
 const app = Application.configure(env)
   .withExceptions((e) => {
@@ -181,7 +181,7 @@ assertThrows(DomainQuotaException.class, () ->
 http.withoutExceptionHandling().withExceptionHandling().getJson("/api/missing").assertNotFound();
 ```
 ```ts TypeScript
-import { TestClient } from "@tarva/testing";
+import { TestClient } from "@tarvajs/testing";
 
 const client = TestClient.of(app);
 

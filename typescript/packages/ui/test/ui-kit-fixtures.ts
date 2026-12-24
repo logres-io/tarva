@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseFragment, defaultTreeAdapter as tree, html as spec, type DefaultTreeAdapterTypes } from "parse5";
-import { UiKit, html, rawHtml, type SafeHtml } from "@tarva/ui";
+import { UiKit, html, rawHtml, type SafeHtml } from "@tarvajs/ui";
 
 // The test cases of Tarva Java's kit. Its README has the format and the rules of the comparison.
 const ROOT = fileURLToPath(new URL("../../../../java/tarva-ui/src/test/resources/ui-kit/fixtures/", import.meta.url));

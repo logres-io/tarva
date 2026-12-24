@@ -5,7 +5,7 @@ lead: Zero-XML structured key-value logging, ScopedValue/AsyncLocalStorage Conte
 
 ## Structured Logging
 
-Tarva Java replaces Logback XML with **`tarva-logging`**, a zero-XML SLF4J 2 backend (native-image ready) emitting structured `text` or `json` lines across `stderr`, `stdout`, `file`/`single`, `daily`, `stack`, and `null` channels. Tarva TypeScript ships an identical zero-dependency `Logger` (`@tarva/core`) with `FileLogSink`, `DailyFileLogSink`, and `StackLogSink` attached to every `Application` (`Current.app().logger`).
+Tarva Java replaces Logback XML with **`tarva-logging`**, a zero-XML SLF4J 2 backend (native-image ready) emitting structured `text` or `json` lines across `stderr`, `stdout`, `file`/`single`, `daily`, `stack`, and `null` channels. Tarva TypeScript ships an identical zero-dependency `Logger` (`@tarvajs/core`) with `FileLogSink`, `DailyFileLogSink`, and `StackLogSink` attached to every `Application` (`Current.app().logger`).
 
 Every log entry automatically includes all **visible** fields from the active `Context` (such as `request_id`, `trace_id`, `span_id`, and `tenant_id`), while **hidden** context keys (`Context.addHidden(...)`) stay out of log output.
 
@@ -27,7 +27,7 @@ log.atWarn()
     .log("payment retry scheduled");
 ```
 ```ts TypeScript
-import { Current } from "@tarva/core";
+import { Current } from "@tarvajs/core";
 
 const logger = Current.app().logger;
 
@@ -85,7 +85,7 @@ ByteArrayOutputStream buffer = new ByteArrayOutputStream();
 Logging.configure(LogSettings.defaults().withJson(true), buffer, clock);
 ```
 ```ts TypeScript
-import { DailyFileLogSink, FileLogSink, Logger, StackLogSink, type LogSink } from "@tarva/core";
+import { DailyFileLogSink, FileLogSink, Logger, StackLogSink, type LogSink } from "@tarvajs/core";
 
 // Compose file/daily/stack sinks or capture output in tests:
 const daily = new DailyFileLogSink({ path: "storage/logs/tarva.log", days: 14 });
@@ -131,7 +131,7 @@ Context.scope(() -> {
 });
 ```
 ```ts TypeScript
-import { Context } from "@tarva/core";
+import { Context } from "@tarvajs/core";
 
 // Inside an HTTP request, middleware, or app.call(...):
 Context.add("tenant_id", tenant.id);
@@ -168,8 +168,8 @@ Application app = Application.configure(env)
     .build();
 ```
 ```ts TypeScript
-import { OtlpHttpSpanExporter, Tracer, tracingMiddleware } from "@tarva/async";
-import { Application, Env } from "@tarva/core";
+import { OtlpHttpSpanExporter, Tracer, tracingMiddleware } from "@tarvajs/async";
+import { Application, Env } from "@tarvajs/core";
 
 const exporter = new OtlpHttpSpanExporter({
   endpoint: process.env.OTEL_EXPORTER_OTLP_ENDPOINT ?? "http://127.0.0.1:4318/v1/traces",
@@ -239,8 +239,8 @@ assertThat(spans).anyMatch(s ->
 );
 ```
 ```ts TypeScript
-import { Tracer } from "@tarva/async";
-import { TestClient } from "@tarva/testing";
+import { Tracer } from "@tarvajs/async";
+import { TestClient } from "@tarvajs/testing";
 
 const tracer = new Tracer();
 // ... mount tracer.middleware() on app ...

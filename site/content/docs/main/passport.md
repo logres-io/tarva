@@ -5,7 +5,7 @@ lead: Batteries-included OAuth 2.0 + Post-Quantum JWT/JWS server with mandatory 
 
 ## Overview
 
-Tarva Passport (`dev.tarva.passport.PassportManager` in Java 27, `PassportServer` in `@tarva/security`) is a first-party OAuth 2.0 authorization server and Personal Access Token system that natively understands Tarva's sealed `Principal` hierarchy and signs access tokens with classical (`Ed25519`), NIST FIPS 204 post-quantum (`ML-DSA-44`/`65`/`87`), or hybrid (`Ed25519+ML-DSA-65`) keys:
+Tarva Passport (`dev.tarva.passport.PassportManager` in Java 27, `PassportServer` in `@tarvajs/security`) is a first-party OAuth 2.0 authorization server and Personal Access Token system that natively understands Tarva's sealed `Principal` hierarchy and signs access tokens with classical (`Ed25519`), NIST FIPS 204 post-quantum (`ML-DSA-44`/`65`/`87`), or hybrid (`Ed25519+ML-DSA-65`) keys:
 
 - **`client_credentials` grant** integrated directly with first-class M2M `ApplicationIdentityService` (supporting dual-secret rotation)
 - **`authorization_code` grant with mandatory PKCE S256** (authorization codes are single-use and SHA-256 hashed at rest in Java)
@@ -58,7 +58,7 @@ import {
   PassportServer,
   SigningKeyPair,
   SigningKeyRing,
-} from "@tarva/security";
+} from "@tarvajs/security";
 
 const appStore = new DatabaseApplicationIdentityStore(db);
 await appStore.ensureTable();
@@ -276,7 +276,7 @@ router.group(api -> {
 });
 ```
 ```ts TypeScript
-import { passportGuard, requireScopes } from "@tarva/security";
+import { passportGuard, requireScopes } from "@tarvajs/security";
 
 router.group((api) => {
   api.middleware(passportGuard(passport));
@@ -310,7 +310,7 @@ PassportClaims claims = passport.verifyAccessToken(bearerToken);
 passport.revokeAccessToken(claims);
 ```
 ```ts TypeScript
-import { SigningKeyPair } from "@tarva/security";
+import { SigningKeyPair } from "@tarvajs/security";
 
 // SigningKeyRing.rotate() returns a new immutable ring keeping old keys for verification:
 const nextKey = SigningKeyPair.generate("Ed25519+ML-DSA-65", "passport-2026-07");
@@ -364,8 +364,8 @@ passport.revokePersonalAccessToken(pat.token().id());
 http.withToken(pat.plainTextToken()).getJson("/api/orders").assertUnauthorized();
 ```
 ```ts TypeScript
-import { MemoryPassportStore } from "@tarva/security";
-import { TestClient } from "@tarva/testing";
+import { MemoryPassportStore } from "@tarvajs/security";
+import { TestClient } from "@tarvajs/testing";
 
 const http = TestClient.of(app);
 

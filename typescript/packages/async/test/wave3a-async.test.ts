@@ -10,9 +10,9 @@ import {
   LocalDisk,
   MemoryDisk,
   StorageFake,
-} from "@tarva/async";
+} from "@tarvajs/async";
 
-describe("@tarva/async — Wave 3A: EventFake, BroadcastFake, FeatureFake, StorageFake, and expanded StorageDisk", () => {
+describe("@tarvajs/async — Wave 3A: EventFake, BroadcastFake, FeatureFake, StorageFake, and expanded StorageDisk", () => {
   it("supports EventFake, BroadcastFake, FeatureFake, and StorageFake assertions", async () => {
     // EventFake
     const events = new EventFake();

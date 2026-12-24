@@ -1,4 +1,4 @@
-import { HttpException } from "@tarva/core";
+import { HttpException } from "@tarvajs/core";
 import { DB, type Database } from "./database.js";
 import type { SqlExecResult, SqlRow, SqlValue } from "./driver.js";
 

@@ -22,9 +22,9 @@ import {
   sniffMimeType,
   type LogSink,
   type UploadStorageDisk,
-} from "@tarva/core";
+} from "@tarvajs/core";
 
-describe("@tarva/core — Routing, UploadedFile, PublicFiles & Log Sinks Parity", () => {
+describe("@tarvajs/core — Routing, UploadedFile, PublicFiles & Log Sinks Parity", () => {
   describe("router.singleton & router.apiSingleton", () => {
     it("registers default singleton routes (show, edit, update), creatable, destroyable, only/except, middleware, and names", async () => {
       const trace: string[] = [];

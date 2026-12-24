@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Application, Env, TarvaResponse } from "@tarva/core";
-import { MemoryQueueDriver, Tracer } from "@tarva/async";
-import { TestClient } from "@tarva/testing";
+import { Application, Env, TarvaResponse } from "@tarvajs/core";
+import { MemoryQueueDriver, Tracer } from "@tarvajs/async";
+import { TestClient } from "@tarvajs/testing";
 import {
   ClientTheme,
   Inertia,
@@ -15,9 +15,9 @@ import {
   UiAssets,
   html,
   inertiaMiddleware,
-} from "@tarva/ui";
+} from "@tarvajs/ui";
 
-describe("@tarva/ui — Assets, Theme, i18n, XSS-safe Kit, TarvaDashboard, and Inertia v3", () => {
+describe("@tarvajs/ui — Assets, Theme, i18n, XSS-safe Kit, TarvaDashboard, and Inertia v3", () => {
   it("auto-escapes untrusted values in html templates and validates ThemeValues against tokens.json", () => {
     const xss = '<script>alert("xss")</script>';
     const rendered = html`<div title="${xss}">${xss}</div>`.value;

@@ -20,33 +20,33 @@ importers:
 
   packages/async:
     dependencies:
-      '@tarva/core':
+      '@tarvajs/core':
         specifier: workspace:*
         version: link:../core
-      '@tarva/database':
+      '@tarvajs/database':
         specifier: workspace:*
         version: link:../database
     devDependencies:
-      '@tarva/runtime':
+      '@tarvajs/runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@tarva/testing':
+      '@tarvajs/testing':
         specifier: workspace:*
         version: link:../testing
 
   packages/console:
     dependencies:
-      '@tarva/async':
+      '@tarvajs/async':
         specifier: workspace:*
         version: link:../async
-      '@tarva/core':
+      '@tarvajs/core':
         specifier: workspace:*
         version: link:../core
-      '@tarva/database':
+      '@tarvajs/database':
         specifier: workspace:*
         version: link:../database
     devDependencies:
-      '@tarva/runtime':
+      '@tarvajs/runtime':
         specifier: workspace:*
         version: link:../runtime
 
@@ -54,46 +54,50 @@ importers:
 
   packages/database:
     dependencies:
-      '@tarva/core':
+      '@tarvajs/core':
         specifier: workspace:*
         version: link:../core
 
   packages/runtime:
     dependencies:
-      '@tarva/core':
+      '@tarvajs/core':
         specifier: workspace:*
         version: link:../core
-      '@tarva/database':
+      '@tarvajs/database':
         specifier: workspace:*
         version: link:../database
-      '@tarva/runtime-bun':
+      '@tarvajs/runtime-bun':
         specifier: workspace:*
         version: link:../runtime-bun
-      '@tarva/runtime-node':
+      '@tarvajs/runtime-node':
         specifier: workspace:*
         version: link:../runtime-node
     devDependencies:
-      '@tarva/testing':
+      '@tarvajs/testing':
         specifier: workspace:*
         version: link:../testing
 
   packages/runtime-bun:
     dependencies:
-      '@tarva/core':
+      '@tarvajs/core':
         specifier: workspace:*
         version: link:../core
-      '@tarva/database':
+      '@tarvajs/database':
         specifier: workspace:*
         version: link:../database
 
   packages/runtime-node:
     dependencies:
-      '@tarva/core':
+      '@tarvajs/core':
         specifier: workspace:*
         version: link:../core
-      '@tarva/database':
+      '@tarvajs/database':
         specifier: workspace:*
         version: link:../database
+    devDependencies:
+      uWebSockets.js:
+        specifier: github:uNetworking/uWebSockets.js#v20.72.0
+        version: https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712
     optionalDependencies:
       mysql2:
         specifier: ^3.14.0
@@ -101,48 +105,45 @@ importers:
       postgres:
         specifier: ^3.4.5
         version: 3.4.11
-      uWebSockets.js:
-        specifier: github:uNetworking/uWebSockets.js#v20.72.0
-        version: https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712
 
   packages/security:
     dependencies:
       '@noble/post-quantum':
         specifier: ^0.4.1
         version: 0.4.1
-      '@tarva/core':
+      '@tarvajs/core':
         specifier: workspace:*
         version: link:../core
-      '@tarva/database':
+      '@tarvajs/database':
         specifier: workspace:*
         version: link:../database
     devDependencies:
-      '@tarva/runtime':
+      '@tarvajs/runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@tarva/testing':
+      '@tarvajs/testing':
         specifier: workspace:*
         version: link:../testing
 
   packages/testing:
     dependencies:
-      '@tarva/core':
+      '@tarvajs/core':
         specifier: workspace:*
         version: link:../core
 
   packages/ui:
     dependencies:
-      '@tarva/async':
+      '@tarvajs/async':
         specifier: workspace:*
         version: link:../async
-      '@tarva/core':
+      '@tarvajs/core':
         specifier: workspace:*
         version: link:../core
     devDependencies:
-      '@tarva/runtime':
+      '@tarvajs/runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@tarva/testing':
+      '@tarvajs/testing':
         specifier: workspace:*
         version: link:../testing
       parse5:
@@ -298,8 +299,7 @@ snapshots:
 
   typescript@5.9.3: {}
 
-  uWebSockets.js@https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712:
-    optional: true
+  uWebSockets.js@https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712: {}
 
   undici-types@7.24.6: {}
 

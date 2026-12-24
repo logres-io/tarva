@@ -5,7 +5,7 @@ import {
   HttpException,
   TarvaResponse,
   ValidationException,
-} from "@tarva/core";
+} from "@tarvajs/core";
 import {
   DB,
   DB_KEY,
@@ -13,8 +13,8 @@ import {
   defineModel,
   type Database,
   type SqlRow,
-} from "@tarva/database";
-import { defaultServer, openDatabase } from "@tarva/runtime";
+} from "@tarvajs/database";
+import { defaultServer, openDatabase } from "@tarvajs/runtime";
 
 interface User {
   [key: string]: unknown;

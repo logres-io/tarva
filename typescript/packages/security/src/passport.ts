@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
-import { Current, HttpException, type Middleware } from "@tarva/core";
-import { Schema, type Database } from "@tarva/database";
+import { Current, HttpException, type Middleware } from "@tarvajs/core";
+import { Schema, type Database } from "@tarvajs/database";
 import { constantTimeEquals } from "./crypto.js";
 import type { SigningKeyRing } from "./pq.js";
 import { Auth, type ApplicationIdentityService, type Principal } from "./principal.js";

@@ -5,7 +5,7 @@ lead: Unified caching across Memory, Database, Redis, and Failover stores with r
 
 ## Configuring Cache Stores
 
-Tarva ships with `Memory`, `Database`, `Redis`, `Discard`, and `Failover` cache backends in both Java 27 (`CacheManager` / `CacheRepository`) and TypeScript (`CacheManager` / `CacheRepository` in `@tarva/async`), all respecting the application's injected clock for deterministic TTL expiration in production and tests.
+Tarva ships with `Memory`, `Database`, `Redis`, `Discard`, and `Failover` cache backends in both Java 27 (`CacheManager` / `CacheRepository`) and TypeScript (`CacheManager` / `CacheRepository` in `@tarvajs/async`), all respecting the application's injected clock for deterministic TTL expiration in production and tests.
 
 :::tabs
 ```java Java 27
@@ -40,7 +40,7 @@ import {
   MemoryCacheStore,
   RedisCacheStore,
   RedisClient,
-} from "@tarva/async";
+} from "@tarvajs/async";
 
 // In-memory store (zero external dependencies, ideal for local dev & tests):
 const memoryCache = new MemoryCacheStore();
@@ -354,8 +354,8 @@ app.run(() -> {
 });
 ```
 ```ts TypeScript
-import { MemoryCacheStore } from "@tarva/async";
-import { Application, Env, MutableClock } from "@tarva/core";
+import { MemoryCacheStore } from "@tarvajs/async";
+import { Application, Env, MutableClock } from "@tarvajs/core";
 
 const clock = new MutableClock("2026-01-01T00:00:00Z");
 const app = Application.configure(Env.of({ APP_ENV: "testing" }))

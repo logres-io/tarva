@@ -5,8 +5,8 @@ import {
   type HealthProbe,
   type Router,
   type TarvaRequest,
-} from "@tarva/core";
-import type { QueueDriver, Tracer } from "@tarva/async";
+} from "@tarvajs/core";
+import type { QueueDriver, Tracer } from "@tarvajs/async";
 import { UiAssets } from "./assets.js";
 import { html, type SafeHtml } from "./html.js";
 import { Kit } from "./kit.js";
@@ -22,7 +22,7 @@ export interface TarvaDashboardOptions {
 }
 
 /**
- * Built-in Horizon + Telescope operational dashboard rendered with `@tarva/ui` +
+ * Built-in Horizon + Telescope operational dashboard rendered with `@tarvajs/ui` +
  * Datastar 1.0.5 SSE. Shows live runtime memory/RSS, health probes, compiled routes,
  * failed queue jobs (with live Retry / Flush buttons), and OpenTelemetry trace spans.
  */

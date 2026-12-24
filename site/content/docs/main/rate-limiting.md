@@ -5,7 +5,7 @@ lead: Protect API, authentication, and resource-intensive endpoints with token-b
 
 ## Configuring Rate Limiters
 
-Both Java 27 (`RateLimiter`) and TypeScript (`@tarva/async`) provide dedicated `MemoryRateLimitStore`, `DatabaseRateLimitStore`, and `RedisRateLimitStore` backends (plus `DiscardRateLimitStore` in Java, and any `CacheStore` in TypeScript's `throttle` middleware).
+Both Java 27 (`RateLimiter`) and TypeScript (`@tarvajs/async`) provide dedicated `MemoryRateLimitStore`, `DatabaseRateLimitStore`, and `RedisRateLimitStore` backends (plus `DiscardRateLimitStore` in Java, and any `CacheStore` in TypeScript's `throttle` middleware).
 
 :::tabs
 ```java Java 27
@@ -36,7 +36,7 @@ import {
   MemoryRateLimitStore,
   RedisClient,
   RedisRateLimitStore,
-} from "@tarva/async";
+} from "@tarvajs/async";
 
 // Dedicated rate-limit stores (memory, database, or Redis) — throttle() also accepts any CacheStore:
 const memoryStore = new MemoryRateLimitStore();
@@ -76,7 +76,7 @@ router.post("/api/otp", OtpHandlers::send)
     .middleware(Throttle.per(3, Duration.ofMinutes(15)).bucket("otp"));
 ```
 ```ts TypeScript
-import { throttle } from "@tarva/async";
+import { throttle } from "@tarvajs/async";
 
 // 5 attempts per 60 seconds, keyed by route path + client IP by default
 router.post("/api/login", AuthHandlers.login).middleware(
@@ -196,7 +196,7 @@ When passing multiple `Limit` windows to `RateLimit.attempt(...)`, Tarva checks 
 
 Rate limits cap requests over time; **concurrency limits** cap how many slow requests or jobs may run *simultaneously*.
 
-Both Java (`ConcurrencyLimit` / `RateLimit.concurrency(...)`) and TypeScript (`concurrencyLimit(...)` in `@tarva/async`) provide distributed concurrency limiting backed by semaphores across `memory`, `database`, and `redis` stores. Each permit holds a safety-net lease TTL (default `60s`) so a crashed node never permanently leaks capacity. Excess requests receive HTTP `429 Too Many Requests`; allowed responses carry an `X-Concurrency-Limit` header.
+Both Java (`ConcurrencyLimit` / `RateLimit.concurrency(...)`) and TypeScript (`concurrencyLimit(...)` in `@tarvajs/async`) provide distributed concurrency limiting backed by semaphores across `memory`, `database`, and `redis` stores. Each permit holds a safety-net lease TTL (default `60s`) so a crashed node never permanently leaks capacity. Excess requests receive HTTP `429 Too Many Requests`; allowed responses carry an `X-Concurrency-Limit` header.
 
 :::tabs
 ```java Java 27
@@ -223,7 +223,7 @@ RateLimit.concurrency("stripe:reconcile", 3, Duration.ofMinutes(5))
     .blockRun(Duration.ofSeconds(10), this::reconcileLedger);
 ```
 ```ts TypeScript
-import { concurrencyLimit } from "@tarva/async";
+import { concurrencyLimit } from "@tarvajs/async";
 
 // Allow at most 2 simultaneous exports per caller, waiting up to 3s before returning 429:
 router.post("/api/exports", ExportHandlers.generate).middleware(
@@ -291,9 +291,9 @@ client.postJson("/api/login", Map.of("email", "a@example.com"))
     .assertStatus(200);
 ```
 ```ts TypeScript
-import { MemoryCacheStore, throttle } from "@tarva/async";
-import { Application, Env, MutableClock, TarvaResponse } from "@tarva/core";
-import { TestClient } from "@tarva/testing";
+import { MemoryCacheStore, throttle } from "@tarvajs/async";
+import { Application, Env, MutableClock, TarvaResponse } from "@tarvajs/core";
+import { TestClient } from "@tarvajs/testing";
 
 const clock = new MutableClock("2026-01-01T00:00:00Z");
 const cache = new MemoryCacheStore();

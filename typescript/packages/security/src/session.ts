@@ -12,8 +12,8 @@ import {
   type MiddlewareRegistry,
   type TarvaRequest,
   type TarvaResponse,
-} from "@tarva/core";
-import { Schema, type Database } from "@tarva/database";
+} from "@tarvajs/core";
+import { Schema, type Database } from "@tarvajs/database";
 import { constantTimeEquals, type Encrypter } from "./crypto.js";
 
 export const AUTH_QUEUED_COOKIES_ATTR = "tarva.auth.queuedCookies";

@@ -1,4 +1,4 @@
-import type { Migration } from "@tarva/database";
+import type { Migration } from "@tarvajs/database";
 import { createJobsTables } from "./migrations/0001_01_01_000000_create_jobs_tables.ts";
 // tarva:imports
 

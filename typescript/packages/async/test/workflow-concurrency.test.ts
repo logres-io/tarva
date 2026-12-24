@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Schema } from "@tarva/database";
-import { openSqlite } from "@tarva/runtime";
+import { Schema } from "@tarvajs/database";
+import { openSqlite } from "@tarvajs/runtime";
 import {
   DatabaseWorkflowStore,
   MemoryWorkflowStore,
   WorkflowEngine,
   type WorkflowContext,
   type WorkflowState,
-} from "@tarva/async";
+} from "@tarvajs/async";
 
 function gate(): { readonly opened: Promise<void>; open(): void } {
   let open!: () => void;
@@ -17,7 +17,7 @@ function gate(): { readonly opened: Promise<void>; open(): void } {
 }
 
 // Two engines over one store stand for two servers over one database.
-describe("@tarva/async — workflows on several servers", () => {
+describe("@tarvajs/async — workflows on several servers", () => {
   it("keeps signals that arrive while another server runs a step", async () => {
     const store = new MemoryWorkflowStore();
     const [a, b] = [new WorkflowEngine(store), new WorkflowEngine(store)];

@@ -62,7 +62,8 @@ func CreateTypeScript(opts Options) (*Result, error) {
 		return nil, err
 	}
 
-	// Resolve package version specs (either local file: links when --tarva-dir is provided, or ^0.1.0).
+	// Resolve package version specs (either local file: links when --tarva-dir is provided, or the npm release of the
+	// same tag as this CLI).
 	depSpec := func(pkg string) string {
 		if opts.TarvaDir != "" {
 			tsPkgDir := filepath.Join(opts.TarvaDir, "typescript", "packages", pkg)
@@ -70,7 +71,7 @@ func CreateTypeScript(opts Options) (*Result, error) {
 				return "file:" + filepath.ToSlash(tsPkgDir)
 			}
 		}
-		return "^0.1.0"
+		return "^" + typeScriptTarvaVersion(opts.CLIVersion)
 	}
 
 	dbUrl := "sqlite:./storage/app.db"
@@ -92,20 +93,30 @@ func CreateTypeScript(opts Options) (*Result, error) {
 		driver = ",\n    \"postgres\": \"^3.4.7\""
 	}
 
+	// uWebSockets.js is only on GitHub, and pnpm refuses such a package unless the app itself lists
+	// it. Without it the app runs on node:http.
+	server := ""
+	if runtimeChoice == "node" {
+		server = `,
+  "optionalDependencies": {
+    "uWebSockets.js": "github:uNetworking/uWebSockets.js#v20.72.0"
+  }`
+	}
+
 	overridesBlock := ""
 	if opts.TarvaDir != "" {
 		overridesBlock = fmt.Sprintf(`,
   "overrides": {
-    "@tarva/async": %q,
-    "@tarva/console": %q,
-    "@tarva/core": %q,
-    "@tarva/database": %q,
-    "@tarva/runtime": %q,
-    "@tarva/runtime-bun": %q,
-    "@tarva/runtime-node": %q,
-    "@tarva/security": %q,
-    "@tarva/testing": %q,
-    "@tarva/ui": %q
+    "@tarvajs/async": %q,
+    "@tarvajs/console": %q,
+    "@tarvajs/core": %q,
+    "@tarvajs/database": %q,
+    "@tarvajs/runtime": %q,
+    "@tarvajs/runtime-bun": %q,
+    "@tarvajs/runtime-node": %q,
+    "@tarvajs/security": %q,
+    "@tarvajs/testing": %q,
+    "@tarvajs/ui": %q
   }`,
 			depSpec("async"), depSpec("console"), depSpec("core"), depSpec("database"), depSpec("runtime"),
 			depSpec("runtime-bun"), depSpec("runtime-node"), depSpec("security"), depSpec("testing"), depSpec("ui"))
@@ -126,22 +137,22 @@ func CreateTypeScript(opts Options) (*Result, error) {
     "build": %q
   },
   "dependencies": {
-    "@tarva/async": %q,
-    "@tarva/console": %q,
-    "@tarva/core": %q,
-    "@tarva/database": %q,
-    "@tarva/runtime": %q,
-    "@tarva/security": %q,
-    "@tarva/ui": %q%s
+    "@tarvajs/async": %q,
+    "@tarvajs/console": %q,
+    "@tarvajs/core": %q,
+    "@tarvajs/database": %q,
+    "@tarvajs/runtime": %q,
+    "@tarvajs/security": %q,
+    "@tarvajs/ui": %q%s
   },
   "devDependencies": {
-    "@tarva/testing": %q,
+    "@tarvajs/testing": %q,
     "@types/node": "^24.0.0",
     "typescript": "^5.8.3"
-  }%s
+  }%s%s
 }
 `, name, runtimeChoice, devCmd, testCmd, buildCmd,
-		depSpec("async"), depSpec("console"), depSpec("core"), depSpec("database"), depSpec("runtime"), depSpec("security"), depSpec("ui"), driver, depSpec("testing"), overridesBlock)
+		depSpec("async"), depSpec("console"), depSpec("core"), depSpec("database"), depSpec("runtime"), depSpec("security"), depSpec("ui"), driver, depSpec("testing"), server, overridesBlock)
 
 	tsConfig := `{
   "compilerOptions": {
@@ -186,6 +197,9 @@ dist/
 		"storage/.gitignore": "*\n!.gitignore\n",
 		skillPath:            typeScriptSkill,
 	}
+	if runtimeChoice == "node" {
+		files[".npmrc"] = "# npm 12 skips packages from GitHub, such as uWebSockets.js, unless this allows the ones listed here.\nallow-git=root\n"
+	}
 	err = fs.WalkDir(typeScriptApp, "typescript", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
@@ -220,6 +234,15 @@ dist/
 		AppKey:      appKey,
 		Files:       written,
 	}, nil
+}
+
+// typeScriptTarvaVersion is the @tarvajs version a new project depends on: the CLI's own version for
+// a release build, since one tag publishes both, otherwise the version in this repository.
+func typeScriptTarvaVersion(cliVersion string) string {
+	if releaseVersionRe.MatchString(cliVersion) {
+		return cliVersion
+	}
+	return "0.1.0"
 }
 
 func typeScriptReadme(name, db, run string) string {

@@ -7,7 +7,7 @@ lead: Configure SQLite, PostgreSQL, and MySQL/MariaDB with virtual-thread or Ver
 
 Tarva runs the same SQL dialect suite across both stacks with zero external ORM bloat:
 
-- **SQLite:** `sqlite-jdbc` in Java; built-in `node:sqlite` (`DatabaseSync`) on Node.js (`@tarva/runtime-node`) and native Zig `bun:sqlite` on Bun (`@tarva/runtime-bun`). Both TypeScript drivers automatically enable `PRAGMA foreign_keys = ON`, plus `PRAGMA journal_mode = WAL` and `PRAGMA busy_timeout = 5000` for file-backed databases.
+- **SQLite:** `sqlite-jdbc` in Java; built-in `node:sqlite` (`DatabaseSync`) on Node.js (`@tarvajs/runtime-node`) and native Zig `bun:sqlite` on Bun (`@tarvajs/runtime-bun`). Both TypeScript drivers automatically enable `PRAGMA foreign_keys = ON`, plus `PRAGMA journal_mode = WAL` and `PRAGMA busy_timeout = 5000` for file-backed databases.
 - **PostgreSQL:** Tarva's own virtual-thread JDBC `ConnectionPool` or the non-blocking Vert.x 5 SQL client (`tarva-database-vertx`) in Java; `postgres.js` on Node.js and native Zig `Bun.SQL` on Bun.
 - **MySQL & MariaDB:** Tarva's JDBC pool or `tarva-database-vertx` in Java; `mysql2/promise` on Node.js and `Bun.SQL` on Bun.
 
@@ -45,7 +45,7 @@ In Java, `DatabaseConfig.from(config)` binds all pool, replica, and reliability 
 | `DB_KEEPALIVE` | `db.keepalive` | `0s` | Proactive idle connection validation interval (Java) |
 | `DB_LEAK_DETECTION` | `db.leak-detection` | `0s` | Warn when a borrowed connection is held longer than threshold (Java) |
 
-In TypeScript multi-worker HTTP servers (`@tarva/runtime-node` and `@tarva/runtime-bun`), `openDatabase(url)` automatically splits `DB_MAX_CONNECTIONS` evenly across HTTP workers unless `TARVA_DB_POOL_SPLIT=false` or an explicit `{ maxConnections }` option is passed.
+In TypeScript multi-worker HTTP servers (`@tarvajs/runtime-node` and `@tarvajs/runtime-bun`), `openDatabase(url)` automatically splits `DB_MAX_CONNECTIONS` evenly across HTTP workers unless `TARVA_DB_POOL_SPLIT=false` or an explicit `{ maxConnections }` option is passed.
 
 ### Registering the Database Service
 
@@ -61,9 +61,9 @@ Application app = Application.configure()
     .build();
 ```
 ```ts TypeScript
-import { Application } from "@tarva/core";
-import { DB_KEY, DatabaseManager } from "@tarva/database";
-import { openDatabase } from "@tarva/runtime-node"; // or "@tarva/runtime-bun"
+import { Application } from "@tarvajs/core";
+import { DB_KEY, DatabaseManager } from "@tarvajs/database";
+import { openDatabase } from "@tarvajs/runtime-node"; // or "@tarvajs/runtime-bun"
 
 const primaryDb = await openDatabase(process.env.DATABASE_URL ?? "sqlite:database/app.db");
 const manager = new DatabaseManager(primaryDb);
@@ -129,8 +129,8 @@ DB.using("analytics", () -> {
 long totalEvents = DB.connection("analytics").table("events").count();
 ```
 ```ts TypeScript
-import { DB, Database, DatabaseManager } from "@tarva/database";
-import { openDatabase } from "@tarva/runtime-node";
+import { DB, Database, DatabaseManager } from "@tarvajs/database";
+import { openDatabase } from "@tarvajs/runtime-node";
 
 const primaryDb = await openDatabase(process.env.DATABASE_URL!);
 const analyticsDb = await openDatabase(process.env.DB_ANALYTICS_URL!);
@@ -172,8 +172,8 @@ DB.withStickyScope(() -> {
 });
 ```
 ```ts TypeScript
-import { DB, Database, stickyMiddleware, withStickyScope } from "@tarva/database";
-import { openSqlDriver } from "@tarva/runtime-node";
+import { DB, Database, stickyMiddleware, withStickyScope } from "@tarvajs/database";
+import { openSqlDriver } from "@tarvajs/runtime-node";
 
 const db = new Database({
   name: "default",
@@ -252,7 +252,7 @@ DB.outsideTransaction(() ->
     DB.exec("insert into audit_log (event) values (?)", "payment_attempted"));
 ```
 ```ts TypeScript
-import { DB } from "@tarva/database";
+import { DB } from "@tarvajs/database";
 
 // Transaction returning a value, with afterCommit side effect:
 const orderId = await DB.transaction(async () => {
@@ -340,7 +340,7 @@ try {
 }
 ```
 ```ts TypeScript
-import { DB } from "@tarva/database";
+import { DB } from "@tarvajs/database";
 
 // Parameterized SELECT (returns readonly SqlRow[]):
 const rows = await DB.query(
@@ -374,7 +374,7 @@ if (stats != null) {
 }
 ```
 ```ts TypeScript
-import { DB } from "@tarva/database";
+import { DB } from "@tarvajs/database";
 
 DB.current().onQuery(({ sql, durationMs, connection }) => {
   if (durationMs > 100) {
@@ -430,7 +430,7 @@ import {
   assertDatabaseHas,
   assertDatabaseMissing,
   assertSoftDeleted,
-} from "@tarva/testing";
+} from "@tarvajs/testing";
 
 const refresh = new RefreshDatabase({
   db,

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
-import { Current } from "@tarva/core";
+import { Current } from "@tarvajs/core";
 import {
   TooManyAttemptsException,
   type CacheLock,
@@ -858,7 +858,7 @@ export interface SessionDataLike {
 }
 
 /**
- * Redis-backed SessionStore compatible with `@tarva/security`'s `startSession({ store })`.
+ * Redis-backed SessionStore compatible with `@tarvajs/security`'s `startSession({ store })`.
  */
 export class RedisSessionStore {
   constructor(

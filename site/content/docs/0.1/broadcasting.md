@@ -8,7 +8,7 @@ lead: Real-time WebSocket event delivery speaking the Pusher / Laravel Reverb v7
 Tarva implements the **Pusher / Laravel Reverb v7** WebSocket protocol directly in both runtimes (`/app/{appKey}`) — no external WebSocket broker is required for single-node deployments:
 
 - **Java 27 (`tarva-http-vertx`):** When `BroadcastManager.KEY` is bound, `VertxHttpServer` automatically mounts the Reverb WebSocket endpoint, handling `pusher:connection_established`, `pusher:ping`/`pong`, `pusher:subscribe`, `pusher:unsubscribe`, `client-*` whispers, and presence `pusher_internal:member_added` / `member_removed` frames via `BroadcastHub`.
-- **TypeScript (`@tarva/runtime-bun` & `@tarva/runtime-node`):** Zero-dependency `ReverbHub` and `createReverbServer(...)` (or `{ reverb }` on `BunServerAdapter` / `NodeHttpServerAdapter`) mount `/app/{appKey}` natively on `Bun.serve` WebSockets and Node.js RFC 6455 upgrades.
+- **TypeScript (`@tarvajs/runtime-bun` & `@tarvajs/runtime-node`):** Zero-dependency `ReverbHub` and `createReverbServer(...)` (or `{ reverb }` on `BunServerAdapter` / `NodeHttpServerAdapter`) mount `/app/{appKey}` natively on `Bun.serve` WebSockets and Node.js RFC 6455 upgrades.
 
 For horizontal scaling across multiple nodes, swap the driver to `RedisBroadcaster` so any node publishing an event fans it out via Redis Pub/Sub to every instance's local subscribers.
 
@@ -30,8 +30,8 @@ Application clusterApp = Application.configure(env)
     .build();
 ```
 ```ts TypeScript
-import { BroadcastManager, RedisBroadcaster, RedisClient } from "@tarva/async";
-import { ReverbHub, createReverbServer } from "@tarva/runtime-bun"; // or "@tarva/runtime-node"
+import { BroadcastManager, RedisBroadcaster, RedisClient } from "@tarvajs/async";
+import { ReverbHub, createReverbServer } from "@tarvajs/runtime-bun"; // or "@tarvajs/runtime-node"
 
 // Pusher / Reverb v7 broadcaster + HMAC channel authenticator:
 const broadcast = new BroadcastManager(
@@ -157,7 +157,7 @@ router.post("/broadcasting/auth", Broadcast.authHandler())
     .middleware("auth");
 ```
 ```ts TypeScript
-import { Auth, authenticate } from "@tarva/security";
+import { Auth, authenticate } from "@tarvajs/security";
 
 // 1. Register channel authorization rules (patterns match without private-/presence- prefix):
 broadcast.channel("orders.{orderId}", async (_req, params) => {
@@ -240,7 +240,7 @@ try (BroadcastFake fake = BroadcastFake.on(app)) {
 }
 ```
 ```ts TypeScript
-import { BroadcastFake } from "@tarva/async";
+import { BroadcastFake } from "@tarvajs/async";
 
 const fake = new BroadcastFake("tarva-key", "tarva-secret");
 

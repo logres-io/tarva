@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Application, Datastar, Env, TarvaResponse } from "@tarva/core";
-import { defaultServer, runtimeInfo } from "@tarva/runtime";
+import { Application, Datastar, Env, TarvaResponse } from "@tarvajs/core";
+import { defaultServer, runtimeInfo } from "@tarvajs/runtime";
 
-describe("@tarva/runtime dual-target conditional exports & live HTTP/SSE server", () => {
+describe("@tarvajs/runtime dual-target conditional exports & live HTTP/SSE server", () => {
   it("resolves the native runtime engine and serves live HTTP + Datastar SSE requests", async () => {
     const isBun = typeof (globalThis as Record<string, unknown>)["Bun"] !== "undefined";
     const info = runtimeInfo();

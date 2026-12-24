@@ -21,6 +21,6 @@
     "HTTP_ENGINE": "node"
   },
   "artifacts": ["../apps/tarva-ts/out/docker-perry"],
-  "notes": "Tarva TypeScript compiled to a native Linux binary by Perry, with no JavaScript engine, on debian:trixie-slim. It uses @tarva/runtime-node on Perry's node:http and postgres.js (16-connection pool).",
+  "notes": "Tarva TypeScript compiled to a native Linux binary by Perry, with no JavaScript engine, on debian:trixie-slim. It uses @tarvajs/runtime-node on Perry's node:http and postgres.js (16-connection pool).",
   "image": "tarva-ts-bench:perry"
 }

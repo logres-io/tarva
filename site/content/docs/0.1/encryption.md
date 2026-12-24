@@ -8,7 +8,7 @@ lead: Authenticated AES encryption with APP_KEY rotation, redacted Encrypted<T> 
 Tarva provides authenticated symmetric encryption backed by `APP_KEY` and zero-downtime key rotation via `APP_PREVIOUS_KEYS`:
 
 - **Java 27 (`dev.tarva.crypt.Encrypter` & `Crypt`):** Laravel-compatible authenticated encryption supporting four `APP_CIPHER` modes: `AES-256-CBC` (default, paired with constant-time HMAC-SHA256), `AES-128-CBC`, `AES-256-GCM`, and `AES-128-GCM`. Register `Encrypter.KEY` via `Encrypter::boot` and call the static `Crypt` facade anywhere in your app.
-- **TypeScript (`Encrypter` in `@tarva/security`):** Uses authenticated `AES-256-GCM` (12-byte random IV, 128-bit GCM auth tag) with 32-byte `base64:...` keys and seamless fallback through `previousKeys`.
+- **TypeScript (`Encrypter` in `@tarvajs/security`):** Uses authenticated `AES-256-GCM` (12-byte random IV, 128-bit GCM auth tag) with 32-byte `base64:...` keys and seamless fallback through `previousKeys`.
 
 :::tabs
 ```java Java 27
@@ -30,7 +30,7 @@ Encrypter gcm = Encrypter.of(EncryptionConfig.of(appKey, Cipher.AES_256_GCM));
 String sealed = gcm.encryptString("payroll-secret");
 ```
 ```ts TypeScript
-import { Encrypter } from "@tarva/security";
+import { Encrypter } from "@tarvajs/security";
 
 const encrypter = new Encrypter(process.env.APP_KEY!);
 
@@ -41,7 +41,7 @@ const plain = encrypter.decrypt(token);
 
 ## Generating Keys (`key:generate`)
 
-Both Java (`tarva-console`) and TypeScript (`@tarva/console`) include `key:generate` to write `APP_KEY` directly into `.env` (refusing to overwrite an existing key unless `--force` is passed):
+Both Java (`tarva-console`) and TypeScript (`@tarvajs/console`) include `key:generate` to write `APP_KEY` directly into `.env` (refusing to overwrite an existing key unless `--force` is passed):
 
 ```bash
 tarva key:generate          # writes APP_KEY=base64:... into .env
@@ -57,7 +57,7 @@ String defaultKey = Crypt.generateKey();                    // 32-byte key (AES-
 String gcmKey     = Crypt.generateKey(Cipher.AES_256_GCM);  // base64:...
 ```
 ```ts TypeScript
-import { Encrypter } from "@tarva/security";
+import { Encrypter } from "@tarvajs/security";
 
 const key = Encrypter.generateKey(); // "base64:<32 random bytes>"
 ```
@@ -88,7 +88,7 @@ if (result.usesPreviousKey()) {
 }
 ```
 ```ts TypeScript
-import { Encrypter } from "@tarva/security";
+import { Encrypter } from "@tarvajs/security";
 
 const encrypter = new Encrypter(
   process.env.APP_KEY!,
@@ -107,7 +107,7 @@ const reencrypted = encrypter.encrypt(secret);
 Wrap sensitive decrypted values in `Encrypted<T>` so secrets cannot accidentally leak into application logs, exception traces, or JSON API responses:
 
 - **Java 27 (`dev.tarva.crypt.Encrypted<T>`):** `toString()` always returns `"Encrypted([redacted])"`, and Tarva's Jackson `EncryptedSerializer` **throws `IllegalStateException` if an `Encrypted<T>` field is ever serialized to JSON**—catching accidental secret leaks during development and tests.
-- **TypeScript (`Encrypted<T>` in `@tarva/security`):** Both `toString()` and `toJSON()` always emit `"[REDACTED]"`; callers must explicitly call `.reveal()` to access the underlying plaintext.
+- **TypeScript (`Encrypted<T>` in `@tarvajs/security`):** Both `toString()` and `toJSON()` always emit `"[REDACTED]"`; callers must explicitly call `.reveal()` to access the underlying plaintext.
 
 :::tabs
 ```java Java 27
@@ -124,7 +124,7 @@ apiSecret.usesPreviousKey();// true if decrypted via APP_PREVIOUS_KEYS
 // Json.string(apiSecret)   -> throws IllegalStateException (refuses JSON serialization)
 ```
 ```ts TypeScript
-import { Encrypted, Encrypter } from "@tarva/security";
+import { Encrypted, Encrypter } from "@tarvajs/security";
 
 const secret: Encrypted<string> = encrypter.decryptSecret(ciphertext);
 
@@ -136,7 +136,7 @@ secret.reveal();       // actual plaintext (explicit access)
 
 ## Cookie Encryption (`EncryptCookies` / `encryptCookies`)
 
-Mount `dev.tarva.cookie.EncryptCookies` (Java 27) or `encryptCookies(encrypter, options)` (TypeScript `@tarva/security`) in your `web` middleware group (typically *before* `StartSession` / `startSession`) to transparently encrypt every outgoing cookie and decrypt every incoming cookie:
+Mount `dev.tarva.cookie.EncryptCookies` (Java 27) or `encryptCookies(encrypter, options)` (TypeScript `@tarvajs/security`) in your `web` middleware group (typically *before* `StartSession` / `startSession`) to transparently encrypt every outgoing cookie and decrypt every incoming cookie:
 
 - Each cookie's ciphertext is **cryptographically bound to its cookie name** via HMAC (`CookieCipher`), so copying the encrypted value of one cookie into another fails decryption.
 - Tampered, corrupted, or foreign incoming cookies are silently discarded (`request.cookie(name)` returns `null` / `undefined`).
@@ -155,7 +155,7 @@ router.group(web -> {
 });
 ```
 ```ts TypeScript
-import { Encrypter, encryptCookies, startSession } from "@tarva/security";
+import { Encrypter, encryptCookies, startSession } from "@tarvajs/security";
 
 const encrypter = new Encrypter(process.env.APP_KEY!);
 
@@ -187,7 +187,7 @@ Java 27's `Hasher` supports both **bcrypt** (`$2b$`/`$2a$`/`$2y$`, default) and 
 
 Java 27 also ships redacted `Password` and `PasswordHash` value records whose `toString()` prints `[redacted]` and which Jackson refuses to serialize to JSON, plus `Hash.passwordRule()` to validate bcrypt's 72-byte UTF-8 limit in form requests.
 
-### TypeScript (`Hasher` in `@tarva/security`)
+### TypeScript (`Hasher` in `@tarvajs/security`)
 
 TypeScript's `Hasher` is dual-runtime aware:
 
@@ -219,7 +219,7 @@ Password secretInput = Password.of(rawPassword);
 PasswordHash fromWrapped = Hash.make(secretInput);
 ```
 ```ts TypeScript
-import { Hasher } from "@tarva/security";
+import { Hasher } from "@tarvajs/security";
 
 const stored = await Hasher.hash("correct-horse-battery-staple");
 const ok     = await Hasher.verify("correct-horse-battery-staple", stored);
@@ -253,7 +253,7 @@ router.get("/exports/{id}/download", (Request req) -> {
 }).name("exports.download");
 ```
 ```ts TypeScript
-import { SignedUrl } from "@tarva/security";
+import { SignedUrl } from "@tarvajs/security";
 
 // Permanent signed URL:
 const unsubscribeUrl = SignedUrl.sign(

@@ -47,7 +47,7 @@ Values attrs = new AuthorFactory().makeValues();
 List<Values> batch = new AuthorFactory().count(10).makeValuesMany();
 ```
 ```ts TypeScript
-import { defineFactory } from "@tarva/database";
+import { defineFactory } from "@tarvajs/database";
 
 export const AuthorFactory = defineFactory(Authors, (seq) => ({
   name: `Author ${seq}`,
@@ -179,7 +179,7 @@ public final class AppSeeders {
 }
 ```
 ```ts TypeScript
-import { DatabaseSeeders, Seeder, defineSeeder, type SeederContext } from "@tarva/database";
+import { DatabaseSeeders, Seeder, defineSeeder, type SeederContext } from "@tarvajs/database";
 
 export class RoleSeeder extends Seeder {
   async run(ctx: SeederContext) {
@@ -250,7 +250,7 @@ void lists_seeded_posts() throws Exception {
 }
 ```
 ```ts TypeScript
-import { RefreshDatabase } from "@tarva/testing";
+import { RefreshDatabase } from "@tarvajs/testing";
 
 const refresh = new RefreshDatabase({
   db,

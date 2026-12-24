@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { Context, Current, type CompiledRoute, type Middleware, type RouteTable } from "@tarva/core";
+import { Context, Current, type CompiledRoute, type Middleware, type RouteTable } from "@tarvajs/core";
 
 export type SpanKind = "INTERNAL" | "SERVER" | "CLIENT" | "PRODUCER" | "CONSUMER";
 
@@ -76,7 +76,7 @@ export class OtlpHttpSpanExporter implements SpanExporter {
     this.endpoint = base.endsWith("/v1/traces") ? base : `${base}/v1/traces`;
     this.headers = { ...(options.headers ?? {}) };
     this.timeoutMs = options.timeoutMs ?? 5_000;
-    this.scopeName = options.scopeName ?? "@tarva/async";
+    this.scopeName = options.scopeName ?? "@tarvajs/async";
     this.fetchFn = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
   }
 

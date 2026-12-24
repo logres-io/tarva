@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
-import { Current, HttpException, TarvaResponse, type Middleware } from "@tarva/core";
-import { Schema, type Database } from "@tarva/database";
+import { Current, HttpException, TarvaResponse, type Middleware } from "@tarvajs/core";
+import { Schema, type Database } from "@tarvajs/database";
 import { constantTimeEquals } from "./crypto.js";
 import { Session } from "./session.js";
 

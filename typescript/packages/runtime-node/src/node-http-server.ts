@@ -12,7 +12,7 @@ import {
   type ServeOptions,
   type ServerAdapter,
   type StreamWriter,
-} from "@tarva/core";
+} from "@tarvajs/core";
 import { notifyNodeWorkerReady, startNodeClusterPrimary } from "./cluster-coordinator.js";
 import {
   ReverbHub,

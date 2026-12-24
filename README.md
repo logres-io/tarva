@@ -99,7 +99,7 @@ The exact same 6-endpoint PostgreSQL 18 posts API measured in pinned Linux conta
 | Directory | Contents |
 |---|---|
 | [`java/`](java/) | Tarva Java 27 multi-module Gradle build (`tarva-bom`, `tarva-core`, `tarva-http-vertx`, `tarva-database`, `tarva-database-vertx`, `tarva-redis`, `tarva-processor`, `tarva-views`, `tarva-ui`, `tarva-console`, `tarva-logging`, `tarva-testing`, `examples/hello`) — 1,391 passing tests |
-| [`typescript/`](typescript/) | Tarva TypeScript pnpm workspace (`@tarva/core`, `@tarva/database`, `@tarva/security`, `@tarva/async`, `@tarva/ui`, `@tarva/runtime`, `@tarva/runtime-node`, `@tarva/runtime-bun`, `@tarva/testing`) — Node `uWebSockets.js` + Bun + Bun AOT |
+| [`typescript/`](typescript/) | Tarva TypeScript pnpm workspace (`@tarvajs/core`, `@tarvajs/database`, `@tarvajs/security`, `@tarvajs/async`, `@tarvajs/ui`, `@tarvajs/runtime`, `@tarvajs/runtime-node`, `@tarvajs/runtime-bun`, `@tarvajs/testing`) — Node `uWebSockets.js` + Bun + Bun AOT |
 | [`cli/`](cli/) | Unified zero-dependency Go `tarva` CLI (22 passing tests) |
 | [`site/`](site/) | Website & versioned documentation site deployed to [tarva.logres.io](https://tarva.logres.io) |
 | [`bench/`](bench/) | Reproducible pinned Linux container benchmark harness (`1 / 2 / 4 CPUs`) & raw results |

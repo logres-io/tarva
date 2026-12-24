@@ -21,7 +21,7 @@ router.get("/orders/{order}", req -> {
 }).name("orders.show");
 ```
 ```ts TypeScript
-import { TarvaResponse } from "@tarva/core";
+import { TarvaResponse } from "@tarvajs/core";
 
 router.get("/orders/{order}", (req) => {
   const method = req.method;           // "GET"
@@ -185,8 +185,8 @@ router.post("/profile/avatar", req -> {
 }).maxBodyBytes(5L * 1024 * 1024);
 ```
 ```ts TypeScript
-import { TarvaResponse, UploadedFile } from "@tarva/core";
-import { FileRules, validate } from "@tarva/security";
+import { TarvaResponse, UploadedFile } from "@tarvajs/core";
+import { FileRules, validate } from "@tarvajs/security";
 
 router
   .post("/profile/avatar", async (req) => {
@@ -223,8 +223,8 @@ TestClient.of(app)
     .assertOk();
 ```
 ```ts TypeScript
-import { UploadedFile } from "@tarva/core";
-import { TestClient } from "@tarva/testing";
+import { UploadedFile } from "@tarvajs/core";
+import { TestClient } from "@tarvajs/testing";
 
 const photo = UploadedFile.fakeImage("me.png", 10, 10, "avatar");
 const doc = UploadedFile.fake("cv.pdf", 120 * 1024, "application/pdf", "resume");
@@ -272,7 +272,7 @@ boolean secure  = TrustProxies.isSecure(req);
 String host     = TrustProxies.host(req);
 ```
 ```ts TypeScript
-import { TrustProxies, trustHosts, trustProxies } from "@tarva/core";
+import { TrustProxies, trustHosts, trustProxies } from "@tarvajs/core";
 
 // Supports exact IPs, IPv4/IPv6 CIDR blocks, or "*":
 .withMiddleware((m) => {

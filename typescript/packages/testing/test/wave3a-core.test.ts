@@ -7,8 +7,8 @@ import {
   ServiceKey,
   TarvaResponse,
   type ServiceProvider,
-} from "@tarva/core";
-import { TestClient } from "@tarva/testing";
+} from "@tarvajs/core";
+import { TestClient } from "@tarvajs/testing";
 
 class DomainError extends Error {
   readonly code: string;
@@ -27,7 +27,7 @@ class SilentError extends Error {
   }
 }
 
-describe("@tarva/core — Wave 3A: Resource routes, Redirects, Exceptions, and ServiceProviders", () => {
+describe("@tarvajs/core — Wave 3A: Resource routes, Redirects, Exceptions, and ServiceProviders", () => {
   it("registers router.resource, router.apiResource, router.redirect, and router.permanentRedirect", async () => {
     const app = Application.configure(Env.of({ APP_ENV: "testing" }))
       .withRouting((r) => {

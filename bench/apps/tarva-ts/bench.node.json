@@ -25,5 +25,5 @@
   "artifacts": [
     "out/node"
   ],
-  "notes": "Tarva TypeScript on Node.js 26 using @tarva/runtime-node (uWebSockets.js v20.72.0 + postgres.js, 16-connection pool)."
+  "notes": "Tarva TypeScript on Node.js 26 using @tarvajs/runtime-node (uWebSockets.js v20.72.0 + postgres.js, 16-connection pool)."
 }

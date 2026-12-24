@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { Current, HttpException, type Middleware } from "@tarva/core";
+import { Current, HttpException, type Middleware } from "@tarvajs/core";
 import { constantTimeEquals } from "./crypto.js";
 import type { SigningKeyPair, SigningKeyRing } from "./pq.js";
 

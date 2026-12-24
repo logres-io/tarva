@@ -5,7 +5,7 @@ lead: Sign outbound webhooks and verify inbound webhooks with timestamp replay p
 
 ## Wire Format (Shared Across Java 27 & TypeScript)
 
-Tarva's webhook protocol is **byte-for-byte wire-compatible** between Java 27 (`dev.tarva.webhook`) and TypeScript (`@tarva/security`). Every webhook signs `${timestamp}.${rawBodyBytes}` so the timestamp is cryptographically bound to the exact raw payload bytes:
+Tarva's webhook protocol is **byte-for-byte wire-compatible** between Java 27 (`dev.tarva.webhook`) and TypeScript (`@tarvajs/security`). Every webhook signs `${timestamp}.${rawBodyBytes}` so the timestamp is cryptographically bound to the exact raw payload bytes:
 
 | Header | Constant (Java / TS) | Example | Purpose |
 |---|---|---|---|
@@ -44,8 +44,8 @@ Http.withHeaders(pqSig.toHeaders())
     .post("https://partner.example.com/webhooks/billing");
 ```
 ```ts TypeScript
-import { Http } from "@tarva/core";
-import { WebhookSigner, webhookSignatureToHeaders } from "@tarva/security";
+import { Http } from "@tarvajs/core";
+import { WebhookSigner, webhookSignatureToHeaders } from "@tarvajs/security";
 
 const rawJson = JSON.stringify({ event: "invoice.paid", invoice_id: "inv_42" });
 const payload = new TextEncoder().encode(rawJson);
@@ -100,7 +100,7 @@ router.post("/webhooks/partner", PartnerWebhook::handle)
     .middleware(VerifyWebhookSignature.keys(partnerKeyRing, Duration.ofMinutes(5), clock));
 ```
 ```ts TypeScript
-import { verifyWebhookSignature } from "@tarva/security";
+import { verifyWebhookSignature } from "@tarvajs/security";
 
 // 1. Dual-secret HMAC rotation (default toleranceSeconds = 300):
 router.post("/webhooks/billing", BillingWebhook.handle).middleware(
@@ -166,8 +166,8 @@ Response handleTenantWebhook(Request req) {
 }
 ```
 ```ts TypeScript
-import { HttpException, type TarvaRequest } from "@tarva/core";
-import { WEBHOOK_HEADERS, WebhookSigner, type WebhookSignature } from "@tarva/security";
+import { HttpException, type TarvaRequest } from "@tarvajs/core";
+import { WEBHOOK_HEADERS, WebhookSigner, type WebhookSignature } from "@tarvajs/security";
 
 async function handleTenantWebhook(req: TarvaRequest) {
   const tenant = await tenants.findOrFail(req.param("tenantId"));
@@ -233,8 +233,8 @@ http.withHeaders(sig.toHeaders())
     .assertUnauthorized();
 ```
 ```ts TypeScript
-import { TestClient } from "@tarva/testing";
-import { WebhookSigner, webhookSignatureToHeaders } from "@tarva/security";
+import { TestClient } from "@tarvajs/testing";
+import { WebhookSigner, webhookSignatureToHeaders } from "@tarvajs/security";
 
 const rawBody = JSON.stringify({ event: "invoice.paid" });
 const payload = new TextEncoder().encode(rawBody);

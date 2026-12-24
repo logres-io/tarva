@@ -4,9 +4,9 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { Application, Env, TarvaResponse } from "@tarva/core";
-import { TestClient } from "@tarva/testing";
-import { Inertia, SafeHtml, Vite, ViteException, inertiaMiddleware } from "@tarva/ui";
+import { Application, Env, TarvaResponse } from "@tarvajs/core";
+import { TestClient } from "@tarvajs/testing";
+import { Inertia, SafeHtml, Vite, ViteException, inertiaMiddleware } from "@tarvajs/ui";
 
 function withTempDir<T>(fn: (dir: string) => T | Promise<T>): Promise<T> {
   const dir = mkdtempSync(path.join(tmpdir(), "tarva-vite-test-"));
@@ -17,7 +17,7 @@ function withTempDir<T>(fn: (dir: string) => T | Promise<T>): Promise<T> {
     });
 }
 
-describe("@tarva/ui — Vite HMR, Production Manifest, Preloads, CSP Nonce, and Inertia Versioning", () => {
+describe("@tarvajs/ui — Vite HMR, Production Manifest, Preloads, CSP Nonce, and Inertia Versioning", () => {
   it("detects public/hot HMR dev server, emits @vite/client + entry tags + reactRefresh with CSP nonce", async () => {
     await withTempDir((dir) => {
       writeFileSync(path.join(dir, "hot"), "http://localhost:5173///\n", "utf8");

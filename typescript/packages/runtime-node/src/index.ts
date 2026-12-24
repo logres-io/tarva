@@ -5,7 +5,7 @@ import {
   type RequestDispatcher,
   type ServerAdapter,
   type ServerFactory,
-} from "@tarva/core";
+} from "@tarvajs/core";
 import { startNodeClusterPrimary } from "./cluster-coordinator.js";
 import {
   NodeHttpServerAdapter,
@@ -95,7 +95,7 @@ export {
   type TransferResult,
   type WorkerCountSpec,
   type WorkerRole,
-} from "@tarva/core";
+} from "@tarvajs/core";
 
 export interface RuntimeInfo {
   readonly runtime: "node" | "bun";

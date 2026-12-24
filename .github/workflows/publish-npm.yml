@@ -1,0 +1,80 @@
+name: Publish Tarva TypeScript
+
+# Publishes the @tarvajs packages to npm. Tags publish once the repository variable NPM_PUBLISH is
+# "true"; until then, run it by hand.
+#
+# npm links a package to this workflow (a "trusted publisher") only after the package exists, so the
+# first release needs the secret NPM_TOKEN. After that, add the trusted publishers and delete it.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (after v0.8.0, e.g. v0.8.1)"
+        required: true
+
+permissions:
+  contents: read
+  id-token: write # trusted publishing and provenance
+
+jobs:
+  publish:
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.NPM_PUBLISH == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve release version
+        id: meta
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'${TAG}' is not a release tag such as v0.8.1"
+            exit 1
+          fi
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${TAG#v}" >> "${GITHUB_OUTPUT}"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.tag }}
+      - uses: oven-sh/setup-bun@v2
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install, test & pack
+        working-directory: typescript
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run typecheck
+          pnpm run test:bun
+          pnpm run test:node
+          ./scripts/pack.sh "${VERSION}" "${RUNNER_TEMP}/npm"
+
+      # In order, so that a package is never on npm before the ones it needs. Running it again
+      # publishes only what is missing.
+      - name: Publish to npm
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          cd "${RUNNER_TEMP}/npm"
+          if [ -n "${NPM_TOKEN}" ]; then
+            npm config set "//registry.npmjs.org/:_authToken=${NPM_TOKEN}"
+          fi
+          while read -r archive; do
+            name="${archive#tarvajs-}"
+            name="@tarvajs/${name%-"${VERSION}".tgz}"
+            if npm view "${name}@${VERSION}" version > /dev/null 2>&1; then
+              echo "${name} ${VERSION} is already on npm"
+            else
+              npm publish "./${archive}" --access public --provenance
+            fi
+          done < order.txt

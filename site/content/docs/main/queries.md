@@ -31,7 +31,7 @@ List<PostSummary> rows = DB.table("posts")
     .get(PostSummary.class);
 ```
 ```ts TypeScript
-import { DB } from "@tarva/database";
+import { DB } from "@tarvajs/database";
 
 interface PostSummary {
   id: number;

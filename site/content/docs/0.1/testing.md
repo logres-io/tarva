@@ -5,7 +5,7 @@ lead: Fast, deterministic integration and unit tests with zero-socket TestClient
 
 ## Test Architecture Overview
 
-Tarva is designed from the ground up for fast, parallel, flake-free testing in both Java 27 (`tarva-testing` + `tarva-database`) and TypeScript (`@tarva/testing`):
+Tarva is designed from the ground up for fast, parallel, flake-free testing in both Java 27 (`tarva-testing` + `tarva-database`) and TypeScript (`@tarvajs/testing`):
 
 - **Zero-socket HTTP dispatch**: `TestClient` sends requests straight through your `Application` (routing, middleware, cookies, sessions, auth, validation, exception rendering) without binding ports or opening sockets.
 - **Per-application isolation**: Services, clocks, and fakes live inside each `Application` instance (`ScopedValue` in Java, `AsyncLocalStorage` in TypeScript) rather than global static singletons, so tests run safely in parallel.
@@ -40,8 +40,8 @@ void createsPostAndVerifiesDatabase() {
 }
 ```
 ```ts TypeScript
-import { Application, Env, MutableClock } from "@tarva/core";
-import { assertDatabaseHas, TestClient } from "@tarva/testing";
+import { Application, Env, MutableClock } from "@tarvajs/core";
+import { assertDatabaseHas, TestClient } from "@tarvajs/testing";
 
 it("creates a post and verifies the database", async () => {
   const clock = new MutableClock("2026-01-01T00:00:00Z");
@@ -95,7 +95,7 @@ client.withoutMiddleware("throttle", "verified").get("/dashboard").assertOk();
 client.withoutExceptionHandling().get("/broken");
 ```
 ```ts TypeScript
-import { TestClient } from "@tarva/testing";
+import { TestClient } from "@tarvajs/testing";
 
 const client = TestClient.of(app);
 
@@ -167,7 +167,7 @@ import {
   assertDatabaseMissing,
   assertNotSoftDeleted,
   assertSoftDeleted,
-} from "@tarva/testing";
+} from "@tarvajs/testing";
 
 const refresh = new RefreshDatabase({
   db,
@@ -214,7 +214,7 @@ clock.travel(Duration.ofHours(1), () -> verifyExpired());     // scoped shift, a
 clock.travelBack();                                           // reset to initial start instant
 ```
 ```ts TypeScript
-import { Application, Env, MutableClock } from "@tarva/core";
+import { Application, Env, MutableClock } from "@tarvajs/core";
 
 const clock = new MutableClock("2026-01-01T00:00:00Z");
 const app = Application.configure(Env.of({ APP_ENV: "testing" }))
@@ -236,18 +236,18 @@ In Java, `TestHarness.of(app, clock)` bundles `app()`, `clock()`, `http()`, serv
 
 | Fake | Java 27 | TypeScript | Purpose |
 | --- | --- | --- | --- |
-| `HttpFake` | `HttpFake.on(app)` / `harness.fakeHttp()` | `HttpFake.on(app)` (`@tarva/core`) | Stub outbound HTTP calls, sequences, failures & stray-request guards ([HTTP Client](../http-client/)) |
-| `QueueFake` | `QueueFake.on(app)` / `harness.fakeQueue()` | `new QueueFake()` (`@tarva/async`) | Intercept dispatched jobs and assert payload, queue, delay, and count ([Queues](../queues/)) |
-| `EventFake` | `EventFake.on(app)` / `harness.fakeEvents()` | `new EventFake()` (`@tarva/async`) | Capture dispatched domain events (full or partial faking) ([Events](../events/)) |
-| `MailFake` | `MailFake.on(app)` / `harness.fakeMail()` | `new MailFake()` (`@tarva/async`) | Capture outbound emails and assert recipients, subjects, and content ([Mail](../mail/)) |
-| `NotificationFake` | `NotificationFake.on(app)` / `harness.fakeNotifications()` | `new NotificationFake()` (`@tarva/async`) | Capture multi-channel notifications sent to notifiables ([Notifications](../mail/#multi-channel-notifications)) |
-| `BroadcastFake` | `BroadcastFake.on(app)` / `harness.fakeBroadcast()` | `new BroadcastFake()` (`@tarva/async`) | Capture WebSocket broadcast events and channel targets ([Broadcasting](../broadcasting/)) |
-| `StorageFake` / `MemoryDisk` | `StorageFake.on(app, disk)` / `harness.fakeStorage()` | `new StorageFake()` / `new MemoryDisk()` (`@tarva/async`) | Replace local/S3 disks with an in-memory disk and assert files ([File Storage](../filesystem/)) |
-| `ProcessFake` | `ProcessFake.on(app)` / `harness.fakeProcesses()` | `new ProcessFake()` (`@tarva/async`) | Stub external OS commands, timeouts, and sequences ([Processes](../processes/)) |
-| `FeatureFake` | `FeatureFake.on(app)` / `harness.fakeFeatures()` | `new FeatureFake()` (`@tarva/async`) | Override feature flag states per test and assert evaluations ([Feature Flags](../features/)) |
-| `OidcFake` | `OidcFake.on(app)` / `harness.fakeOidc()` | `new OidcFake()` (`@tarva/security`) | Mint signed test ID tokens and JWKS without calling external IdPs |
-| `OAuthFake` | `OAuthFake.on(app)` / `harness.fakeOAuth()` | `new OAuthFake()` (`@tarva/security`) | Stub OAuth 2.0 social/provider flows without external HTTP calls |
-| `TestConsole` | `TestConsole.of(console)` (`tarva-testing`) | `TestConsole.of(console)` (`@tarva/console`) | Execute CLI commands in-memory and assert exit codes and output ([Console](../console/)) |
+| `HttpFake` | `HttpFake.on(app)` / `harness.fakeHttp()` | `HttpFake.on(app)` (`@tarvajs/core`) | Stub outbound HTTP calls, sequences, failures & stray-request guards ([HTTP Client](../http-client/)) |
+| `QueueFake` | `QueueFake.on(app)` / `harness.fakeQueue()` | `new QueueFake()` (`@tarvajs/async`) | Intercept dispatched jobs and assert payload, queue, delay, and count ([Queues](../queues/)) |
+| `EventFake` | `EventFake.on(app)` / `harness.fakeEvents()` | `new EventFake()` (`@tarvajs/async`) | Capture dispatched domain events (full or partial faking) ([Events](../events/)) |
+| `MailFake` | `MailFake.on(app)` / `harness.fakeMail()` | `new MailFake()` (`@tarvajs/async`) | Capture outbound emails and assert recipients, subjects, and content ([Mail](../mail/)) |
+| `NotificationFake` | `NotificationFake.on(app)` / `harness.fakeNotifications()` | `new NotificationFake()` (`@tarvajs/async`) | Capture multi-channel notifications sent to notifiables ([Notifications](../mail/#multi-channel-notifications)) |
+| `BroadcastFake` | `BroadcastFake.on(app)` / `harness.fakeBroadcast()` | `new BroadcastFake()` (`@tarvajs/async`) | Capture WebSocket broadcast events and channel targets ([Broadcasting](../broadcasting/)) |
+| `StorageFake` / `MemoryDisk` | `StorageFake.on(app, disk)` / `harness.fakeStorage()` | `new StorageFake()` / `new MemoryDisk()` (`@tarvajs/async`) | Replace local/S3 disks with an in-memory disk and assert files ([File Storage](../filesystem/)) |
+| `ProcessFake` | `ProcessFake.on(app)` / `harness.fakeProcesses()` | `new ProcessFake()` (`@tarvajs/async`) | Stub external OS commands, timeouts, and sequences ([Processes](../processes/)) |
+| `FeatureFake` | `FeatureFake.on(app)` / `harness.fakeFeatures()` | `new FeatureFake()` (`@tarvajs/async`) | Override feature flag states per test and assert evaluations ([Feature Flags](../features/)) |
+| `OidcFake` | `OidcFake.on(app)` / `harness.fakeOidc()` | `new OidcFake()` (`@tarvajs/security`) | Mint signed test ID tokens and JWKS without calling external IdPs |
+| `OAuthFake` | `OAuthFake.on(app)` / `harness.fakeOAuth()` | `new OAuthFake()` (`@tarvajs/security`) | Stub OAuth 2.0 social/provider flows without external HTTP calls |
+| `TestConsole` | `TestConsole.of(console)` (`tarva-testing`) | `TestConsole.of(console)` (`@tarvajs/console`) | Execute CLI commands in-memory and assert exit codes and output ([Console](../console/)) |
 
 ```java Java 27
 try (TestHarness test = TestHarness.of(buildTestApp(clock), clock)) {

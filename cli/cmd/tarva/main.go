@@ -144,6 +144,7 @@ func cmdNew(args []string, stdout, stderr io.Writer) int {
 			TypeScript: true,
 			Runtime:    *tsRuntime,
 			TarvaDir:   *tarvaDir,
+			CLIVersion: version,
 			Force:      *force,
 		})
 		if err != nil {
@@ -533,7 +534,7 @@ func cmdTypeScriptArtisan(ctx context.Context, proj *project.Project, args []str
 		return 0
 	}
 	if _, err := os.Stat(filepath.Join(proj.Dir, consoleEntry)); err != nil {
-		fmt.Fprintf(stderr, "Error: %s is missing. It runs the app's commands: make one with ConsoleApplication from @tarva/console, as in a project from `tarva new --ts`\n", consoleEntry)
+		fmt.Fprintf(stderr, "Error: %s is missing. It runs the app's commands: make one with ConsoleApplication from @tarvajs/console, as in a project from `tarva new --ts`\n", consoleEntry)
 		return 1
 	}
 	cmd := exec.CommandContext(ctx, "bun", append([]string{consoleEntry}, args...)...)

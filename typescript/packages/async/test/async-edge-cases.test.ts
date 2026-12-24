@@ -4,7 +4,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { Application, Env, MutableClock } from "@tarva/core";
+import { Application, Env, MutableClock } from "@tarvajs/core";
 import {
   CronExpression,
   DatabaseCacheStore,
@@ -23,9 +23,9 @@ import {
   type JobHandler,
   type Mailer,
   type StorageDisk,
-} from "@tarva/async";
-import { DB, DB_KEY, DatabaseManager } from "@tarva/database";
-import { openSqlite } from "@tarva/runtime";
+} from "@tarvajs/async";
+import { DB, DB_KEY, DatabaseManager } from "@tarvajs/database";
+import { openSqlite } from "@tarvajs/runtime";
 
 function startMockSmtpServer(opts?: { rejectRcptWith?: string }) {
   const receivedData: string[] = [];
@@ -104,7 +104,7 @@ function startMockSmtpServer(opts?: { rejectRcptWith?: string }) {
   });
 }
 
-describe("@tarva/async — Edge Cases (Cache, Queues, Events, Cron, Storage, Process, S3, SMTP)", () => {
+describe("@tarvajs/async — Edge Cases (Cache, Queues, Events, Cron, Storage, Process, S3, SMTP)", () => {
   describe("MemoryCacheStore", () => {
     it("expires cached entries after TTL using MutableClock", async () => {
       const clock = new MutableClock("2026-06-01T12:00:00Z");

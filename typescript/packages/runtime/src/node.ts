@@ -60,4 +60,4 @@ export {
   type TransferResult,
   type WorkerCountSpec,
   type WorkerRole,
-} from "@tarva/runtime-node";
+} from "@tarvajs/runtime-node";

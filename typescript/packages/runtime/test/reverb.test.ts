@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { describe, it } from "node:test";
-import { ReverbHub, createReverbServer } from "@tarva/runtime";
+import { ReverbHub, createReverbServer } from "@tarvajs/runtime";
 
-describe("@tarva/runtime conditional export Reverb WebSocket server", () => {
+describe("@tarvajs/runtime conditional export Reverb WebSocket server", () => {
   it("runs ReverbHub over the active native runtime and verifies BroadcastManager-compatible HMAC signatures", async () => {
     const isBun = typeof (globalThis as Record<string, unknown>)["Bun"] !== "undefined";
     const hub = new ReverbHub({ appKey: "dual-key", appSecret: "dual-secret" });

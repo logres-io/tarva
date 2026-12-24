@@ -37,7 +37,7 @@ public record Post(
     @Nullable Instant deletedAt) {}
 ```
 ```ts TypeScript
-import { defineModel, type SqlRow } from "@tarva/database";
+import { defineModel, type SqlRow } from "@tarvajs/database";
 
 export interface Post {
   readonly id: number;

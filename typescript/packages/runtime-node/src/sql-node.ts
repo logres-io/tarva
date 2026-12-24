@@ -1,4 +1,4 @@
-import { getHttpWorkerInfo, splitPoolSize } from "@tarva/core";
+import { getHttpWorkerInfo, splitPoolSize } from "@tarvajs/core";
 import {
   Database,
   normalizeSqlParam,
@@ -9,7 +9,7 @@ import {
   type SqlRow,
   type SqlTransaction,
   type SqlValue,
-} from "@tarva/database";
+} from "@tarvajs/database";
 
 interface NodeSqliteStatement {
   all(...params: unknown[]): SqlRow[];

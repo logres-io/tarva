@@ -43,8 +43,8 @@ router.post("/api/posts", req -> {
 });
 ```
 ```ts TypeScript
-import { TarvaResponse } from "@tarva/core";
-import { Auth, Rules, defineFormRequest } from "@tarva/security";
+import { TarvaResponse } from "@tarvajs/core";
+import { Auth, Rules, defineFormRequest } from "@tarvajs/security";
 
 const StorePost = defineFormRequest({
   authorize: () => Auth.check(),
@@ -81,7 +81,7 @@ When `req.validate(StorePost.class)` runs in Java, `Validate.input(...)` execute
 When you want to validate an arbitrary object outside a `FormRequest`, call `validate(...)` (synchronous) or `validateAsync(...)` (supports async rules like `Rules.unique` and `Rules.exists`):
 
 ```ts
-import { Rules, validate, validateAsync } from "@tarva/security";
+import { Rules, validate, validateAsync } from "@tarvajs/security";
 
 const parsed = validate(payload, {
   email: Rules.email(),
@@ -95,7 +95,7 @@ const checked = await validateAsync(payload, {
 
 ## Built-In Validation Rules
 
-Import Java rules statically via `import static dev.tarva.validation.Rule.*;` (plus `ModelRules` from `dev.tarva.database.validation` for database checks). Import TypeScript rules from `@tarva/security` via `Rules`.
+Import Java rules statically via `import static dev.tarva.validation.Rule.*;` (plus `ModelRules` from `dev.tarva.database.validation` for database checks). Import TypeScript rules from `@tarvajs/security` via `Rules`.
 
 ### Presence & Booleans
 
@@ -231,7 +231,7 @@ UploadedFile avatar = FileRules.file()
     .validateOrThrow("avatar", req.file("avatar"));
 ```
 ```ts TypeScript
-import { FileRules, validate } from "@tarva/security";
+import { FileRules, validate } from "@tarvajs/security";
 
 const { avatar } = validate(
   { avatar: req.file("avatar") },
@@ -263,7 +263,7 @@ Rule validCoupon = ctx -> {
 };
 ```
 ```ts TypeScript
-import type { FieldRule } from "@tarva/security";
+import type { FieldRule } from "@tarvajs/security";
 
 const validCoupon: FieldRule<string> = async (raw, field) => {
   if (typeof raw !== "string" || !(await Coupons.isActive(raw))) {

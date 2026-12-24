@@ -1,4 +1,4 @@
-import { Current } from "@tarva/core";
+import { Current } from "@tarvajs/core";
 import { presignAwsUrl, signAwsRequest, type AwsCredentials } from "./aws-sigv4.js";
 import type { StorageDisk } from "./storage-mail.js";
 

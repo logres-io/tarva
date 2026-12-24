@@ -1,4 +1,4 @@
-import { resolveWorkerCount } from "@tarva/runtime";
+import { resolveWorkerCount } from "@tarvajs/runtime";
 import { createBenchApp } from "./app.js";
 
 async function main(): Promise<void> {

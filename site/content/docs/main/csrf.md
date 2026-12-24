@@ -37,8 +37,8 @@ Application app = Application.configure(env)
     .build();
 ```
 ```ts TypeScript
-import { Application } from "@tarva/core";
-import { preventRequestForgery, registerWebDefaults } from "@tarva/security";
+import { Application } from "@tarvajs/core";
+import { preventRequestForgery, registerWebDefaults } from "@tarvajs/security";
 
 const app = Application.configure(env)
   .withMiddleware((m) => {
@@ -71,8 +71,8 @@ String token = req.session().token(); // or Current.session().token()
 // </form>
 ```
 ```ts TypeScript
-import { Session } from "@tarva/security";
-import { html } from "@tarva/ui";
+import { Session } from "@tarvajs/security";
+import { html } from "@tarvajs/ui";
 
 const token = Session.current().csrfToken;
 
@@ -168,7 +168,7 @@ browser.withoutHeader("Sec-Fetch-Site")
     .assertRedirect();
 ```
 ```ts TypeScript
-import { TestClient } from "@tarva/testing";
+import { TestClient } from "@tarvajs/testing";
 
 const client = TestClient.of(app);
 

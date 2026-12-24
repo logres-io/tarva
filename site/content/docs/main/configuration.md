@@ -44,7 +44,7 @@ Env testEnv = Env.of(Map.of(
     "DATABASE_URL", "sqlite::memory:"));
 ```
 ```ts TypeScript
-import { Application, Env } from "@tarva/core";
+import { Application, Env } from "@tarvajs/core";
 import { readFileSync } from "node:fs";
 
 // Default: reads process.env (Bun automatically loads .env; on Node use --env-file=.env)
@@ -134,7 +134,7 @@ const stripeKey = config.require("STRIPE_SECRET");
 
 ### Generating `APP_KEY`
 
-Both Java (`tarva-console`) and TypeScript (`@tarva/console`) include a built-in `key:generate` console command matching Laravel:
+Both Java (`tarva-console`) and TypeScript (`@tarvajs/console`) include a built-in `key:generate` console command matching Laravel:
 
 ```sh
 ./tarva key:generate          # writes APP_KEY=... into .env if empty
@@ -168,7 +168,7 @@ public record BillingServices(StripeClient stripe, Ledger ledger) {
 }
 ```
 ```ts TypeScript
-import { ServiceKey, type BootContext } from "@tarva/core";
+import { ServiceKey, type BootContext } from "@tarvajs/core";
 
 export interface BillingServices {
   readonly stripe: StripeClient;
@@ -221,7 +221,7 @@ Application app = Application.configure(env)
     .build();
 ```
 ```ts TypeScript
-import type { Application, ApplicationBuilder, ServiceProvider } from "@tarva/core";
+import type { Application, ApplicationBuilder, ServiceProvider } from "@tarvajs/core";
 
 export class BillingServiceProvider implements ServiceProvider {
   register(builder: ApplicationBuilder): void {
@@ -270,7 +270,7 @@ try {
 
 Both stacks support **shared persistence** for CLI (`down` / `up`) and multi-replica coordination:
 - **Java 27:** Back `MaintenanceMode` with any `MaintenanceStore` (`MemoryMaintenanceStore`, `FileMaintenanceStore` via `MaintenanceMode.fromFile(path)`, or `CacheMaintenanceStore` via `MaintenanceMode.fromCache(cache)`), storing a `MaintenanceState.Payload`.
-- **TypeScript:** Use an in-memory `MaintenanceMode`, a dynamic `maintenanceMode({ active })` predicate, or `fileMaintenanceMode(path)` from `@tarva/console` synchronized with `down` / `up` CLI commands.
+- **TypeScript:** Use an in-memory `MaintenanceMode`, a dynamic `maintenanceMode({ active })` predicate, or `fileMaintenanceMode(path)` from `@tarvajs/console` synchronized with `down` / `up` CLI commands.
 
 Register it as global middleware so it intercepts traffic before route dispatch:
 
@@ -297,8 +297,8 @@ maintenance.down(60, "ops-secret-token", "/up");
 maintenance.up();
 ```
 ```ts TypeScript
-import { fileMaintenanceMode } from "@tarva/console";
-import { Application, MaintenanceMode, healthCheck, maintenanceMode } from "@tarva/core";
+import { fileMaintenanceMode } from "@tarvajs/console";
+import { Application, MaintenanceMode, healthCheck, maintenanceMode } from "@tarvajs/core";
 
 // Option 1: Shared file store (synced with `down` and `up` CLI commands):
 const fileMaint = fileMaintenanceMode("storage/framework/down.json");
@@ -345,7 +345,7 @@ router.get("/up", HealthCheck.create()
     .probe("cache", () -> Cache.put("health:ping", "1", Duration.ofSeconds(10))));
 ```
 ```ts TypeScript
-import { healthCheck } from "@tarva/core";
+import { healthCheck } from "@tarvajs/core";
 
 router.get(
   "/up",

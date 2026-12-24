@@ -4,7 +4,7 @@ import {
   type HeaderPair,
   type Middleware,
   type TarvaRequest,
-} from "@tarva/core";
+} from "@tarvajs/core";
 import type { Encrypter } from "./crypto.js";
 
 /**

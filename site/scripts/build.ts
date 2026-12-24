@@ -621,7 +621,7 @@ ${renderHeader({ base: "./", isDocs: false, version: v, config })}
         <div class="card">
           <div class="card-kicker">Dual-Target TypeScript</div>
           <h3>Node uWebSockets.js &amp; Bun AOT</h3>
-          <p>Write once against <code>@tarva/*</code>. Conditional package exports bind <code>uWebSockets.js</code> + <code>postgres.js</code> on Node and native Zig <code>Bun.serve</code> + <code>Bun.SQL</code> on Bun / Bun AOT.</p>
+          <p>Write once against <code>@tarvajs/*</code>. Conditional package exports bind <code>uWebSockets.js</code> + <code>postgres.js</code> on Node and native Zig <code>Bun.serve</code> + <code>Bun.SQL</code> on Bun / Bun AOT.</p>
           <a class="card-link" href="./docs/${v}/runtimes/">Runtime Engines →</a>
         </div>
         <div class="card">

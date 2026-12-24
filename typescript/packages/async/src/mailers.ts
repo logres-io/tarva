@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
-import { Current, SystemClock, type Clock } from "@tarva/core";
-import { Schema, toSqlTimestamp, type Database } from "@tarva/database";
+import { Current, SystemClock, type Clock } from "@tarvajs/core";
+import { Schema, toSqlTimestamp, type Database } from "@tarvajs/database";
 import { signAwsRequest, type AwsCredentials } from "./aws-sigv4.js";
 import { QUEUE_KEY, type JobHandler, type QueueManager } from "./queue.js";
 import type { MailAttachment, MailMessage, Mailer } from "./storage-mail.js";

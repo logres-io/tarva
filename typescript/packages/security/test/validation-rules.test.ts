@@ -5,14 +5,14 @@ import {
   Env,
   TarvaResponse,
   ValidationException,
-} from "@tarva/core";
+} from "@tarvajs/core";
 import {
   Rules,
   defineFormRequest,
   validate,
   validateAsync,
-} from "@tarva/security";
-import { TestClient } from "@tarva/testing";
+} from "@tarvajs/security";
+import { TestClient } from "@tarvajs/testing";
 
 function assertValidationFails(fn: () => unknown, field: string, pattern?: RegExp): ValidationException {
   let caught: unknown;
@@ -30,7 +30,7 @@ function assertValidationFails(fn: () => unknown, field: string, pattern?: RegEx
   return caught;
 }
 
-describe("@tarva/security — Validation Rules Catalog (Positive, Negative & Boundary)", () => {
+describe("@tarvajs/security — Validation Rules Catalog (Positive, Negative & Boundary)", () => {
   it("required accepts present values and rejects undefined, null, blank strings, and empty arrays", () => {
     assert.equal(validate({ v: "ok" }, { v: Rules.required() }).v, "ok");
     assert.equal(validate({ v: 0 }, { v: Rules.required() }).v, 0);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { defineModel, Migrator, type Database, type SqlRow } from "@tarva/database";
-import { openDatabase } from "@tarva/runtime";
+import { defineModel, Migrator, type Database, type SqlRow } from "@tarvajs/database";
+import { openDatabase } from "@tarvajs/runtime";
 import {
   DatabaseBatchRepository,
   DatabaseCacheStore,
@@ -10,7 +10,7 @@ import {
   DatabaseQueueDriver,
   DatabaseWorkflowStore,
   WorkflowEngine,
-} from "@tarva/async";
+} from "@tarvajs/async";
 
 // The same checks on each database. PostgreSQL and MySQL run when their URL is set, to an empty
 // database that the test may fill and clear.
@@ -46,7 +46,7 @@ interface Post extends SqlRow {
 const iso = (value: unknown) => new Date(value as string | Date).toISOString();
 
 for (const [name, url] of Object.entries(urls)) {
-  describe(`@tarva/async — database stores on ${name}`, { skip: url ? false : "no URL set" }, () => {
+  describe(`@tarvajs/async — database stores on ${name}`, { skip: url ? false : "no URL set" }, () => {
     const withDb = async (body: (db: Database) => Promise<void>) => {
       const db = await openDatabase(url!);
       const clear = async () => {

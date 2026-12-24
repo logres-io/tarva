@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { Current } from "@tarva/core";
+import { Current } from "@tarvajs/core";
 import { constantTimeEquals } from "./crypto.js";
 
 export interface PasswordTokenStore {

@@ -14,7 +14,7 @@ import {
   MutableClock,
   TarvaResponse,
   ValidationException,
-} from "@tarva/core";
+} from "@tarvajs/core";
 import {
   ArrayMailer,
   Backoff,
@@ -69,9 +69,9 @@ import {
   type CacheStore,
   type JobHandler,
   type Notification,
-} from "@tarva/async";
-import { openSqlite } from "@tarva/runtime";
-import { TestClient } from "@tarva/testing";
+} from "@tarvajs/async";
+import { openSqlite } from "@tarvajs/runtime";
+import { TestClient } from "@tarvajs/testing";
 
 async function findFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -139,7 +139,7 @@ async function startTempRedis(): Promise<{ port: number; stop(): Promise<void> }
   return null;
 }
 
-describe("@tarva/async — Wave 4 Parity Suite", () => {
+describe("@tarvajs/async — Wave 4 Parity Suite", () => {
   // 1. Cache, Locks & Rate Limiting
   describe("1. CacheManager, CacheRepository, Failover/Discard Stores, Rate Limits & ConcurrencyLimit", () => {
     it("supports full CacheManager/CacheRepository API including flexible SWR and per-request memo()", async () => {
