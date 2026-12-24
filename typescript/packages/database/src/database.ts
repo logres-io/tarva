@@ -100,6 +100,16 @@ const TRANSIENT_SQLITE_ERRCODES = new Set<number>([
 const TRANSIENT_MESSAGE_RE =
   /SQLITE_BUSY|SQLITE_LOCKED|database is locked|database table is locked|deadlock detected|deadlock found|could not serialize access|serialization failure|lock wait timeout|\b40001\b|\b40P01\b/i;
 
+/** Whether the database undid this statement to end a deadlock. */
+function isDeadlock(error: unknown): boolean {
+  for (let e = error, depth = 0; e && typeof e === "object" && depth < 6; depth++) {
+    const { code, errno, cause } = e as Record<string, unknown>;
+    if ([code, errno].some((c) => c === "40P01" || c === "ER_LOCK_DEADLOCK" || Number(c) === 1213)) return true;
+    e = cause;
+  }
+  return false;
+}
+
 /**
  * Returns `true` when `error` (or its `.cause` chain) represents a transient serialization,
  * deadlock, or SQLite busy error suitable for transaction retry.
@@ -231,11 +241,28 @@ export class Database {
     return rows;
   }
 
+  /**
+   * Runs an insert, update or delete outside a transaction again when the database undid it to end
+   * a deadlock, up to 5 times.
+   */
+  private async withoutDeadlock<T>(sql: string, run: () => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await run();
+      } catch (error) {
+        if (attempt === 5 || this.inTransaction() || !isDeadlock(error)) throw error;
+        if (!/^\s*(insert|update|delete|replace)\b/i.test(sql)) throw error;
+        const wait = 1 + Math.random() * 5 * 2 ** attempt;
+        await new Promise<void>((resolve) => setTimeout(resolve, wait));
+      }
+    }
+  }
+
   async execute(sql: string, params: readonly SqlValue[] = []): Promise<SqlExecResult> {
     this.markStickyWritten();
     const executor = this.pickExecutor(true);
     const start = performance.now();
-    const res = await executor.execute(sql, params);
+    const res = await this.withoutDeadlock(sql, () => executor.execute(sql, params));
     this.queryListener?.({
       sql,
       params,

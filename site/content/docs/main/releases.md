@@ -15,6 +15,7 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 - `encryptCookies` (TypeScript) leaves `XSRF-TOKEN` readable, as clients such as Axios need.
 
 ### Several Servers on One Database (Java & TypeScript, next release)
+- **Deadlocks:** an insert, update or delete outside a transaction runs again, up to 5 times, when the database undid it to end a deadlock. Before, a busy MySQL server could fail a request that only used the cache. Java also waits for a random moment before it retries a transaction.
 - **Locks, counters and limits:** on PostgreSQL and MySQL, servers that asked at the same moment could get duplicate-key or deadlock errors from cache locks, `add`, counters and rate limits. A semaphore could give out more permits than it has. In TypeScript, a rate limit could let too many requests through, counters and batches could lose updates, and a batch could then never finish.
 - **SQLite (TypeScript):** two transactions at the same moment failed with "cannot start a transaction within a transaction", and a write by another request could be undone with a transaction it was not part of. Transactions now take turns, and other writes wait for them.
 - **New:** `insertOrIgnore` in the TypeScript query builder and `Query.insertIfAbsent` in Java insert a row unless its key is taken.
