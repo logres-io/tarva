@@ -148,6 +148,8 @@ Choose where they live once, where the app starts:
 
 `tarva.lock(name, seconds)` returns a token when the lock is free, and `tarva.unlock(name, token)` releases only your own.
 
+For a private file in a bucket, `config.temporary_url("invoices/42.pdf", 900)?` makes a link that works for 900 seconds, at most a week. The browser then gets the file from the bucket, so check that this user may read it before you make the link. `Storage.S3` reads the usual `AWS_*` variables, with `AWS_SESSION_TOKEN` for temporary keys, and signs with the [`aws`](https://github.com/adonm/blood-aws) package.
+
 ## Live Updates
 
 `tarva.broadcast` saves an event in the database, and every server that uses the database sends it to the browsers listening on its channel. Inside `tarva.transaction`, the event goes out only if the transaction commits. No other server is needed.

@@ -64,7 +64,8 @@ memory: `blood` prints a fix for most errors, and Blood changes between versions
   `tarva.Translations(catalog)` and `tarva.SetLocale(["en", "af"])`. They are not escaped.
 - Every form needs `tarva.csrf_field(mut html)`. Build HTML with `http.HtmlBuf`: `text` and `elem`
   escape, `raw` does not.
-- Cache with `tarva.remember<T>(key, seconds, || ...)`, files with `tarva.Storage.put(path, bytes)`.
+- Cache with `tarva.remember<T>(key, seconds, || ...)`, files with `tarva.Storage.put(path, bytes)`,
+  and a link to one in a bucket with `config.temporary_url(path, seconds)?` on the `tarva.S3Config`.
 
 ## Tests
 

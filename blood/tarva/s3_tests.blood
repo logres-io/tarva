@@ -1,0 +1,14 @@
+namespace tarva
+
+priv fn bucket(token: str) -> S3Config {
+    S3Config { endpoint: "https://s3.eu-west-1.amazonaws.com", location: "eu-west-1", bucket: "files", access_key: "AKID", secret_key: "SECRET", session_token: token.clone() }
+}
+
+test "a temporary link is signed as AWS describes" {
+    provide { std.sys.Clock.Fixed, std.Log.Null } {
+        // Calculated with Python's hmac and hashlib.
+        assert bucket("tok/en+=").temporary_url("a b/é+(1).txt")? == "https://s3.eu-west-1.amazonaws.com/files/a%20b/%C3%A9%2B%281%29.txt?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKID%2F19700101%2Feu-west-1%2Fs3%2Faws4_request&X-Amz-Date=19700101T000000Z&X-Amz-Expires=900&X-Amz-Security-Token=tok%2Fen%2B%3D&X-Amz-SignedHeaders=host&X-Amz-Signature=8a757c8c2fa383c87f3034264c2357f8fd4d23605ef94c20ec7ff1d690ff133b"
+        assert (try bucket("").temporary_url("a", 604_801)) is .Err(_)
+        assert (try bucket("").temporary_url("../other/a")) is .Err(_)
+    }
+}

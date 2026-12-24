@@ -1,4 +1,5 @@
-/// Storage in a bucket with the S3 API: AWS, R2, MinIO and others.
+/// Storage in a bucket with the S3 API: AWS, R2, MinIO and others. The
+/// [`aws`](https://github.com/adonm/blood-aws) package signs the requests.
 namespace tarva
 
 pub struct S3Config {
@@ -9,13 +10,15 @@ pub struct S3Config {
     pub bucket: str,
     pub access_key: str,
     pub secret_key: str,
+    /// Comes with temporary keys, such as those of an AWS role.
+    pub session_token: str = "",
     /// Allow a server on this machine or network, and one without HTTPS. Requests are signed either
     /// way, but without HTTPS anyone on the way can read the files.
     pub private_network: bool = false,
 }
 
-/// `AWS_ENDPOINT_URL`, `AWS_REGION`, `AWS_BUCKET`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and
-/// `AWS_PRIVATE_NETWORK`.
+/// `AWS_ENDPOINT_URL`, `AWS_REGION`, `AWS_BUCKET`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
+/// `AWS_SESSION_TOKEN` and `AWS_PRIVATE_NETWORK`.
 pub fn S3Config.from_env() -> S3Config needs { std.sys.Env } {
     let location = env("AWS_REGION", "us-east-1")
     S3Config {
@@ -24,6 +27,7 @@ pub fn S3Config.from_env() -> S3Config needs { std.sys.Env } {
         bucket: env("AWS_BUCKET", ""),
         access_key: env("AWS_ACCESS_KEY_ID", ""),
         secret_key: env("AWS_SECRET_ACCESS_KEY", ""),
+        session_token: env("AWS_SESSION_TOKEN", ""),
         private_network: env("AWS_PRIVATE_NETWORK", "false") == "true",
     }
 }
@@ -32,6 +36,35 @@ pub fn S3Config.from_env() -> S3Config needs { std.sys.Env } {
 pub fn S3Config.client(config: S3Config) -> http.ClientFetchConfig {
     http.ClientFetchConfig { allow_http: config.private_network, allow_private_ips: config.private_network }
 }
+
+/// A link to the file at `path` that anyone can open for `seconds`, at most a week. The browser gets
+/// the file from the bucket, not from your app, so check first that this user may read it. A link
+/// signed with temporary keys ends when they do.
+pub fn S3Config.temporary_url(config: S3Config, path: str, seconds: u64 = 900) -> str needs { std.sys.Clock, std.Log } fails { http.Answered } {
+    check_path(path)?
+    let request = aws.PresignV4Request {
+        method: "GET",
+        aws_region: config.location.clone(),
+        host: config.host(),
+        path: "/${config.bucket}/$path",
+        amz_date: s3_stamp(),
+        expires_secs: seconds,
+        scheme: if config.endpoint.starts_with("http://") { "http" } else { "https" },
+    }
+    let made = aws.presign_v4(request, config.credentials()) catch { e => {
+        let cause = e.message()
+        fail storage_error("sign a link", cause)
+    } }
+    made.url
+}
+
+priv fn S3Config.host(config: S3Config) -> str { config.endpoint.replace("https://", "").replace("http://", "") }
+
+priv fn S3Config.credentials(config: S3Config) -> aws.Credentials {
+    aws.Credentials { access_key_id: config.access_key.clone(), secret_access_key: config.secret_key.clone(), session_token: config.session_token.clone() }
+}
+
+priv fn s3_stamp() -> str needs { std.sys.Clock } { aws.format_amz_date(now_secs().to_u64()) }
 
 /// Each call is one request on a connection of its own, and holds the worker until it is answered.
 pub layer Storage.S3(config: S3Config): Storage needs { http.Client, std.sys.Clock, std.Log } {
@@ -66,14 +99,20 @@ pub layer Storage.S3(config: S3Config): Storage needs { http.Client, std.sys.Clo
 priv fn s3_refused(what: str, status: u16) -> http.Answered needs { std.Log } { storage_error(what, "the bucket answered $status") }
 
 priv fn s3_send(config: S3Config, method: http.Method, path: str, body: [u8]) -> http.ClientResponse needs { http.Client, std.sys.Clock, std.Log } fails { http.Answered } {
-    let iso = std.time.format_rfc3339(std.time.Timestamp { ns: now_secs() * 1_000_000_000 })
-    let stamp = "${iso[0..4]}${iso[5..7]}${iso[8..10]}T${iso[11..13]}${iso[14..16]}${iso[17..19]}Z"
-    let host = config.endpoint.replace("https://", "").replace("http://", "")
-    let uri = s3_uri(config.bucket, path)
-    let hash = std.enc.hex_32(std.crypto.sha256(body))
-    let auth = s3_authorization(config, method_name(method), host, uri, hash, stamp)
-    let req = http.ClientRequest.new(method, "${config.endpoint}$uri")
-    for (name, value): (str, str) in [("x-amz-date", stamp), ("x-amz-content-sha256", hash), ("authorization", auth)] {
+    let target = "/${config.bucket}/$path"
+    let signed = aws.sign_v4(aws.SigV4Request {
+        method: method_name(method),
+        service: "s3",
+        aws_region: config.location.clone(),
+        host: config.host(),
+        path: target.clone(),
+        payload_sha256: aws.sha256_hex(body),
+        amz_date: s3_stamp(),
+    }, config.credentials())
+    let req = http.ClientRequest.new(method, "${config.endpoint}${aws.aws_uri_encode(target, false)}")
+    let headers: Vec<(str, str)> = [("x-amz-date", signed.x_amz_date.clone()), ("x-amz-content-sha256", signed.x_amz_content_sha256.clone()), ("authorization", signed.authorization.clone())]
+    if config.session_token.len() > 0 { headers.push(("x-amz-security-token", signed.x_amz_security_token.clone())) }
+    for (name, value): (str, str) in headers {
         req = req.with_header(name, value) catch { _ => fail storage_error("sign a request", "a setting has a character that headers cannot") }
     }
     if body.len > 0 { req = req.with_bytes_body(body.to_vec()) }
@@ -81,34 +120,4 @@ priv fn s3_send(config: S3Config, method: http.Method, path: str, body: [u8]) ->
         let cause = std.text.show(e)
         fail storage_error("reach the bucket", cause)
     } }
-}
-
-/// `/bucket/a%20b/c.png`: the same text is signed and sent.
-priv fn s3_uri(bucket: str, path: str) -> str {
-    let uri = "/$bucket"
-    for part in path.split("/") {
-        uri.push("/")
-        for i in 0..part.len() {
-            let b = part.byte(i)
-            let plain = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '-' || b == '_' || b == '.' || b == '~'
-            if plain { uri.push(part[i..i + 1]) } else { uri.push("%${std.text.upper(std.enc.hex_str([b]))}") }
-        }
-    }
-    uri
-}
-
-/// AWS Signature Version 4.
-priv fn s3_authorization(config: S3Config, method: str, host: str, uri: str, hash: str, stamp: str) -> str {
-    let signed = "host;x-amz-content-sha256;x-amz-date"
-    let request = "$method\n$uri\n\nhost:$host\nx-amz-content-sha256:$hash\nx-amz-date:$stamp\n\n$signed\n$hash"
-    let day = stamp[0..8]
-    let scope_text = "$day/${config.location}/s3/aws4_request"
-    let request_hash = std.enc.hex_32(std.crypto.sha256(request))
-    let to_sign = "AWS4-HMAC-SHA256\n$stamp\n$scope_text\n$request_hash"
-    let key = std.crypto.hmac_sha256("AWS4${config.secret_key}", day)
-    key = std.crypto.hmac_sha256(key, config.location)
-    key = std.crypto.hmac_sha256(key, "s3")
-    key = std.crypto.hmac_sha256(key, "aws4_request")
-    let signature = std.enc.hex_32(std.crypto.hmac_sha256(key, to_sign))
-    "AWS4-HMAC-SHA256 Credential=${config.access_key}/$scope_text, SignedHeaders=$signed, Signature=$signature"
 }
