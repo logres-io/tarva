@@ -144,7 +144,7 @@ Choose where they live once, where the app starts:
 | `tarva.Cache` | `Cache.Database`, `Cache.Memory(max)`, or `RedisCache` from the `tarva.redis` package |
 | `tarva.Storage` | `Storage.Local(folder)`, or `Storage.S3(config)` for S3, R2 and other compatible buckets |
 | `tarva.Events` | A layer you write, with a `handle` function. It runs before `emit` returns |
-| `tarva.Mailer` | `Mailer.Smtp(config)`, or `Mailer.Log` to print mail |
+| `tarva.Mailer` | `Mailer.Ses(config)` for Amazon SES, `Mailer.Smtp(config)`, or `Mailer.Log` to print mail |
 
 `tarva.lock(name, seconds)` returns a token when the lock is free, and `tarva.unlock(name, token)` releases only your own.
 
@@ -317,7 +317,7 @@ test "a guest is sent to the login page" {
 
 ## What Is Missing
 
-Mail is plain text through a relay on a trusted network.
+`Mailer.Smtp` does not encrypt or log in, so it needs a relay on a trusted network. `Mailer.Ses` uses HTTPS and the `AWS_*` variables. A `tarva.Mail` takes an `html` part beside its `text`.
 
 Three differences matter when you run it:
 
