@@ -370,6 +370,16 @@ function renderHead(
   <title>${escapeHtml(title)}</title>
   <meta name="description" content="${escapeHtml(description)}" />
   <link rel="canonical" href="${SITE_URL}${canonicalPath}" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Tarva" />
+  <meta property="og:title" content="${escapeHtml(title)}" />
+  <meta property="og:description" content="${escapeHtml(description)}" />
+  <meta property="og:url" content="${SITE_URL}${canonicalPath}" />
+  <meta property="og:image" content="${SITE_URL}/assets/og.png?v=${assetHash("assets/og.png")}" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Tarva: Batteries-Included Full-Stack Framework for Java &amp; TypeScript" />
+  <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/svg+xml" href="${base}assets/favicons/favicon-tarva.svg" />
   <script>
     (function(){
