@@ -61,7 +61,7 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 | Form requests | `impl tarva.FormRequest`, then `tarva.form<T>(body)?` |
 | `DB.transaction` | `tarva.transaction`, with queries inside `provide { sql.InTx(tx) }` |
 | Sessions | `tarva.Session`, kept in the database by `tarva.DatabaseSession` and `tarva.StartSession` |
-| CSRF protection | `tarva.VerifyCsrf`, listed before `StartSession` |
+| CSRF protection | `tarva.VerifyCsrf`, listed before `StartSession`; `csrf_except` in `SessionConfig` lists paths to let through |
 | Auth | `tarva.login(id)`, `logout()`, `user_id()`, `require_user<User>()` (401) |
 | Guarded route groups | `@http.mount` a second service, and call `tarva.require_login` first |
 | Policies | A function of the user and the model, with `tarva.authorize(owns(user_id, note))?` (403) |
@@ -72,6 +72,8 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 | Password resets | `create_reset_token(email)`, `use_reset_token(email, token)`, `logout_everywhere(user_id)` |
 | Remember me | `tarva.remember_me()` after `login`, with the `tarva.RememberLogin` layer after `VerifyCsrf` |
 | Email verification | `create_verification_token(id, email)`, `use_verification_token(id, email, token)`, `require_verified(...)` (403) |
+| Encryption | `Crypt.encrypt` and `Crypt.decrypt` with the `Encrypter(keys)` layer: `APP_KEY`, `APP_PREVIOUS_KEYS`, and the TypeScript port's AES-256-GCM format |
+| Signed webhooks | `tarva.webhook(url, secret, body)` to send, `tarva.check_webhook(req, secrets)` to receive, with the other ports' HMAC headers |
 | Two-factor login | `start_two_factor`, `confirm_two_factor`, then `begin_login(id)` and `finish_login(code)` in place of `login`, with recovery codes |
 | API tokens | `create_api_token(id, name, abilities)`, `require_token(req, ability)`, `api_tokens`, `revoke_api_token` |
 | Rate limits | `tarva.throttle(key, max, seconds)` (429) and `clear_attempts(key)` |
@@ -115,8 +117,11 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 - **`Mailer.Smtp` needs a relay you trust the network to.** It is sent without encryption or a login, so point
   `MAIL_HOST` at Postfix or similar on the same machine or private network. A job that is tried again
   can send a message twice.
-- **Two-factor secrets are stored as they are**, so whoever can read the database can make codes.
-  Passwords, recovery codes and every kind of token are stored as hashes.
+- **Encryption needs `APP_KEY`.** Lose it and what it encrypted is gone, two-factor secrets included, though
+  recovery codes still work. Two-factor secrets from before encryption stay as they were until the user sets it up again.
+  Blood's cryptography is unaudited.
+- **A signed webhook can be sent again** by someone who saw it, for five minutes. Only the shared-secret signatures of
+  the other ports are here, not the public-key ones.
 - **Middleware wraps a whole app**; a group adds its own checks where it is mounted. Error pages are
   JSON, for browsers too.
 - Session cookies are `Secure`. Over plain HTTP, other than `localhost`, set
@@ -131,5 +136,5 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
   ten times a second while anyone listens. An event from a transaction open for over 30 seconds can
   be lost, and a browser can catch up on the last hour, 500 events at most.
 - **A stream stays open after a logout**, until the page closes: access is checked when it starts.
-- **Inertia has no server-side rendering**, and nothing here serves the built scripts: put them
+- **Nothing here serves Inertia's built scripts**: put them
   behind a web server or CDN. Metrics are counted for each process.

@@ -23,7 +23,8 @@ priv const ADA: str = r#"{"name":"Ada","email":"Ada@Example.com","password":"cor
 
 test "register, log out and log in again" {
     let config = tarva.SessionConfig {}
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(config), ApiLive, Api.App, tarva.VerifyCsrf(config), tarva.RememberLogin(tarva.RememberConfig {}), tarva.StartSession(config), tarva.JsonErrors } {
+    let keys = tarva.AppKeys.parse("base64:BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=")?
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(config), tarva.Encrypter(keys), ApiLive, Api.App, tarva.VerifyCsrf(config), tarva.RememberLogin(tarva.RememberConfig {}), tarva.StartSession(config), tarva.JsonErrors } {
         migrate()?
         let b = Browser {}
         assert send(mut b, .Get, "/me").status == 401
@@ -57,7 +58,8 @@ test "register, log out and log in again" {
 
 test "a post without the session's token is refused" {
     let config = tarva.SessionConfig {}
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(config), ApiLive, Api.App, tarva.VerifyCsrf(config), tarva.RememberLogin(tarva.RememberConfig {}), tarva.StartSession(config), tarva.JsonErrors } {
+    let keys = tarva.AppKeys.parse("base64:BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=")?
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(config), tarva.Encrypter(keys), ApiLive, Api.App, tarva.VerifyCsrf(config), tarva.RememberLogin(tarva.RememberConfig {}), tarva.StartSession(config), tarva.JsonErrors } {
         migrate()?
         let b = Browser {}
         assert http.call(.Post, "/logout").status == 419
@@ -80,7 +82,8 @@ priv layer Outbox: tarva.Mailer needs { sql.Db } {
 
 test "a mailed link resets the password once and ends every session" {
     let config = tarva.SessionConfig {}
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(config), ApiLive, Api.App, tarva.VerifyCsrf(config), tarva.RememberLogin(tarva.RememberConfig {}), tarva.StartSession(config), tarva.JsonErrors, Outbox, AccountJobs("http://app.test") } {
+    let keys = tarva.AppKeys.parse("base64:BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=")?
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(config), tarva.Encrypter(keys), ApiLive, Api.App, tarva.VerifyCsrf(config), tarva.RememberLogin(tarva.RememberConfig {}), tarva.StartSession(config), tarva.JsonErrors, Outbox, AccountJobs("http://app.test") } {
         migrate()?
         sql.exec_script("CREATE TABLE outbox (id INTEGER PRIMARY KEY, text TEXT NOT NULL)")?
         let b = Browser {}
@@ -120,7 +123,8 @@ priv fn mailed(before: str) -> str needs { sql.Db } fails { sql.Error } {
 
 test "a verified account makes an API token, which a password reset ends" {
     let config = tarva.SessionConfig {}
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(config), ApiLive, Api.App, tarva.VerifyCsrf(config), tarva.RememberLogin(tarva.RememberConfig {}), tarva.StartSession(config), tarva.JsonErrors, Outbox, AccountJobs("http://app.test") } {
+    let keys = tarva.AppKeys.parse("base64:BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=")?
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(config), tarva.Encrypter(keys), ApiLive, Api.App, tarva.VerifyCsrf(config), tarva.RememberLogin(tarva.RememberConfig {}), tarva.StartSession(config), tarva.JsonErrors, Outbox, AccountJobs("http://app.test") } {
         migrate()?
         sql.exec_script("CREATE TABLE outbox (id INTEGER PRIMARY KEY, text TEXT NOT NULL)")?
         let b = tarva.Browser.new()
@@ -162,7 +166,8 @@ test "a verified account makes an API token, which a password reset ends" {
 
 test "two-factor login needs the password to change, and a code to log in" {
     let config = tarva.SessionConfig {}
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(config), ApiLive, Api.App, tarva.VerifyCsrf(config), tarva.RememberLogin(tarva.RememberConfig {}), tarva.StartSession(config), tarva.JsonErrors } {
+    let keys = tarva.AppKeys.parse("base64:BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=")?
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(config), tarva.Encrypter(keys), ApiLive, Api.App, tarva.VerifyCsrf(config), tarva.RememberLogin(tarva.RememberConfig {}), tarva.StartSession(config), tarva.JsonErrors } {
         migrate()?
         let b = tarva.Browser.new()
         let _ = b.get("/csrf")

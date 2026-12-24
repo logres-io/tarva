@@ -122,7 +122,44 @@ fn two_factor_challenge(body: [u8]) -> User fails { http.Answered } {
 | API tokens | `create_api_token(id, "laptop", ["posts:read"])` returns the token once. `require_token(req, "posts:read")?` answers 401 or 403 |
 | Password resets | `create_reset_token` and `use_reset_token`, then `logout_everywhere(id)`, which also ends remember-me cookies |
 
-Ask for the password again before turning two-factor login on or off. Run `tarva.prune_tokens()` on a schedule. The [accounts app](https://github.com/logres-io/tarva/tree/main/blood/apps/accounts) uses all of it.
+Two-factor secrets are encrypted, so provide the `Encrypter` layer below. Ask for the password again before turning two-factor login on or off. Run `tarva.prune_tokens()` on a schedule. The [accounts app](https://github.com/logres-io/tarva/tree/main/blood/apps/accounts) uses all of it.
+
+## Encryption
+
+`Crypt` encrypts with AES-256-GCM, in the same format as the TypeScript port, so either can read what the other wrote with the same key.
+
+```bash
+export APP_KEY="base64:$(openssl rand -base64 32)"
+```
+
+```blood
+let keys = tarva.AppKeys.from_env()?
+provide { tarva.Encrypter(keys) } {
+    let token = tarva.Crypt.encrypt("payroll-secret")?
+    let plain = tarva.Crypt.decrypt(token) // Option<str>
+}
+```
+
+To change the key, move the old one to `APP_PREVIOUS_KEYS`, separated by commas. It still decrypts, and new values use `APP_KEY`. Keep the keys safe: nothing can read the values without them. Blood's cryptography has not been audited.
+
+## Signed webhooks
+
+Webhooks use the HMAC-SHA256 headers of the other ports ([Signed Webhooks](../webhooks/)). Send one from a job:
+
+```blood
+http.Client.execute(tarva.webhook(url, secret, body)?)
+```
+
+To receive them, check the request where you mount the routes:
+
+```blood
+fn hooks(mut r: http.At<Hooks.Routes>) -> http.Response {
+    tarva.check_webhook(r.req, [secret, old_secret]) catch { stopped => return stopped.answer.clone() }
+    provide { HooksLive } { Hooks.handle(mut r) }
+}
+```
+
+A wrong signature, or one more than five minutes old, gets a 401. The sender has no session, so let the path past the CSRF check with `csrf_except: ["/hooks/*"]` in `SessionConfig`. The same request can arrive twice, so note the ids of events that must not happen twice.
 
 ## Cache, Locks, Files and Events
 
