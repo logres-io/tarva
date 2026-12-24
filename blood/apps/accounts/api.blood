@@ -123,7 +123,7 @@ pub layer AccountOf(user_id: i64): TokenRoutes needs { sql.Db, std.Log } {
     fn account() -> Account fails { http.Answered } { tarva.find<Account>(user_id)? ?? fail tarva.unauthenticated() }
 }
 
-pub layer ApiLive: Api needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, tarva.Session } {
+pub layer ApiLive: Api needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, tarva.Crypt, tarva.Session } {
     fn csrf() -> Done { Done { message: "ok" } }
 
     fn register(body: [u8]) -> Account fails { http.Answered } {

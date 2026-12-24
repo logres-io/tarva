@@ -1,0 +1,83 @@
+namespace tarva
+
+// Both were made by the TypeScript port.
+priv const TOKEN: str = "eyJ2IjoxLCJhbGciOiJhZXMtMjU2LWdjbSIsIml2IjoiQ29zY2VnSlJTOTc0Q2NJMCIsInRhZyI6ImN4Xy1VczdXQS1kem9ESEE4NTFUU0EiLCJjdCI6Il9NZTAxcWRRRUluYkRWZTQifQ"
+priv const SIGNATURE: str = "78daaeb525fc3ebd7b84194ebed3ac32faaa508879506e32222e457063a11ae7"
+
+test "encrypted text opens with its key or an older one, and not when changed" {
+    let keys = test_keys()?
+    provide { std.sys.Random.Live, std.Log.Null } {
+        let fresh = AppKeys.parse(new_app_key()?, ["base64:BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="])?
+        let other = AppKeys.parse(new_app_key()?)?
+        provide { Encrypter(keys) } {
+            assert Crypt.decrypt(TOKEN) == .Some("Zürich 🎉")
+            let one = Crypt.encrypt("")?
+            assert one != Crypt.encrypt("")? && Crypt.decrypt(one) == .Some("")
+            for bad in ["", "x", TOKEN[0..TOKEN.len() - 8].clone(), "${TOKEN}A"] { assert Crypt.decrypt(bad) is .None }
+        }
+        provide { Encrypter(fresh) } {
+            assert Crypt.decrypt(TOKEN) == .Some("Zürich 🎉")
+            let made = Crypt.encrypt("new")?
+            provide { Encrypter(keys) } { assert Crypt.decrypt(made) is .None }
+        }
+        provide { Encrypter(other) } { assert Crypt.decrypt(TOKEN) is .None }
+        let raw: [u8] = "{\"v\":1,\"alg\":\"aes-256-gcm\",\"iv\":\"AAAAAAAAAAAAAAAA\",\"tag\":\"AAAA\",\"ct\":\"\"}"
+        provide { Encrypter(keys) } { assert Crypt.decrypt(url64(raw)) is .None }
+    }
+    for bad in ["", "secret", "base64:!!", "base64:c2hvcnQ="] { assert (try AppKeys.parse(bad)) is .Err(_) }
+}
+
+@derive(http.Api)
+priv service Hooks {
+    @http.post(path: "/billing")
+    @http.raw_body(body)
+    fn billing(body: [u8]) -> str fails { http.Answered }
+}
+
+priv layer HooksLive: Hooks { fn billing(body: [u8]) -> str fails { http.Answered } { "${body.len}" } }
+
+@derive(http.Api)
+priv service Doorway {
+    @http.mount(path: "/hooks")
+    fn hooks(mut r: http.At<Hooks.Routes>) -> http.Response
+}
+
+priv layer DoorwayLive: Doorway needs { std.sys.Clock } {
+    fn hooks(mut r: http.At<Hooks.Routes>) -> http.Response {
+        check_webhook(r.req, ["new", "s3cret", ""]) catch { stopped => return stopped.answer.clone() }
+        provide { HooksLive } { Hooks.handle(mut r) }
+    }
+}
+
+test "a webhook needs a signature of the last five minutes" {
+    let body = "{\"é\":1}"
+    provide { std.sys.Clock.Fixed, DoorwayLive, Doorway.App } {
+        let send = "X-Tarva-Signature-Alg: HMAC-SHA256\r\nX-Tarva-Timestamp: "
+        assert http.call(.Post, "/hooks/billing", "${send}0\r\nX-Tarva-Signature: $SIGNATURE\r\n", body).status == 200
+        assert http.call(.Post, "/hooks/billing", "${send}1\r\nX-Tarva-Signature: $SIGNATURE\r\n", body).status == 401
+        assert http.call(.Post, "/hooks/billing", "${send}0\r\nX-Tarva-Signature: $SIGNATURE\r\n", "{}").status == 401
+        assert http.call(.Post, "/hooks/billing", "", body).status == 401
+        let raw: [u8] = body
+        let cases: Vec<(str, i64, u16)> = [("s3cret", 300, 200), ("s3cret", 301, 401), ("s3cret", -301, 401), ("", 0, 401), ("old", 0, 401)]
+        for (secret, at, status) in cases {
+            assert http.call(.Post, "/hooks/billing", "$send$at\r\nX-Tarva-Signature: ${webhook_signature(secret, at, raw)}\r\n", body).status == status
+        }
+        let sent = webhook("https://example.com/hook", "s3cret", body)?
+        assert sent.headers.get("X-Tarva-Signature") == .Some(SIGNATURE)
+    }
+}
+
+test "a webhook passes the CSRF check only where the app says so" {
+    let config = SessionConfig { csrf_except: ["/hooks/*", "/exact"] }
+    let raw: [u8] = "{}"
+    let signed = "X-Tarva-Signature-Alg: HMAC-SHA256\r\nX-Tarva-Timestamp: 0\r\nX-Tarva-Signature: ${webhook_signature("s3cret", 0, raw)}\r\n"
+    provide { std.sys.Clock.Fixed, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), DoorwayLive, Doorway.App, VerifyCsrf(config), StartSession(config) } {
+        migrate([])?
+        assert http.call(.Post, "/hooks/billing", signed, "{}").status == 200
+        assert http.call(.Post, "/hooks/billing", "", "{}").status == 401
+        for path in ["/hooks-admin", "/hooks", "/exact/more", "/", "/%68ooks/billing"] {
+            assert http.call(.Post, path, signed, "{}").status == 419
+        }
+        assert http.call(.Post, "/exact", "", "").status == 404
+    }
+}

@@ -1,6 +1,6 @@
 /// Two-factor logins with an authenticator app (TOTP, RFC 6238: SHA-1, six digits, 30 seconds) and
-/// recovery codes. Recovery codes are stored as hashes. The secret that the app and the server share
-/// is stored as it is, so whoever can read the database can make codes.
+/// recovery codes. Recovery codes are stored as hashes, and the secret that the app and the server
+/// share is encrypted: provide [[Encrypter]].
 namespace tarva
 
 priv const PENDING_USER_KEY: str = "_two_factor_user_id"
@@ -26,9 +26,14 @@ priv struct TwoFactorRow { secret: str, confirmed: i64, last_step: i64 }
 /// Creates the tables for two-factor logins if they are missing.
 pub fn create_two_factor_tables() needs { sql.Db } fails { sql.Error } {
     sql.exec_script("""
-        CREATE TABLE IF NOT EXISTS tarva_blood_two_factor (user_id BIGINT PRIMARY KEY, secret VARCHAR(64) NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0, last_step BIGINT NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS tarva_blood_two_factor (user_id BIGINT PRIMARY KEY, secret TEXT NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0, last_step BIGINT NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS tarva_blood_recovery_codes (user_id BIGINT NOT NULL, code VARCHAR(64) NOT NULL, PRIMARY KEY (user_id, code));
         """)?
+    // It was VARCHAR(64) before the secrets were encrypted. SQLite does not hold text to its length.
+    if sql.Db.dialect() is .Postgres {
+        let short = sql"SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'tarva_blood_two_factor' AND column_name = 'secret' AND data_type = 'character varying'".scalar<i64>()?
+        if short > 0 { sql.exec_script("ALTER TABLE tarva_blood_two_factor ALTER COLUMN secret TYPE TEXT")? }
+    }
 }
 
 /// Logs in a user whose password was right. With two-factor login on, it only notes who they are:
@@ -51,7 +56,7 @@ pub fn begin_login(user_id: i64, remember: bool = false) -> LoginStep needs { Se
 /// Finishes a login that [[begin_login]] started, with a code from the app or a recovery code, and
 /// returns the user's id. `.None` when the code is wrong, and a 401 when no login was started in the
 /// last ten minutes.
-pub fn finish_login(code: str) -> Option<i64> needs { Session, sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
+pub fn finish_login(code: str) -> Option<i64> needs { Crypt, Session, sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
     let .Some(who) = Session.get(PENDING_USER_KEY) else { fail unauthenticated() }
     let user_id = std.num.parse_i64(who) catch { _ => fail unauthenticated() }
     let parts = (Session.get(PENDING_KEY) ?? "").split(" ")
@@ -73,10 +78,12 @@ pub fn has_two_factor(user_id: i64) -> bool needs { sql.Db, std.Log } fails { ht
 /// Starts turning on two-factor login. Nothing changes for the user until [[confirm_two_factor]].
 /// `issuer` is your app's name and `account` the user's address, as the authenticator app shows them.
 /// A 409 when it is on already. Ask for the password first.
-pub fn start_two_factor(user_id: i64, issuer: str, account: str) -> TwoFactorSetup needs { sql.Db, std.sys.Random, std.Log } fails { http.Answered } {
+pub fn start_two_factor(user_id: i64, issuer: str, account: str) -> TwoFactorSetup needs { Crypt, sql.Db, std.sys.Random, std.Log } fails { http.Answered } {
     let secret = std.enc.base32_str(random_bytes(20)?, .StandardNoPad)
+    // With the user's id, so that it is worthless in another user's row.
+    let sealed = Crypt.encrypt("$user_id:$secret")?
     // A confirmed secret is left alone, or this would turn the protection off.
-    let changed = sql"INSERT INTO tarva_blood_two_factor (user_id, secret) VALUES ($user_id, $secret) ON CONFLICT (user_id) DO UPDATE SET secret = excluded.secret, last_step = 0 WHERE tarva_blood_two_factor.confirmed = 0".exec() catch { e => fail db_error(e) }
+    let changed = sql"INSERT INTO tarva_blood_two_factor (user_id, secret) VALUES ($user_id, $sealed) ON CONFLICT (user_id) DO UPDATE SET secret = excluded.secret, last_step = 0 WHERE tarva_blood_two_factor.confirmed = 0".exec() catch { e => fail db_error(e) }
     if changed == 0 { fail abort(409, "Two-factor login is already on.") }
     let label = ""
     std.enc.push_percent(mut label, issuer, .Component)
@@ -88,7 +95,7 @@ pub fn start_two_factor(user_id: i64, issuer: str, account: str) -> TwoFactorSet
 
 /// Turns two-factor login on once the user's app gives a right `code`, and returns eight recovery
 /// codes. Show them now: only their hashes are kept. `.None` when the code is wrong.
-pub fn confirm_two_factor(user_id: i64, code: str) -> Option<Vec<str>> needs { sql.Db, std.sys.Clock, std.sys.Random, std.Log } fails { http.Answered } {
+pub fn confirm_two_factor(user_id: i64, code: str) -> Option<Vec<str>> needs { Crypt, sql.Db, std.sys.Clock, std.sys.Random, std.Log } fails { http.Answered } {
     throttle("two-factor:$user_id", 5, 300)?
     if !use_totp(user_id, code, 0)? { return .None }
     clear_attempts("two-factor:$user_id")?
@@ -99,7 +106,7 @@ pub fn confirm_two_factor(user_id: i64, code: str) -> Option<Vec<str>> needs { s
 
 /// Whether `code` is one the user's app shows now, or an unused recovery code. Each works once. After
 /// five wrong ones in five minutes it answers 429.
-pub fn check_two_factor(user_id: i64, code: str) -> bool needs { sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
+pub fn check_two_factor(user_id: i64, code: str) -> bool needs { Crypt, sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
     throttle("two-factor:$user_id", 5, 300)?
     let good = use_totp(user_id, code, 1)? || use_recovery_code(user_id, code)?
     if good { clear_attempts("two-factor:$user_id")? }
@@ -150,11 +157,11 @@ priv fn two_factor_row(user_id: i64) -> Option<TwoFactorRow> needs { sql.Db, std
 }
 
 /// Accepts the code of this half minute, the one before or the one after, for clocks that differ.
-priv fn use_totp(user_id: i64, code: str, confirmed: i64) -> bool needs { sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
+priv fn use_totp(user_id: i64, code: str, confirmed: i64) -> bool needs { Crypt, sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
     let given = code.replace(" ", "")
     if given.len() != 6 { return false }
     let .Some(row) = two_factor_row(user_id)? else { return false }
-    let raw: [u8] = row.secret
+    let raw: [u8] = open_secret(user_id, row.secret)?
     let key: Vec<u8> = std.enc.base32_decode_vec(raw, .StandardNoPad) catch { _ => return false }
     let now = now_secs() / STEP_SECS
     let matched: i64 = 0
@@ -165,6 +172,15 @@ priv fn use_totp(user_id: i64, code: str, confirmed: i64) -> bool needs { sql.Db
     // A code that someone saw being typed is worthless: its step, and those before it, are used up.
     let used = sql"UPDATE tarva_blood_two_factor SET last_step = $matched WHERE user_id = $user_id AND confirmed = $confirmed AND last_step < $matched".exec() catch { e => fail db_error(e) }
     used > 0
+}
+
+priv fn open_secret(user_id: i64, stored: str) -> str needs { Crypt, std.Log } fails { http.Answered } {
+    // From before secrets were encrypted: 32 letters and digits.
+    if stored.len() == 32 { return stored.clone() }
+    let owner = "$user_id:"
+    if Crypt.decrypt(stored) is .Some(text) { if text.starts_with(owner) { return text[owner.len()..text.len()].clone() } }
+    std.Log.error("a two-factor secret does not decrypt: was APP_KEY changed without APP_PREVIOUS_KEYS?", [])
+    fail abort(500, "Internal Server Error")
 }
 
 priv fn use_recovery_code(user_id: i64, code: str) -> bool needs { sql.Db, std.Log } fails { http.Answered } {

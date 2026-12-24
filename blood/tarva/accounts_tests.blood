@@ -161,7 +161,8 @@ priv fn wrong_code(secret: str) -> str needs { std.sys.Clock } {
 
 test "two-factor login asks for a code, and each code works once" {
     let config = SessionConfig {}
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config) } {
+    let keys = test_keys()?
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), Encrypter(keys) } {
         migrate([])?
         Session.begin(.None)?
         assert begin_login(7)? == .Done
@@ -170,6 +171,8 @@ test "two-factor login asks for a code, and each code works once" {
         let setup = start_two_factor(7, "My App", "ada@example.com")?
         assert setup.secret.len() == 32
         assert setup.uri == "otpauth://totp/My%20App:ada%40example.com?secret=${setup.secret}&issuer=My%20App&digits=6&period=30"
+        let stored = sql"SELECT secret FROM tarva_blood_two_factor WHERE user_id = 7".scalar<str>()?
+        assert !stored.contains(setup.secret)
         assert confirm_two_factor(7, wrong_code(setup.secret))? is .None
         // Not on until a code was right.
         assert !has_two_factor(7)?
@@ -207,7 +210,8 @@ test "two-factor login asks for a code, and each code works once" {
 
 test "wrong codes are limited, and a started login ends after ten minutes or a password change" {
     let config = SessionConfig {}
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config) } {
+    let keys = test_keys()?
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), Encrypter(keys) } {
         migrate([])?
         let setup = start_two_factor(7, "App", "ada")?
         let codes = confirm_two_factor(7, totp_code(setup.secret, now_secs() - 30))? ?? []
@@ -229,5 +233,22 @@ test "wrong codes are limited, and a started login ends after ten minutes or a p
         Session.put(PENDING_KEY, "1")
         assert (try finish_login(codes[0])) is .Err(_)
         assert user_id() is .None
+    }
+}
+
+priv fn test_keys() -> AppKeys fails { InvalidKey } { AppKeys.parse("base64:BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=")? }
+
+test "a secret works from before encryption, and not in another user's row" {
+    let keys = test_keys()?
+    let secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory } {
+        migrate([])?
+        sql"INSERT INTO tarva_blood_two_factor (user_id, secret, confirmed) VALUES (7, $secret, 1)".exec()?
+        provide { Encrypter(keys) } {
+            assert check_two_factor(7, totp_code(secret, now_secs()))?
+            let _ = start_two_factor(8, "App", "bob")?
+            sql"UPDATE tarva_blood_two_factor SET secret = (SELECT secret FROM tarva_blood_two_factor WHERE user_id = 8) WHERE user_id = 7".exec()?
+            assert (try check_two_factor(7, "123456")) is .Err(_)
+        }
     }
 }

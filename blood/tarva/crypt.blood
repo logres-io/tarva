@@ -1,0 +1,92 @@
+/// Encryption with the app's key: AES-256-GCM, in the format of the TypeScript port, so both can read
+/// what either wrote. Blood's cryptography is unaudited.
+namespace tarva
+
+/// `APP_KEY` or a key in `APP_PREVIOUS_KEYS` is missing or not 32 bytes.
+@derive(Eq, Show)
+pub struct InvalidKey { pub reason: str }
+
+/// The key that encrypts, and older ones that still decrypt.
+pub struct AppKeys { priv keys: Vec<Vec<u8>> }
+
+/// Each key is `base64:` and 32 bytes in base64, as [[new_app_key]] makes them.
+pub fn AppKeys.parse(current: str, previous: Vec<str> = []) -> AppKeys fails { InvalidKey } {
+    let keys: Vec<Vec<u8>> = [key_bytes(current)?]
+    for text in previous { keys.push(key_bytes(text)?) }
+    AppKeys { keys }
+}
+
+/// `APP_KEY`, and `APP_PREVIOUS_KEYS` separated by commas.
+pub fn AppKeys.from_env() -> AppKeys needs { std.sys.Env } fails { InvalidKey } {
+    let previous: Vec<str> = []
+    for part in env("APP_PREVIOUS_KEYS", "").split(",") {
+        let text = std.text.trim(part)
+        if text.len() > 0 { previous.push(text) }
+    }
+    AppKeys.parse(env("APP_KEY", ""), previous)?
+}
+
+priv fn key_bytes(text: str) -> Vec<u8> fails { InvalidKey } {
+    if !text.starts_with("base64:") { fail InvalidKey { reason: "a key starts with base64:" } }
+    let raw: [u8] = text[7..text.len()]
+    let key: Vec<u8> = std.enc.base64_decode_vec(raw, .Standard) catch { _ => fail InvalidKey { reason: "a key is not base64" } }
+    if key.len() != 32 { fail InvalidKey { reason: "a key is not 32 bytes long" } }
+    key
+}
+
+/// A key for `APP_KEY`.
+pub fn new_app_key() -> str needs { std.sys.Random, std.Log } fails { http.Answered } {
+    "base64:${std.enc.base64_str(random_bytes(32)?, .Standard)}"
+}
+
+pub service Crypt {
+    fn encrypt(text: str) -> str fails { http.Answered }
+    /// `None` when `token` was changed, or made with a key that is not among ours.
+    fn decrypt(token: str) -> Option<str>
+}
+
+@derive(std.Json)
+priv struct Sealed { v: i64, alg: str, iv: str, tag: str, ct: str }
+
+pub layer Encrypter(keys: AppKeys): Crypt needs { std.sys.Random, std.Log } {
+    fn encrypt(text: str) -> str fails { http.Answered } {
+        let nonce = random_bytes(12)?
+        let raw: [u8] = text
+        let out = std.bytes.Bytes.new()
+        std.crypto.aes_gcm_seal(keys.keys[0], nonce, [], raw, mut out) catch { _ => {
+            std.Log.error("encryption failed", [])
+            fail abort(500, "Internal Server Error")
+        } }
+        let both = out.view_of()
+        let end = both.len - 16
+        let sealed = Sealed { v: 1, alg: "aes-256-gcm", iv: url64(nonce), tag: url64(both[end..both.len]), ct: url64(both[0..end]) }
+        let json: [u8] = std.json.encode(sealed)
+        url64(json)
+    }
+
+    fn decrypt(token: str) -> Option<str> {
+        let .Some(json) = from_url64(token) else { return .None }
+        let sealed: Sealed = std.json.decode<Sealed>(std.bytes.to_str(json) ?? "") catch { _ => return .None }
+        if sealed.v != 1 || sealed.alg != "aes-256-gcm" { return .None }
+        let .Some(nonce) = from_url64(sealed.iv) else { return .None }
+        let .Some(tag) = from_url64(sealed.tag) else { return .None }
+        let .Some(both) = from_url64(sealed.ct) else { return .None }
+        // A shorter tag is easier to guess.
+        if nonce.len() != 12 || tag.len() != 16 { return .None }
+        for b in tag { both.push(b) }
+        for key in keys.keys {
+            let out = std.bytes.Bytes.new()
+            let opened: Option<()> = try std.crypto.aes_gcm_open(key, nonce, [], both, mut out)
+            if opened is .Some(_) { return try out.to_str() }
+        }
+        .None
+    }
+}
+
+priv fn url64(bytes: [u8]) -> str { std.enc.base64_str(bytes, .UrlNoPad) }
+
+priv fn from_url64(text: str) -> Option<Vec<u8>> {
+    let raw: [u8] = text
+    let out: Vec<u8> = std.enc.base64_decode_vec(raw, .UrlNoPad) catch { _ => return .None }
+    .Some(out)
+}

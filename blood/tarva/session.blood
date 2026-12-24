@@ -8,6 +8,9 @@ pub struct SessionConfig {
     pub lifetime_secs: u64 = 7200,
     /// Browsers send a `Secure` cookie over HTTPS only (most also allow `http://localhost`).
     pub secure: bool = true,
+    /// Paths that [[VerifyCsrf]] lets through, such as `/webhooks/*` for everything below it. Such a
+    /// route must check who is asking in another way, as [[check_webhook]] does.
+    pub csrf_except: Vec<str> = [],
 }
 
 /// `SESSION_COOKIE`, `SESSION_LIFETIME` (minutes) and `SESSION_SECURE_COOKIE`.
@@ -239,12 +242,13 @@ pub layer StartSession(config: SessionConfig): http.App needs { http.App, Sessio
 /// Middleware, inside [[StartSession]]: a request that changes state must come from this origin
 /// (`Sec-Fetch-Site: same-origin`) or carry the session's token in `X-CSRF-TOKEN`, `X-XSRF-TOKEN`
 /// or a form or JSON body's `_token`. Otherwise 419. The token goes out in a readable `XSRF-TOKEN` cookie.
-/// A request with a bearer token is let through, since a browser never adds one by itself.
+/// A request with a bearer token is let through, since a browser never adds one by itself, and so are
+/// the paths in `csrf_except`.
 pub layer VerifyCsrf(config: SessionConfig): http.App needs { http.App, Session } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
 
     fn handle(mut req: http.Request) -> http.Response {
-        if !csrf_allows(req, Session.token()) {
+        if !is_exempt(std.bytes.to_str(req.path()) ?? "", config.csrf_except) && !csrf_allows(req, Session.token()) {
             return error_response(419, "CSRF token mismatch.").with_header("X-CSRF-Error", "token-mismatch")
         }
         let res = http.App.handle(mut req)
@@ -252,6 +256,16 @@ pub layer VerifyCsrf(config: SessionConfig): http.App needs { http.App, Session 
         if http.Cookie.format("XSRF-TOKEN", Session.token(), attrs) is .Some(cookie) { return res.with_added_header("Set-Cookie", cookie) }
         res
     }
+}
+
+priv fn is_exempt(path: str, except: [str]) -> bool {
+    for rule in except {
+        if rule.ends_with("/*") {
+            // With the slash, so that `/webhooks/*` does not cover `/webhooks-admin`.
+            if path.starts_with(rule[0..rule.len() - 1]) { return true }
+        } else if path == rule { return true }
+    }
+    false
 }
 
 priv fn csrf_allows(req: http.Request, expected: str) -> bool {
