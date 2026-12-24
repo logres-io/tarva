@@ -8,6 +8,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -17,7 +20,7 @@ import org.jspecify.annotations.Nullable;
 /// `public/robots.txt`, to `GET` and `HEAD` requests that matched no route.
 ///
 /// Files up to 2 MiB are kept in memory, up to 32 MiB in all, and read again when they change
-/// on disk; larger ones are read for each request. A path with a `..` segment or a segment that
+/// on disk; larger ones are sent from disk. A path with a `..` segment or a segment that
 /// starts with a dot is never served, so `public/build/.vite/manifest.json` stays private.
 final class PublicFiles {
 
@@ -58,14 +61,23 @@ final class PublicFiles {
       if (!attrs.isRegularFile()) {
         return null;
       }
-      PublicFile found = load(file, attrs);
+      long modified = attrs.lastModifiedTime().toMillis();
+      String etag =
+          "W/\"" + Long.toHexString(attrs.size()) + "-" + Long.toHexString(modified) + "\"";
+      String lastModified =
+          DateTimeFormatter.RFC_1123_DATE_TIME.format(
+              Instant.ofEpochMilli(modified).atOffset(ZoneOffset.UTC));
       Response response;
-      if (matches(request.header("If-None-Match"), found.etag())) {
+      if (matches(request.header("If-None-Match"), etag)) {
         response = Response.status(304);
+      } else if (attrs.size() > MAX_CACHED_FILE) {
+        response = ByteRanges.serveFile(request, file, contentType(file.toString()), lastModified);
       } else {
-        response = ByteRanges.serveBytes(request, found.content(), found.contentType());
+        PublicFile found = load(file, attrs);
+        response =
+            ByteRanges.serveBytes(request, found.content(), found.contentType(), lastModified);
       }
-      response = response.withHeader("ETag", found.etag());
+      response = response.withHeader("ETag", etag).withHeader("Last-Modified", lastModified);
       if (path.startsWith("/build/assets/")) {
         // Vite names these files after their contents, so a URL never changes what it serves.
         response = response.withHeader("Cache-Control", IMMUTABLE);
@@ -85,8 +97,7 @@ final class PublicFiles {
       return cached;
     }
     byte[] content = Files.readAllBytes(file);
-    String etag = "W/\"" + Long.toHexString(size) + "-" + Long.toHexString(modified) + "\"";
-    PublicFile read = new PublicFile(content, modified, size, etag, contentType(key));
+    PublicFile read = new PublicFile(content, modified, size, contentType(key));
     if (content.length <= MAX_CACHED_FILE) {
       long before = cached == null ? 0 : cached.content().length;
       if (cachedBytes.addAndGet(content.length - before) <= MAX_CACHED_TOTAL) {
