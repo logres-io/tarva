@@ -162,6 +162,34 @@ test "Inertia sends HTML first, then the props a visit asks for" {
     }
 }
 
+test "Inertia sends HTML first, then the props a visit asks for, with a server that renders" {
+    let config = SessionConfig {}
+    let settings = inertia.Config { version: "v1", head: "<script src=\"/a.js\"></script>" }
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), inertia.VisitState, ScreensLive, Screens.App, http.Client.Stub(http.ClientStubConfig.empty()), inertia.HandleSsr(settings, inertia.Ssr {}), KeepFormErrors(settings), VerifyCsrf(config), StartSession(config) } {
+        migrate([])?
+        let first = http.call(.Get, "/users?q=1")
+        assert first.content_type.starts_with("text/html") && first.header("Vary") == .Some("X-Inertia") && first.header("X-Inertia") is .None
+        assert body_text(first).contains("<script src=\"/a.js\"></script></head><body><script data-page=\"app\" type=\"application/json\">{\"component\":\"Users\"")
+        assert body_text(first).contains("Ada \\u003c/script\\u003e")
+        assert body_text(first).contains("\"url\":\"/users?q=1\"")
+
+        let visit = "X-Inertia: true\r\nX-Inertia-Version: v1\r\n"
+        let next = http.call(.Get, "/users", visit)
+        assert next.header("X-Inertia") == .Some("true") && next.content_type == "application/json"
+        assert body_text(next) == "{\"component\":\"Users\",\"props\":{\"errors\":{},\"users\":[\"Ada </script>\"],\"filter\":\"on\"},\"url\":\"/users\",\"mergeProps\":[\"users\"],\"deferredProps\":{\"default\":[\"stats\"]},\"version\":\"v1\"}"
+
+        let some = http.call(.Get, "/users", "${visit}X-Inertia-Partial-Component: Users\r\nX-Inertia-Partial-Data: stats, export\r\n")
+        assert body_text(some).contains("\"props\":{\"errors\":{},\"stats\":7,\"export\":\"all\"}")
+        let rest = http.call(.Get, "/users", "${visit}X-Inertia-Partial-Component: Users\r\nX-Inertia-Partial-Except: filter\r\nX-Inertia-Reset: users\r\n")
+        assert body_text(rest).contains("\"props\":{\"errors\":{},\"users\":[\"Ada </script>\"]}") && !body_text(rest).contains("mergeProps")
+        // Asked of another page, a partial visit is a whole one.
+        assert body_text(http.call(.Get, "/users", "${visit}X-Inertia-Partial-Component: Other\r\nX-Inertia-Partial-Data: stats\r\n")).contains("\"filter\":\"on\"")
+
+        let old = http.call(.Get, "/users?q=1", "X-Inertia: true\r\nX-Inertia-Version: v0\r\n")
+        assert old.status == 409 && old.header("X-Inertia-Location") == .Some("/users?q=1")
+    }
+}
+
 test "a refused form shows its errors once, also after a new version" {
     let config = SessionConfig {}
     provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), inertia.VisitState, ScreensLive, Screens.App, HandleInertia(inertia.Config {}), VerifyCsrf(config), StartSession(config) } {

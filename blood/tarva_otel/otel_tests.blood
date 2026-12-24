@@ -1,0 +1,26 @@
+namespace tarva.otel
+
+test "a request and its step become spans of one trace" {
+    let step = span_data(tarva.Span { trace_id: "4bf92f3577b34da6a3ce929d0e0e4736", id: "00f067aa0ba902b7", parent_id: "00f067aa0ba902b8", name: "load", request: false, ok: false, started_at_ns: 5_000, micros: 2 })
+    assert step.context.trace_id.to_hex() == "4bf92f3577b34da6a3ce929d0e0e4736" && step.parent_span_id.to_hex() == "00f067aa0ba902b8"
+    assert step.start_time_unix_nano == 5_000 && step.end_time_unix_nano == 7_000
+    assert step.kind is .Internal && !step.parent_is_remote && step.status == otel.SpanStatus.error("")
+    let first = span_data(tarva.Span { trace_id: "4bf92f3577b34da6a3ce929d0e0e4736", id: "00f067aa0ba902b8", parent_id: "", name: "GET /", request: true, ok: true, started_at_ns: 5_000, micros: 2 })
+    assert first.kind is .Server && !first.parent_span_id.is_valid() && !first.parent_is_remote && first.status == otel.SpanStatus.unset()
+}
+
+test "a collector that is away loses the spans, not the app" {
+    let traces = tarva.Traces.new(2)
+    defer traces.close()
+    let exporter = Exporter { config: otel.OtlpHttpConfig { max_retries: 0 }, resource: otel.Resource.with_service_name("test") }
+    let sender = otel.OtlpHttpExporter.new(exporter.config.clone())
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, tarva.Tracer(traces), http.Client.Stub(http.ClientStubConfig.empty()) } {
+        for _ in 0u64..3 { let _ = tarva.span<i64>("work", || 1) }
+        send_unsent(mut sender, exporter, traces)
+        let (left, lost) = traces.take_unsent()
+        assert left.len() == 0 && lost == 0 && traces.recent().len() == 3
+        for _ in 0u64..3 { let _ = tarva.span<i64>("work", || 1) }
+        let (waiting, more) = traces.take_unsent()
+        assert waiting.len() == 2 && more == 1
+    }
+}

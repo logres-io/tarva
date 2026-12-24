@@ -18,15 +18,29 @@ pub fn render_page(mut page: inertia.Page) -> http.Response needs { Session } {
 /// Makes the browser forget the encrypted pages in its history. Call it after [[logout]].
 pub fn clear_history() needs { Session } { Session.put(CLEAR_HISTORY_KEY, "1") }
 
-/// `inertia.Handle`, inside `StartSession`. When the scripts have a new version, the errors of a
-/// refused form are kept until the page has loaded again.
+/// `inertia.Handle` with [[KeepFormErrors]].
 pub layer HandleInertia(config: inertia.Config): http.App needs { http.App, Session, inertia.Visits } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
 
     fn handle(mut req: http.Request) -> http.Response {
-        if inertia.is_stale(req, config) {
-            for key in [ERRORS_KEY, OLD_KEY] { if Session.get(key) is .Some(kept) { Session.flash(key, kept) } }
-        }
+        keep_form_errors(req, config)
         provide { inertia.Handle(config) } { http.App.handle(mut req) }
     }
+}
+
+/// When the scripts have a new version, keeps the errors of a refused form until the page has loaded
+/// again. To render on the server, list `inertia.HandleSsr(config, ssr)` and then this, in place of
+/// [[HandleInertia]].
+pub layer KeepFormErrors(config: inertia.Config): http.App needs { http.App, Session } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        keep_form_errors(req, config)
+        http.App.handle(mut req)
+    }
+}
+
+priv fn keep_form_errors(req: http.Request, config: inertia.Config) needs { Session } {
+    if !inertia.is_stale(req, config) { return }
+    for key in [ERRORS_KEY, OLD_KEY] { if Session.get(key) is .Some(kept) { Session.flash(key, kept) } }
 }

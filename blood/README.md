@@ -9,6 +9,7 @@ compatibility promise, and its cryptography and TLS are unaudited. **Do not use 
 | `tarva/` | The framework package, over Blood's own `http` and `sql` packages |
 | `tarva_redis/` | `tarva.redis`: the cache in Redis, apart so that other apps do not build its client |
 | `tarva_metrics/` | `tarva.metrics`: request counts and times for Prometheus |
+| `tarva_otel/` | `tarva.otel`: sends traces to an OpenTelemetry collector |
 | `apps/posts/` | The posts API that [`bench/`](../bench/README.md) measures on every port |
 | `apps/accounts/` | Accounts as JSON on PostgreSQL: sessions, CSRF, reset and verification links, remember-me, two-factor login, API tokens, live events and metrics, with queued and scheduled jobs |
 | `apps/notes/` | Pages, forms, a login and migrations on SQLite, so it needs no other server |
@@ -77,13 +78,14 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 | Queues | `tarva.dispatch(name, payload)`, a `tarva.Jobs` layer, and `run_queue_worker` |
 | Scheduler | `tarva.run_due` with a list of `tarva.Scheduled` cron lines, in UTC |
 | Cache and locks | `cache_get`, `cache_put`, `remember`, `lock`, `unlock`, over `Cache.Database`, `Cache.Memory` or `RedisCache` |
-| File storage | `Storage.put`, `read`, `exists`, `remove` and `download`, over `Storage.Local` or `Storage.S3` |
+| File storage | `Storage.put`, `read`, `exists`, `remove` and `download`, over `Storage.Local` or `Storage.S3`, whose `config.temporary_url(path, seconds)` makes a link to one file. The [`aws`](https://github.com/adonm/blood-aws) package signs the requests |
 | Events | `tarva.emit(name, payload)` and an `Events` layer, before `emit` returns; use a job for later |
 | Broadcasting | `tarva.broadcast(channel, event, payload)`, and a route that answers `tarva.event_stream([channel])`, served with `serve_live` or `serve_live_worker` |
 | Datastar | The separate [`blood-datastar`](https://github.com/logres-io/blood-datastar) package, and `tarva.broadcast_patches(channel, patches)` |
-| Inertia | The separate [`blood-inertia`](https://github.com/logres-io/blood-inertia) package, with `tarva.render_page(mut page)` and the `tarva.HandleInertia` layer for errors in the session |
+| Inertia | The separate [`blood-inertia`](https://github.com/logres-io/blood-inertia) package, with `tarva.render_page(mut page)` and the `tarva.HandleInertia` layer for errors in the session, or `inertia.HandleSsr` and `tarva.KeepFormErrors` to render on the server |
 | Metrics | The `tarva.metrics.Measure(meters, token)` layer answers `GET /metrics` for Prometheus |
 | Traces | The `Tracer` and `Traced` layers, `tarva.span(name, work)` for a step, `tarva.traceparent()` for other services |
+| OpenTelemetry | `tarva.otel.export_traces(exporter, traces, stop)` on a thread of its own, set up by the `OTEL_*` variables |
 | Dashboard | The `Dashboard(config, traces)` layer: failed jobs, traces and routes at `/_tarva`, for `DASHBOARD_USERS` only |
 | Feature flags | `tarva.feature(name, scope)` keeps each answer of your `Features` layer; `rollout`, `set_feature`, `purge_feature` |
 | Localization | `tarva.t` and `tarva.choice` from a `Catalog` of JSON messages; `SetLocale` picks each visitor's language |
@@ -131,4 +133,3 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 - **A stream stays open after a logout**, until the page closes: access is checked when it starts.
 - **Inertia has no server-side rendering**, and nothing here serves the built scripts: put them
   behind a web server or CDN. Metrics are counted for each process.
-- Not started: sending traces to an OpenTelemetry collector.

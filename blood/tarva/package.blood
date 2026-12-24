@@ -8,13 +8,18 @@ Package {
     deps: [
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
         Dep {
+            name: "aws"
+            source: .Git { url: "https://github.com/adonm/blood-aws.git", rev: "162758a085ee9ed1d66d495ed52a5ed227e0af41" }
+            caps: []
+        },
+        Dep {
             name: "datastar"
             source: .Git { url: "https://github.com/logres-io/blood-datastar", tag: "v0.1.0", path: "datastar" }
             caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
         },
         Dep {
             name: "inertia"
-            source: .Git { url: "https://github.com/logres-io/blood-inertia", tag: "v0.1.0", path: "inertia" }
+            source: .Git { url: "https://github.com/logres-io/blood-inertia", tag: "v0.2.0", path: "inertia" }
             caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
         },
         Dep { name: "schedule", source: .Blood, caps: [.Clock] },

@@ -53,9 +53,10 @@ memory: `blood` prints a fix for most errors, and Blood changes between versions
   then answers `tarva.event_stream([channel])`. The app must be served with `tarva.serve_live`.
 - Datastar: `datastar.Patches.new()`, then `html`, `signals`, `remove`, and `respond()`. Inertia:
   `inertia.page("Name")`, then `prop<T>`, `deferred`, and `tarva.render_page(mut page)`, under
-  `tarva.HandleInertia`. Add the `blood-datastar` or `blood-inertia` package to `package.blood` first.
+  `tarva.HandleInertia`, or `inertia.HandleSsr(config, ssr)` then `tarva.KeepFormErrors(config)`. Add the `blood-datastar` or `blood-inertia` package to `package.blood` first.
 - Traces: `tarva.span<T>("name", || { work()? })?` measures a step, under `tarva.Tracer(traces)` and
   `tarva.Traced`. `tarva.Dashboard(config, traces)` shows them to the users in `DASHBOARD_USERS`.
+  The `tarva.otel` package sends them to a collector.
   Call `span`, `remember` and `transaction` from a function: Blood refuses their closures straight
   inside a layer's own `fn`.
 - Feature flags: write a `tarva.Features` layer whose `decide(name, scope)` holds the rules, then ask
@@ -64,7 +65,8 @@ memory: `blood` prints a fix for most errors, and Blood changes between versions
   `tarva.Translations(catalog)` and `tarva.SetLocale(["en", "af"])`. They are not escaped.
 - Every form needs `tarva.csrf_field(mut html)`. Build HTML with `http.HtmlBuf`: `text` and `elem`
   escape, `raw` does not.
-- Cache with `tarva.remember<T>(key, seconds, || ...)`, files with `tarva.Storage.put(path, bytes)`.
+- Cache with `tarva.remember<T>(key, seconds, || ...)`, files with `tarva.Storage.put(path, bytes)`,
+  and a link to one in a bucket with `config.temporary_url(path, seconds)?` on the `tarva.S3Config`.
 
 ## Tests
 

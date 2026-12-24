@@ -13,17 +13,22 @@ pub struct Span {
     /// The span this one is a step of, or "".
     pub parent_id: str,
     pub name: str,
+    /// A request, and not a step inside one.
+    pub request: bool,
     pub ok: bool,
-    pub started_at_ms: i64,
+    /// Since 1970.
+    pub started_at_ns: i64,
     pub micros: i64,
 }
 
-priv struct SpanRing { spans: Vec<Span> = [], next: u64 = 0 }
+priv struct SpanRing { spans: Vec<Span> = [], next: u64 = 0, unsent: Vec<Span> = [], unsent_max: u64 = 0, lost: u64 = 0 }
 
 /// The latest 500 spans of this process, shared by its workers.
 pub struct Traces { priv ring: std.sync.Shared<std.sync.Mutex<SpanRing>> }
 
-pub fn Traces.new() -> Traces { Traces { ring: std.sync.Shared.new_mutex<SpanRing>(SpanRing {}) } }
+/// `unsent_max` is how many spans may wait for [[Traces.take_unsent]], for an exporter such as
+/// `tarva.otel`. Leave it 0 without one.
+pub fn Traces.new(unsent_max: u64 = 0) -> Traces { Traces { ring: std.sync.Shared.new_mutex<SpanRing>(SpanRing { unsent_max }) } }
 
 /// Frees the spans. Call it when the workers have stopped.
 pub fn Traces.close(move t: Traces) {
@@ -41,8 +46,22 @@ pub fn Traces.recent(t: Traces) -> Vec<Span> {
     out
 }
 
+/// The spans that wait to be sent, and how many were lost since the last call because too many did.
+pub fn Traces.take_unsent(t: Traces) -> (Vec<Span>, u64) {
+    let out: Vec<Span> = []
+    let lost: u64 = 0
+    t.ring.with_mutex { mut r => {
+        // Swapped, not copied: requests wait for this lock.
+        std.mem.swap(mut out, mut r.unsent)
+        lost = r.lost
+        r.lost = 0
+    } }
+    (out, lost)
+}
+
 priv fn Traces.keep(t: Traces, span: Span) {
     t.ring.with_mutex { mut r => {
+        if r.unsent.len() < r.unsent_max { r.unsent.push(span.clone()) } else if r.unsent_max > 0 { r.lost += 1 }
         if r.spans.len() < KEPT_SPANS { r.spans.push(span.clone()) } else { r.spans[r.next] = span.clone() }
         r.next = (r.next + 1) % KEPT_SPANS
         if r.spans.len() < KEPT_SPANS { r.next = 0 }
@@ -80,13 +99,13 @@ pub fn span<T>(name: str, work: || -> T from { work } fails E) -> T needs { Trac
     let outer = Tracing.place()
     let trace_id = if outer.trace_id == "" { random_hex(16) } else { outer.trace_id.clone() }
     let id = random_hex(8)
-    let started_at_ms = now_ms()
+    let started_at_ns = std.sys.Clock.wall().ns
     let started = std.sys.Clock.now()
     Tracing.move_to(TracePlace { trace_id: trace_id.clone(), span_id: id.clone() })
     let ok = false
     defer {
         let micros = ((std.sys.Clock.now() - started) / 1000).to_i64()
-        Tracing.keep(Span { trace_id: trace_id.clone(), id: id.clone(), parent_id: outer.span_id.clone(), name: name.clone(), ok, started_at_ms, micros })
+        Tracing.keep(Span { trace_id: trace_id.clone(), id: id.clone(), parent_id: outer.span_id.clone(), name: name.clone(), request: false, ok, started_at_ns, micros })
         Tracing.move_to(outer)
     }
     let out = work()?
@@ -110,14 +129,14 @@ pub layer Traced: http.App needs { http.App, Tracing, std.sys.Clock, std.sys.Ran
         let id = random_hex(8)
         let route = match req.route_pattern() { .Some(pattern) => pattern.to_owned(), .None => "(no route)" }
         let name = "${method_name(req.method())} $route"
-        let started_at_ms = now_ms()
+        let started_at_ns = std.sys.Clock.wall().ns
         let started = std.sys.Clock.now()
         Tracing.move_to(TracePlace { trace_id: caller.trace_id.clone(), span_id: id.clone() })
         let res = http.App.handle(mut req)
         let header = traceparent()
         Tracing.move_to(TracePlace {})
         let micros = ((std.sys.Clock.now() - started) / 1000).to_i64()
-        Tracing.keep(Span { trace_id: caller.trace_id.clone(), id, parent_id: caller.span_id.clone(), name, ok: res.status < 500, started_at_ms, micros })
+        Tracing.keep(Span { trace_id: caller.trace_id.clone(), id, parent_id: caller.span_id.clone(), name, request: true, ok: res.status < 500, started_at_ns, micros })
         res.with_header("traceparent", header)
     }
 }

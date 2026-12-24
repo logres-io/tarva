@@ -92,7 +92,7 @@ priv fn dashboard_page(config: DashboardConfig, traces: Traces) -> http.Response
             html.open("tr", [])
             html.elem("td", [("class", if is_step(spans, found) { "step" } else { "" })], found.name)
             html.elem("td", [("class", if found.ok { "" } else { "bad" })], if found.ok { millis(found.micros) } else { "${millis(found.micros)}, failed" })
-            html.elem("td", [], ago(now - found.started_at_ms))
+            html.elem("td", [], ago(now - found.started_at_ns / 1_000_000))
             html.elem("td", [], found.trace_id[0..12])
             html.close("tr")
         }

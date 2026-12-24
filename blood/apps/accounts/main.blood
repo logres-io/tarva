@@ -45,7 +45,8 @@ priv fn run() needs {
     let metrics_token = tarva.env("METRICS_TOKEN", "")
     let meters = tarva.metrics.Meters.new() catch { e => fail Stopped { reason: "cannot set up the metrics: $e" } }
     defer meters.close()
-    let traces = tarva.Traces.new()
+    let exporter = tarva.otel.Exporter.from_env() catch { _ => fail Stopped { reason: "an OTEL_ variable is not valid" } }
+    let traces = tarva.Traces.new(if exporter is .Some(_) { tarva.otel.UNSENT_MAX } else { 0 })
     defer traces.close()
     let dashboard = tarva.DashboardConfig.from_env()
     let failure: Option<str> = .None
@@ -54,6 +55,7 @@ priv fn run() needs {
         for _ in 0..config.workers {
             tasks.push_linear(fork { worker(config, pool, stop, session, remember, log_requests, meters, metrics_token, traces, dashboard)? })
         }
+        if exporter is .Some(_) { tasks.push_linear(fork { send_traces(exporter, traces, stop)? }) }
         if (try tarva.wait_for_stop(signals, stop)) is .Err(e) { failure = .Some("cannot watch for signals: $e") }
         for task in move tasks {
             if std.tasks.Task.join(move task) is .Err(e) { failure = .Some(e.reason.clone()) }
@@ -78,6 +80,13 @@ priv fn worker(config: tarva.ServerConfig, pool: sql.pg.Pool, stop: std.sync.Ato
         std.sys.IoError { kind, .. } => fail Stopped { reason: "cannot serve on port ${config.port}: $kind" },
         _ => fail Stopped { reason: "two routes conflict" },
     }
+}
+
+priv fn send_traces(exporter: Option<tarva.otel.Exporter>, traces: tarva.Traces, stop: std.sync.Atomic<bool>) needs {
+    std.Log, std.sys.Clock, std.sys.Dns, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots,
+} fails { Stopped } {
+    let .Some(found) = exporter else { return }
+    provide { http.DnsLookup, http.ClientFetch(found.client()) } { tarva.otel.export_traces(found, traces, stop) }
 }
 
 /// Queue workers, and the schedule on this thread.
