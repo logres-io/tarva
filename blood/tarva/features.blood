@@ -1,0 +1,47 @@
+/// Feature flags. The app has one `Features` layer that decides who gets what. Each answer is kept
+/// in the database, so a user keeps theirs when the rule changes, until it is forgotten.
+namespace tarva
+
+pub service Features {
+    /// Whether `scope` gets the feature `name`: match on the name. `scope` is what you gave
+    /// [[feature]], such as `"user:7"`, or "" for a feature of the whole app.
+    fn decide(name: str, scope: str) -> bool fails { http.Answered }
+}
+
+/// Creates the table of answers if it is missing.
+pub fn create_feature_table() needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("CREATE TABLE IF NOT EXISTS tarva_blood_features (name VARCHAR(191) NOT NULL, scope VARCHAR(191) NOT NULL, active BIGINT NOT NULL, PRIMARY KEY (name, scope))")?
+}
+
+/// Whether the feature `name` is on for `scope`: `tarva.feature("new-checkout", "user:$id")?`.
+pub fn feature(name: str, scope: str = "") -> bool needs { Features, sql.Db, std.Log } fails { http.Answered } {
+    if stored_feature(name, scope)? is .Some(kept) { return kept }
+    let active: i64 = if Features.decide(name, scope)? { 1 } else { 0 }
+    let _ = sql"INSERT INTO tarva_blood_features (name, scope, active) VALUES ($name, $scope, $active) ON CONFLICT (name, scope) DO NOTHING".exec() catch { e => fail db_error(e) }
+    // Another request may have decided first, and that answer stands.
+    stored_feature(name, scope)? ?? (active == 1)
+}
+
+priv fn stored_feature(name: str, scope: str) -> Option<bool> needs { sql.Db, std.Log } fails { http.Answered } {
+    let found: Option<i64> = sql"SELECT active FROM tarva_blood_features WHERE name = $name AND scope = $scope".scalar_opt<i64>() catch { e => fail db_error(e) }
+    match found { .Some(n) => .Some(n == 1), .None => .None }
+}
+
+/// Turns a feature on or off for one scope, whatever the rule says.
+pub fn set_feature(name: str, scope: str, on: bool) needs { sql.Db, std.Log } fails { http.Answered } {
+    let active: i64 = if on { 1 } else { 0 }
+    let _ = sql"INSERT INTO tarva_blood_features (name, scope, active) VALUES ($name, $scope, $active) ON CONFLICT (name, scope) DO UPDATE SET active = excluded.active".exec() catch { e => fail db_error(e) }
+}
+
+/// Forgets every answer for `name`, so that the rule decides again. Call it after changing the rule.
+pub fn purge_feature(name: str) needs { sql.Db, std.Log } fails { http.Answered } {
+    let _ = sql"DELETE FROM tarva_blood_features WHERE name = $name".exec() catch { e => fail db_error(e) }
+}
+
+/// Whether `scope` is among the first `percent` of 100 for `name`. The same scope always gets the
+/// same answer, and raising `percent` only adds scopes.
+pub fn rollout(name: str, scope: str, percent: u64) -> bool {
+    let raw: [u8] = "$name\n$scope"
+    let digest = std.hash.blake3(raw)
+    ((digest[0].to_u64() << 16) | (digest[1].to_u64() << 8) | digest[2].to_u64()) % 100 < percent
+}

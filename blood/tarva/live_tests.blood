@@ -86,17 +86,17 @@ priv service Screens {
     fn store(body: [u8]) -> http.Response fails { http.Answered }
 }
 
-priv layer ScreensLive: Screens needs { Session, Visits } {
+priv layer ScreensLive: Screens needs { Session, inertia.Visits } {
     fn events() -> http.Response fails { http.Answered } { event_stream(["a\r\nb", "c"]) }
     fn refused() -> http.Response fails { http.Answered } { fail forbidden() }
 
     fn users() -> http.Response {
-        let page = inertia_page("Users")
+        let page = inertia.page("Users")
         page.merge<Vec<str>>("users", ["Ada </script>"])
         if page.deferred("stats") { page.prop<i64>("stats", 7) }
         if page.optional("export") { page.prop("export", "all") }
         page.prop("filter", "on")
-        page.render()
+        render_page(mut page)
     }
 
     fn store(body: [u8]) -> http.Response fails { http.Answered } {
@@ -109,7 +109,7 @@ priv layer ScreensLive: Screens needs { Session, Visits } {
 
 test "a stream names its channels to the server only, and a refused one stays closed" {
     let config = SessionConfig {}
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, http.SseHub.Memory(HUB), DatabaseFeed, DatabaseSession(config), VisitState, ScreensLive, Screens.App, VerifyCsrf(config), StartSession(config), LiveApp } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, http.SseHub.Memory(HUB), DatabaseFeed, DatabaseSession(config), inertia.VisitState, ScreensLive, Screens.App, VerifyCsrf(config), StartSession(config), LiveApp } {
         migrate([])?
         let res = http.call_exchange(http.TestReq.get("/events"))
         assert res.status == 200
@@ -122,28 +122,22 @@ test "a stream names its channels to the server only, and a refused one stays cl
     }
 }
 
-test "Datastar patches are frames that text cannot break out of" {
+test "Datastar patches reach a channel" {
     provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory } {
         create_broadcast_table()?
-        let html = http.HtmlBuf.new()
-        html.elem("p", [("id", "x")], "a\nmode remove")
-        let p = Patches.new()
-        p.html(html.finish(), "#list", .Append)
-        p.signals(Shipped { order: 1 }, true)
-        p.remove("#old\nmode inner")
-        p.redirect("//evil.example")
-        let text = body_text(p.respond())
-        assert text.starts_with("event: datastar-patch-elements\ndata: selector #list\ndata: mode append\ndata: elements <p id=\"x\">a\ndata: elements mode remove</p>\n\nevent: datastar-patch-signals\ndata: onlyIfMissing true\ndata: signals {\"order\":1}\n\nevent: datastar-patch-elements\ndata: selector #old mode inner\ndata: mode remove\n\n")
-        assert text.contains("window.location.assign(&quot;/&quot;)")
-        p.broadcast("room")?
-        assert sql"SELECT count(*) FROM tarva_blood_broadcasts WHERE channel = 'room'".scalar<i64>()? == 4
+        let p = datastar.Patches.new()
+        p.remove("#old")
+        p.signals(Shipped { order: 1 })
+        broadcast_patches("room", p)?
+        assert sql"SELECT data FROM tarva_blood_broadcasts WHERE channel = 'room' ORDER BY id DESC LIMIT 1".scalar<str>()? == "signals {\"order\":1}"
+        assert sql"SELECT count(*) FROM tarva_blood_broadcasts".scalar<i64>()? == 2
     }
 }
 
 test "Inertia sends HTML first, then the props a visit asks for" {
     let config = SessionConfig {}
-    let inertia = InertiaConfig { version: "v1", head: "<script src=\"/a.js\"></script>" }
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), VisitState, ScreensLive, Screens.App, HandleInertia(inertia), VerifyCsrf(config), StartSession(config) } {
+    let settings = inertia.Config { version: "v1", head: "<script src=\"/a.js\"></script>" }
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), inertia.VisitState, ScreensLive, Screens.App, HandleInertia(settings), VerifyCsrf(config), StartSession(config) } {
         migrate([])?
         let first = http.call(.Get, "/users?q=1")
         assert first.content_type.starts_with("text/html") && first.header("Vary") == .Some("X-Inertia") && first.header("X-Inertia") is .None
@@ -170,7 +164,7 @@ test "Inertia sends HTML first, then the props a visit asks for" {
 
 test "a refused form shows its errors once, also after a new version" {
     let config = SessionConfig {}
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), VisitState, ScreensLive, Screens.App, HandleInertia(InertiaConfig {}), VerifyCsrf(config), StartSession(config) } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), inertia.VisitState, ScreensLive, Screens.App, HandleInertia(inertia.Config {}), VerifyCsrf(config), StartSession(config) } {
         migrate([])?
         let b = Browser.new()
         let _ = b.get("/users")
@@ -181,12 +175,4 @@ test "a refused form shows its errors once, also after a new version" {
         assert shown.contains("\"errors\":{\"create\":{\"name\":")
         assert body_text(b.get("/users")).contains("\"errors\":{}")
     }
-}
-
-test "Vite's manifest gives the tags of an entry and what it imports" {
-    let manifest = r#"{"src/main.tsx":{"file":"assets/main-1.js","src":"src/main.tsx","isEntry":true,"imports":["_v.js"],"css":["assets/main.css"]},"_v.js":{"file":"assets/v.js","css":["assets/v.css"],"imports":["_v.js"]}}"#
-    let tags = vite_tags(manifest, "src/main.tsx") ?? ""
-    assert tags.contains("href=\"/build/assets/main.css\"") && tags.contains("href=\"/build/assets/v.css\"")
-    assert tags.contains("<script type=\"module\" src=\"/build/assets/main-1.js\"></script>")
-    assert vite_tags(manifest, "src/other.tsx") is .None
 }

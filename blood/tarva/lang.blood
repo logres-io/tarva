@@ -1,0 +1,184 @@
+/// Messages in the visitor's language. Fill a [[Catalog]] with each language's messages, provide
+/// it with the `Translations` layer, and look one up with [[t]] or [[choice]].
+namespace tarva
+
+pub struct Catalog {
+    priv fallback: str,
+    priv lines: Map<str, Map<str, str>>,
+}
+
+/// A catalog whose missing messages come from the language `fallback`.
+pub fn Catalog.new(fallback: str = "en") -> Catalog { Catalog { fallback: tag_of(fallback), lines: Map.new() } }
+
+/// Adds messages from JSON text. Nested names join with a dot: `{"cart": {"empty": "..."}}` is
+/// `cart.empty`.
+pub fn Catalog.add(mut c: Catalog, locale: str, json: str) fails { std.json.Bad } {
+    let all = c.lines.get_cloned(tag_of(locale)) ?? Map.new()
+    collect(std.json.Value.parse(json)?, "", mut all)
+    c.lines.insert(tag_of(locale), all)
+}
+
+priv fn collect(value: std.json.Value, name: str, mut out: Map<str, str>) {
+    match value {
+        .Str { value: text } => { out.insert(name.clone(), text.clone()) },
+        .Object { keys, values } => {
+            for i in 0..keys.len() { collect(values[i], if name.len() == 0 { keys[i].clone() } else { "$name.${keys[i]}" }, mut out) }
+        },
+        _ => {},
+    }
+}
+
+/// `pt_BR` and `pt-BR` are one language.
+priv fn tag_of(locale: str) -> str { std.text.lower(locale).replace("_", "-") }
+
+pub service Lang {
+    /// The current request's language.
+    fn locale() -> str
+    /// Changes the language, for a user who chose one. [[SetLocale]] sets it again for each request.
+    fn set_locale(locale: str)
+    /// The message `key` in `locale`, its base language or the fallback.
+    fn line(key: str, locale: str) -> Option<str>
+}
+
+/// An empty locale is the fallback.
+priv struct LangState { locale: str = "" }
+
+/// Answers from `catalog`. Provide it in each server worker, as with `DatabaseSession`: a worker
+/// answers one request at a time, so each has its own current language.
+pub layer Translations(catalog: Catalog): Lang {
+    let current: std.sync.Mutex<LangState> = std.sync.Mutex.new(LangState {})
+
+    fn locale() -> str {
+        let out = ""
+        current.with { mut s => out = s.locale.clone() }
+        if out.len() == 0 { catalog.fallback.clone() } else { out }
+    }
+
+    fn set_locale(locale: str) { current.with { mut s => s.locale = tag_of(locale) } }
+
+    fn line(key: str, locale: str) -> Option<str> {
+        let tag = tag_of(locale)
+        for name in [tag.clone(), base_of(tag), catalog.fallback.clone()] {
+            if catalog.lines.get_cloned(name) is .Some(lines) {
+                if lines.get_cloned(key) is .Some(text) { return .Some(text) }
+            }
+        }
+        .None
+    }
+}
+
+priv fn base_of(tag: str) -> str { tag.split("-")[0].clone() }
+
+/// The message `key`, or `key` itself when no language has it. `:name` becomes the parameter
+/// `name`, `:Name` starts it with a capital and `:NAME` is all capitals. The text is not escaped.
+pub fn t(key: str, params: Vec<(str, str)> = []) -> str needs { Lang } {
+    fill(Lang.line(key, Lang.locale()) ?? key.clone(), params)
+}
+
+/// The form of the message `key` for `count`, which is also its parameter `count`. Forms are
+/// separated by `|`: one and many (`1 task|:count tasks`), or with the numbers each is for
+/// (`{0} None|{1} One|[2,*] :count`).
+pub fn choice(key: str, count: i64, params: Vec<(str, str)> = []) -> str needs { Lang } {
+    let text = Lang.line(key, Lang.locale()) ?? key.clone()
+    let all: Vec<(str, str)> = [("count", "$count")]
+    for (name, value): (str, str) in params { all.push((name.clone(), value.clone())) }
+    let plain: Vec<str> = []
+    for part in text.split("|") {
+        let form = std.text.trim(part)
+        match range_of(form) {
+            .Some((low, high, rest)) => { if count >= low && count <= high { return fill(rest, all) } },
+            .None => plain.push(form),
+        }
+    }
+    if plain.len() == 0 { return fill(text, all) }
+    fill(if count == 1 { plain[0] } else { plain[plain.len() - 1] }, all)
+}
+
+/// The numbers a form is for, and its text.
+priv fn range_of(form: str) -> Option<(i64, i64, str)> from {} {
+    let close = if form.starts_with("{") { '}' } else if form.starts_with("[") { ']' } else { return .None }
+    let end = std.text.find_byte_in(form, 1, form.len(), close)
+    if end >= form.len() { return .None }
+    let numbers = form[1..end].clone()
+    let bounds = numbers.split(",")
+    let .Some(low) = bound(bounds[0], -9_223_372_036_854_775_807) else { return .None }
+    let .Some(high) = bound(bounds[bounds.len() - 1], 9_223_372_036_854_775_807) else { return .None }
+    .Some((low, high, std.text.trim(form[end + 1..form.len()])))
+}
+
+priv fn bound(text: str, open: i64) -> Option<i64> {
+    let trimmed = std.text.trim(text)
+    if trimmed == "*" { return .Some(open) }
+    try std.num.parse_i64(trimmed)
+}
+
+priv fn fill(text: str, params: [(str, str)]) -> str {
+    if params.len == 0 { return text.clone() }
+    let out = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let colon = std.text.find_byte_in(text, at, text.len(), ':')
+        out.push(text[at..colon])
+        if colon >= text.len() { break }
+        // The longest name that fits, so `:names` is not read as `:name`.
+        let best: u64 = 0
+        let value = ""
+        for (name, given): (str, str) in params {
+            let end = colon + 1 + name.len()
+            if name.len() <= best || end > text.len() || !text.is_char_boundary(end) { continue }
+            let found = text[colon + 1..end]
+            if found == name { best = name.len(); value = given.clone() }
+            else if found == std.text.upper(name) { best = name.len(); value = std.text.upper(given) }
+            else if found == capital(name) { best = name.len(); value = capital(given) }
+        }
+        if best == 0 { out.push(":") } else { out.push(value) }
+        at = colon + 1 + best
+    }
+    out
+}
+
+priv fn capital(text: str) -> str {
+    if text.len() == 0 { return "" }
+    let end: u64 = 1
+    while !text.is_char_boundary(end) { end += 1 }
+    "${std.text.upper(text[0..end])}${text[end..text.len()]}"
+}
+
+/// Middleware: answers in the best of `supported` languages, the first being the default. A visitor
+/// asks with `?lang=`, or else their browser does with `Accept-Language`.
+pub layer SetLocale(supported: Vec<str>): http.App needs { http.App, Lang } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        let asked = http.Form.get_cloned(http.Form.parse(std.bytes.to_str(req.query()) ?? ""), "lang") ?? ""
+        let chosen = supported_tag(supported, asked) ?? accepted(supported, req.header("Accept-Language") ?? "") ?? supported[0].clone()
+        Lang.set_locale(chosen)
+        http.App.handle(mut req).with_added_header("Vary", "Accept-Language").with_header("Content-Language", Lang.locale())
+    }
+}
+
+priv fn supported_tag(supported: [str], asked: str) -> Option<str> {
+    if asked.len() == 0 { return .None }
+    let tag = tag_of(asked)
+    for name in supported { if tag_of(name) == tag { return .Some(name.clone()) } }
+    for name in supported { if tag_of(name) == base_of(tag) { return .Some(name.clone()) } }
+    .None
+}
+
+/// The supported language with the highest `q` in an `Accept-Language` header.
+priv fn accepted(supported: [str], header: str) -> Option<str> {
+    let best: Option<str> = .None
+    let best_q = 0.0
+    for part in header.split(",") {
+        let pieces = part.split(";")
+        let q = 1.0
+        for i in 1..pieces.len() {
+            let piece = std.text.trim(pieces[i])
+            if piece.starts_with("q=") { q = std.num.parse_f64(piece[2..piece.len()]) ?? 0.0 }
+        }
+        if q > best_q {
+            if supported_tag(supported, std.text.trim(pieces[0])) is .Some(name) { best = .Some(name); best_q = q }
+        }
+    }
+    best
+}

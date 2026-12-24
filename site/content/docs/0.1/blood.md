@@ -174,32 +174,86 @@ Serve the app with `tarva.serve_live` or `serve_live_worker` instead of `serve` 
 
 ## Datastar and Inertia
 
+Both come from packages of their own, [`blood-datastar`](https://github.com/logres-io/blood-datastar) and [`blood-inertia`](https://github.com/logres-io/blood-inertia), which work without Tarva too. Add the one you use to your `package.blood`.
+
 For [Datastar](https://data-star.dev), collect changes to the page and answer with them, or send them to everyone on a channel:
 
 ```blood
-let patches = tarva.Patches.new()
+let patches = datastar.Patches.new()
 patches.html(row_of(order), "#orders", .Prepend)
 patches.signals<Totals>(totals)
-patches.broadcast("orders")?
+tarva.broadcast_patches("orders", patches)?
 patches.respond()
 ```
 
-For [Inertia](https://inertiajs.com), build a page and render it. List the layers `tarva.VisitState`, your app, `tarva.HandleInertia(config)`, `tarva.VerifyCsrf`, then `tarva.StartSession`:
+For [Inertia](https://inertiajs.com), build a page and render it. List the layers `inertia.VisitState`, your app, `tarva.HandleInertia(config)`, `tarva.VerifyCsrf`, then `tarva.StartSession`:
 
 ```blood
 fn index() -> http.Response fails { http.Answered } {
-    let page = tarva.inertia_page("Orders/Index")
+    let page = inertia.page("Orders/Index")
     page.prop<Vec<Order>>("orders", recent_orders()?)
     if page.deferred("stats") { page.prop<Stats>("stats", slow_stats()?) }
-    page.render()
+    tarva.render_page(mut page)
 }
 ```
 
-`deferred` props load after the page shows, `optional` ones only when a partial reload asks, and `merge` adds to a list the browser has. Errors from `input.validate_or_back(path)` arrive as `errors`. `tarva.vite_tags` reads the script and style tags from Vite's manifest.
+`deferred` props load after the page shows, `optional` ones only when a partial reload asks, and `merge` adds to a list the browser has. Errors from `input.validate_or_back(path)` arrive as `errors`. `inertia.vite_tags` reads the script and style tags from Vite's manifest.
 
 ## Metrics
 
 The separate `tarva.metrics` package counts and times requests by route. Make one `Meters` before the workers start, list `tarva.metrics.Measure(meters, token)` last in each worker, and point Prometheus at `GET /metrics` with the token as its bearer token. Without a token, the route does not exist. It also reports how many jobs wait and how many have failed.
+
+## Traces and the Dashboard
+
+Make one `tarva.Traces` before the workers start, and close it after them. In each worker, provide `tarva.Tracer(traces)` before the app, list `tarva.Dashboard(config, traces)` straight after the app, and `tarva.Traced` last. Each request is then recorded by its route, and `tarva.span` measures a step inside it:
+
+```blood
+fn pay(order: Order) -> Receipt needs { tarva.Tracing, std.sys.Clock, std.sys.Random } fails { http.Answered } {
+    tarva.span<Receipt>("charge the card", || { charge(order)? })?
+}
+```
+
+A request that arrives with a W3C `traceparent` header continues the caller's trace, and every answer carries the header too. Send `tarva.traceparent()` with your own requests to other services to continue it there.
+
+The dashboard at `/_tarva` shows the jobs that wait, the failed jobs with buttons to retry or delete them, the latest traces and the routes. It is closed to everyone but the users whose ids are in `DASHBOARD_USERS`, separated by commas; `DASHBOARD_PATH` moves it. Each server process keeps its own latest 500 spans in memory, so they are gone after a restart.
+
+:::note
+Blood takes a closure that captures values only in a function, not straight inside a layer's own `fn`. Call `tarva.span`, `tarva.remember` and `tarva.transaction` from a function, as `pay` above does.
+:::
+
+## Feature Flags
+
+Write one `Features` layer that decides who gets what:
+
+```blood
+layer AppFeatures: tarva.Features {
+    fn decide(name: str, scope: str) -> bool fails { http.Answered } {
+        match name {
+            "new-checkout" => tarva.rollout(name, scope, 20), // 20% of users
+            _ => false,
+        }
+    }
+}
+
+if tarva.feature("new-checkout", "user:$id")? { return new_checkout() }
+```
+
+The first answer for each scope is kept in the database, so a user does not switch back and forth when the rule changes. `tarva.set_feature(name, scope, on)?` overrides it for one scope, and `tarva.purge_feature(name)?` forgets every answer so that the rule decides again.
+
+## Localization
+
+Fill a catalog from JSON, then provide `tarva.Translations(catalog)` before the app in each worker, and `tarva.SetLocale(["en", "af"])` after it:
+
+```blood
+let catalog = tarva.Catalog.new("en")
+catalog.add("en", r#"{"cart": {"title": "Hello, :name", "items": "{0} Nothing|{1} One item|[2,*] :count items"}}"#)?
+catalog.add("af", r#"{"cart": {"title": "Hallo, :name"}}"#)?
+
+tarva.t("cart.title", [("name", user.name)])
+tarva.choice("cart.items", 3)
+```
+
+`SetLocale` picks the language from `?lang=`, then from the browser's `Accept-Language`, then the first in the list. For a language the user saved, call `tarva.Lang.set_locale(user.locale)` in the handler. A message missing from `pt-BR` is looked up in `pt`, then in the fallback. Messages are not escaped, so add them to a page with `HtmlBuf.text`, which does it.
 
 ## Actors and Workflows
 
@@ -248,7 +302,7 @@ test "a guest is sent to the login page" {
 
 ## What Is Missing
 
-Compared with the Java and TypeScript ports, there are no feature flags, localization or tracing dashboard, and Inertia has no server-side rendering. Mail is plain text through a relay on a trusted network.
+Compared with the Java and TypeScript ports, Inertia has no server-side rendering, and traces are not exported to OpenTelemetry collectors. Mail is plain text through a relay on a trusted network.
 
 Three differences matter when you run it:
 

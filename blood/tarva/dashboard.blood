@@ -1,0 +1,143 @@
+/// A page for the people who run the app: jobs that wait or failed, recent traces and the routes.
+/// It is closed to everyone but the users you name.
+namespace tarva
+
+pub struct DashboardConfig {
+    pub path: str = "/_tarva",
+    /// The ids of the users who may see it. Nobody may when it is empty.
+    pub users: Vec<i64> = [],
+}
+
+/// `DASHBOARD_USERS`, ids separated by commas, and `DASHBOARD_PATH`.
+pub fn DashboardConfig.from_env() -> DashboardConfig needs { std.sys.Env } {
+    let users: Vec<i64> = []
+    for part in env("DASHBOARD_USERS", "").split(",") {
+        let id: Option<i64> = try std.num.parse_i64(std.text.trim(part))
+        if id is .Some(n) { users.push(n) }
+    }
+    DashboardConfig { path: env("DASHBOARD_PATH", "/_tarva"), users }
+}
+
+/// Answers `config.path` and the forms on that page. List it straight after the app, so that the
+/// session is loaded. Give it the [[Traces]] that `Tracer` fills.
+pub layer Dashboard(config: DashboardConfig, traces: Traces): http.App needs { http.App, Session, sql.Db, std.sys.Clock, std.Log } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        let path = std.bytes.to_str(req.path()) ?? ""
+        if path != config.path && !path.starts_with("${config.path}/") { return http.App.handle(mut req) }
+        let allowed = match user_id() { .Some(id) => config.users.contains(id), .None => false }
+        if !allowed { return error_response(403, "This action is unauthorized.") }
+        let res = answer_dashboard(mut req, config, traces, path[config.path.len()..path.len()].clone()) catch { stopped => stopped.answer.clone() }
+        res.with_header("Cache-Control", "no-store").with_header("X-Frame-Options", "DENY")
+    }
+}
+
+priv fn answer_dashboard(mut req: http.Request, config: DashboardConfig, traces: Traces, rest: str) -> http.Response needs { http.App, Session, sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
+    if rest == "" {
+        if !(req.method() is .Get) { fail abort(405, "Method Not Allowed") }
+        return dashboard_page(config, traces)?
+    }
+    if !(req.method() is .Post) { fail not_found() }
+    // Checked here as well as in `VerifyCsrf`, whose place in the list may be wrong.
+    if !csrf_allows(req, Session.token()) { fail abort(419, "CSRF token mismatch.") }
+    if rest == "/jobs/flush" {
+        let _ = flush_failed_jobs() catch { e => fail db_error(e) }
+    } else {
+        let parts = rest.split("/")
+        if parts.len() != 4 || parts[1] != "jobs" || parts[3] != "retry" { fail not_found() }
+        let id = std.num.parse_i64(parts[2]) catch { _ => fail not_found() }
+        let _ = retry_failed_job(id) catch { e => fail db_error(e) }
+    }
+    redirect(config.path)
+}
+
+priv const DASHBOARD_STYLE: str = "body{font:15px/1.5 system-ui,sans-serif;max-width:70rem;margin:2rem auto;padding:0 1rem;color:#1c2024}table{border-collapse:collapse;width:100%;margin-bottom:2rem}th,td{text-align:left;padding:.4rem .6rem;border-bottom:1px solid #ddd;vertical-align:top;overflow-wrap:anywhere}form{display:inline}.bad{color:#b42318}.step{padding-left:2rem}@media(prefers-color-scheme:dark){body{background:#16181b;color:#e6e6e6}th,td{border-color:#3a3d42}.bad{color:#ff8a80}a{color:#8ab4ff}}"
+
+priv fn dashboard_page(config: DashboardConfig, traces: Traces) -> http.Response needs { http.App, Session, sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
+    let failed = failed_jobs(50) catch { e => fail db_error(e) }
+    let failed_total = sql"SELECT count(*) FROM tarva_blood_failed_jobs".scalar<i64>() catch { e => fail db_error(e) }
+    let waiting = sql"SELECT count(*) FROM tarva_blood_jobs".scalar<i64>() catch { e => fail db_error(e) }
+    let now = now_ms()
+    let html = http.HtmlBuf.new()
+    html.raw("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Tarva</title><style>$DASHBOARD_STYLE</style></head><body>")
+    html.elem("h1", [], "Tarva")
+    html.elem("p", [], "$waiting jobs waiting or running, $failed_total failed.")
+
+    html.elem("h2", [], "Failed jobs")
+    if failed.len() == 0 { html.elem("p", [], "None.") } else {
+        table_head(mut html, ["Job", "Queue", "Error", "Failed", ""])
+        for job in failed {
+            html.open("tr", [])
+            html.elem("td", [], job.name)
+            html.elem("td", [], job.queue)
+            html.elem("td", [], job.error)
+            html.elem("td", [], ago(now - job.failed_at_ms))
+            html.open("td", [])
+            dashboard_button(mut html, "${config.path}/jobs/${job.id}/retry", "Retry")
+            html.close("td")
+            html.close("tr")
+        }
+        html.close("table")
+        dashboard_button(mut html, "${config.path}/jobs/flush", "Delete all failed jobs")
+    }
+
+    html.elem("h2", [], "Recent traces")
+    let spans = traces.recent()
+    if spans.len() == 0 { html.elem("p", [], "None yet.") } else {
+        table_head(mut html, ["Name", "Time", "Started", "Trace"])
+        for i in 0..spans.len() {
+            if i >= 100 { break }
+            let found = spans[i].clone()
+            html.open("tr", [])
+            html.elem("td", [("class", if is_step(spans, found) { "step" } else { "" })], found.name)
+            html.elem("td", [("class", if found.ok { "" } else { "bad" })], if found.ok { millis(found.micros) } else { "${millis(found.micros)}, failed" })
+            html.elem("td", [], ago(now - found.started_at_ms))
+            html.elem("td", [], found.trace_id[0..12])
+            html.close("tr")
+        }
+        html.close("table")
+    }
+
+    html.elem("h2", [], "Routes")
+    table_head(mut html, ["Methods", "Path"])
+    for (methods, pattern): (str, str) in route_list() ?? [] {
+        html.open("tr", [])
+        html.elem("td", [], methods)
+        html.elem("td", [], pattern)
+        html.close("tr")
+    }
+    html.raw("</table></body></html>")
+    http.Response.html(200, html.finish())
+}
+
+/// Whether its parent is one of ours too, and not a caller's.
+priv fn is_step(spans: [Span], span: Span) -> bool {
+    if span.parent_id == "" { return false }
+    for other in spans { if other.id == span.parent_id { return true } }
+    false
+}
+
+priv fn table_head(mut html: http.HtmlBuf, names: [str]) {
+    html.open("table", [])
+    html.open("tr", [])
+    for name in names { html.elem("th", [], name) }
+    html.close("tr")
+}
+
+priv fn dashboard_button(mut html: http.HtmlBuf, action: str, label: str) needs { Session } {
+    html.open("form", [("method", "post"), ("action", action.clone())])
+    csrf_field(mut html)
+    html.elem("button", [], label)
+    html.close("form")
+}
+
+priv fn millis(micros: i64) -> str {
+    let tenths = micros / 100
+    "${tenths / 10}.${tenths % 10} ms"
+}
+
+priv fn ago(ms: i64) -> str {
+    let secs = if ms < 0 { 0 } else { ms / 1000 }
+    if secs < 120 { "$secs s ago" } else if secs < 7200 { "${secs / 60} min ago" } else if secs < 172_800 { "${secs / 3600} h ago" } else { "${secs / 86_400} days ago" }
+}

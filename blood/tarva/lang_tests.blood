@@ -1,0 +1,76 @@
+namespace tarva
+
+priv const ENGLISH: str = r#"{"welcome":"Welcome, :name!","greeting":"HELLO :NAME, :Name joined. :names :other","cart":{"items":"{0} Nothing|{1} One thing|[2,10] :count things|[11,*] Lots (:count)","tasks":"1 task|:count tasks"},"only":"English"}"#
+
+priv fn catalog() -> Catalog fails { std.json.Bad } {
+    let c = Catalog.new()
+    c.add("en", ENGLISH)?
+    c.add("af", r#"{"welcome":"Welkom, :name!"}"#)?
+    c.add("pt_BR", r#"{"welcome":"Bem-vindo, :name!"}"#)?
+    c
+}
+
+test "messages take parameters, plural forms and a fallback" {
+    let messages = catalog()?
+    provide { Translations(messages) } {
+        assert t("welcome", [("name", "ada :name")]) == "Welcome, ada :name!"
+        assert t("greeting", [("name", "élan"), ("names", "all")]) == "HELLO ÉLAN, Élan joined. all :other"
+        assert t("missing.key") == "missing.key"
+        assert choice("cart.items", 0) == "Nothing" && choice("cart.items", 1) == "One thing"
+        assert choice("cart.items", 10) == "10 things" && choice("cart.items", 25) == "Lots (25)"
+        assert choice("cart.tasks", 1) == "1 task" && choice("cart.tasks", 0) == "0 tasks"
+        assert choice("cart.items", -1) == "{0} Nothing|{1} One thing|[2,10] -1 things|[11,*] Lots (-1)"
+        Lang.set_locale("pt-br")
+        assert t("welcome", [("name", "Ada")]) == "Bem-vindo, Ada!" && t("only") == "English"
+        Lang.set_locale("af_ZA")
+        assert t("welcome", [("name", "Ada")]) == "Welkom, Ada!"
+    }
+}
+
+@derive(http.Api)
+priv service Hello {
+    @http.get(path: "/")
+    fn hello() -> str
+}
+
+priv layer HelloLive: Hello needs { Lang } { fn hello() -> str { t("welcome", [("name", "Ada")]) } }
+
+test "each request gets its visitor's language" {
+    let messages = catalog()?
+    provide { Translations(messages), HelloLive, Hello.App, SetLocale(["en", "af", "pt-BR"]) } {
+        assert body_of(http.call(.Get, "/", "Accept-Language: fr, af-ZA;q=0.8, en;q=0.5\r\n")).contains("Welkom")
+        // The next visitor does not inherit it.
+        let plain = http.call(.Get, "/")
+        assert body_of(plain).contains("Welcome") && plain.header("Content-Language") == .Some("en")
+        assert body_of(http.call(.Get, "/?lang=pt-BR", "Accept-Language: af\r\n")).contains("Bem-vindo")
+        assert body_of(http.call(.Get, "/?lang=xx", "Accept-Language: af;q=0, *;q=junk\r\n")).contains("Welcome")
+    }
+}
+
+priv layer Rules(percent: u64): Features {
+    fn decide(name: str, scope: str) -> bool fails { http.Answered } { name == "checkout" && rollout(name, scope, percent) }
+}
+
+test "a feature's answer stays until it is purged" {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory } {
+        create_feature_table()?
+        let on: u64 = 0
+        provide { Rules(20) } { for i in 0u64..200 { if feature("checkout", "user:$i")? { on += 1 } } }
+        assert on > 20 && on < 60
+        // The rule now says yes to all, but everyone keeps their answer.
+        provide { Rules(100) } {
+            let still: u64 = 0
+            for i in 0u64..200 { if feature("checkout", "user:$i")? { still += 1 } }
+            assert still == on
+            set_feature("checkout", "user:1", false)?
+            assert !feature("checkout", "user:1")?
+            set_feature("checkout", "user:1", true)?
+            assert feature("checkout", "user:1")?
+            purge_feature("checkout")?
+            for i in 0u64..20 { assert feature("checkout", "user:$i")? }
+            assert !feature("unknown")?
+        }
+    }
+    for i in 0u64..200 { assert !rollout("a", "$i", 20) || rollout("a", "$i", 30) }
+    assert !rollout("a", "x", 0) && rollout("a", "x", 100)
+}

@@ -1,0 +1,151 @@
+/// Traces: how long each request took, and the steps inside it that [[span]] measures. A request
+/// that arrives with a W3C `traceparent` header continues the caller's trace.
+///
+/// Make one [[Traces]] before the workers start. Each worker provides `Tracer(traces)` before the
+/// app, and lists `Traced` last.
+namespace tarva
+
+const KEPT_SPANS: u64 = 500
+
+pub struct Span {
+    pub trace_id: str,
+    pub id: str,
+    /// The span this one is a step of, or "".
+    pub parent_id: str,
+    pub name: str,
+    pub ok: bool,
+    pub started_at_ms: i64,
+    pub micros: i64,
+}
+
+priv struct SpanRing { spans: Vec<Span> = [], next: u64 = 0 }
+
+/// The latest 500 spans of this process, shared by its workers.
+pub struct Traces { priv ring: std.sync.Shared<std.sync.Mutex<SpanRing>> }
+
+pub fn Traces.new() -> Traces { Traces { ring: std.sync.Shared.new_mutex<SpanRing>(SpanRing {}) } }
+
+/// Frees the spans. Call it when the workers have stopped.
+pub fn Traces.close(move t: Traces) {
+    let Traces { ring } = move t
+    std.sync.Shared.release_mutex(move ring)
+}
+
+/// The spans kept, newest first. A step ends, and so is listed, before the request it is part of.
+pub fn Traces.recent(t: Traces) -> Vec<Span> {
+    let out: Vec<Span> = []
+    t.ring.with_mutex { mut r => {
+        let count = r.spans.len()
+        for back in 1..count + 1 { out.push(r.spans[(r.next + count - back) % count].clone()) }
+    } }
+    out
+}
+
+priv fn Traces.keep(t: Traces, span: Span) {
+    t.ring.with_mutex { mut r => {
+        if r.spans.len() < KEPT_SPANS { r.spans.push(span.clone()) } else { r.spans[r.next] = span.clone() }
+        r.next = (r.next + 1) % KEPT_SPANS
+        if r.spans.len() < KEPT_SPANS { r.next = 0 }
+    } }
+}
+
+/// Where the work now running belongs. Both are "" outside a trace.
+pub struct TracePlace { pub trace_id: str = "", pub span_id: str = "" }
+
+pub service Tracing {
+    fn place() -> TracePlace
+    /// [[span]] and [[Traced]] call these two.
+    fn move_to(place: TracePlace)
+    fn keep(span: Span)
+}
+
+pub layer Tracer(traces: Traces): Tracing {
+    let now: std.sync.Mutex<TracePlace> = std.sync.Mutex.new(TracePlace {})
+
+    fn place() -> TracePlace {
+        let out = TracePlace {}
+        now.with { mut p => out = p.clone() }
+        out
+    }
+
+    fn move_to(place: TracePlace) { now.with { mut p => p = place.clone() } }
+
+    fn keep(span: Span) { traces.keep(span) }
+}
+
+/// Measures `work` as a step of the current request:
+/// `tarva.span<Receipt>("charge the card", || { charge(order)? })?`. Blood takes such a closure in a
+/// function, but not straight inside a layer's own.
+pub fn span<T>(name: str, work: || -> T from { work } fails E) -> T needs { Tracing, std.sys.Clock, std.sys.Random } fails { E } {
+    let outer = Tracing.place()
+    let trace_id = if outer.trace_id == "" { random_hex(16) } else { outer.trace_id.clone() }
+    let id = random_hex(8)
+    let started_at_ms = now_ms()
+    let started = std.sys.Clock.now()
+    Tracing.move_to(TracePlace { trace_id: trace_id.clone(), span_id: id.clone() })
+    let ok = false
+    defer {
+        let micros = ((std.sys.Clock.now() - started) / 1000).to_i64()
+        Tracing.keep(Span { trace_id: trace_id.clone(), id: id.clone(), parent_id: outer.span_id.clone(), name: name.clone(), ok, started_at_ms, micros })
+        Tracing.move_to(outer)
+    }
+    let out = work()?
+    ok = true
+    out
+}
+
+/// The `traceparent` header for a request to another service, so that its trace joins this one.
+/// It is "" outside a trace.
+pub fn traceparent() -> str needs { Tracing } {
+    let place = Tracing.place()
+    if place.trace_id == "" { "" } else { "00-${place.trace_id}-${place.span_id}-01" }
+}
+
+/// Middleware: records each request by its route, never its path, which may hold private values.
+pub layer Traced: http.App needs { http.App, Tracing, std.sys.Clock, std.sys.Random } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        let caller = caller_of(req.header("traceparent") ?? "") ?? TracePlace { trace_id: random_hex(16) }
+        let id = random_hex(8)
+        let route = match req.route_pattern() { .Some(pattern) => pattern.to_owned(), .None => "(no route)" }
+        let name = "${method_name(req.method())} $route"
+        let started_at_ms = now_ms()
+        let started = std.sys.Clock.now()
+        Tracing.move_to(TracePlace { trace_id: caller.trace_id.clone(), span_id: id.clone() })
+        let res = http.App.handle(mut req)
+        let header = traceparent()
+        Tracing.move_to(TracePlace {})
+        let micros = ((std.sys.Clock.now() - started) / 1000).to_i64()
+        Tracing.keep(Span { trace_id: caller.trace_id.clone(), id, parent_id: caller.span_id.clone(), name, ok: res.status < 500, started_at_ms, micros })
+        res.with_header("traceparent", header)
+    }
+}
+
+/// `00-<32 hex>-<16 hex>-<2 hex>`, lower case, and neither id all zeros.
+priv fn caller_of(header: str) -> Option<TracePlace> {
+    if header.len() != 55 || !header.starts_with("00-") || header.byte(35) != '-' || header.byte(52) != '-' { return .None }
+    for i in 3u64..55 {
+        if i == 35 || i == 52 { continue }
+        let b = header.byte(i)
+        if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')) { return .None }
+    }
+    let trace_id = header[3..35].clone()
+    let span_id = header[36..52].clone()
+    if trace_id == std.text.repeat("0", 32) || span_id == std.text.repeat("0", 16) { return .None }
+    .Some(TracePlace { trace_id, span_id })
+}
+
+/// Ids only have to differ, so a random source that fails is no reason to refuse a request.
+priv fn random_hex(count: u64) -> str needs { std.sys.Random, std.sys.Clock } {
+    let bytes: Vec<u8> = std.sys.Random.bytes(count) catch { _ => {
+        let seed: [u8] = "${std.sys.Clock.now()} ${std.sys.Clock.wall().ns}"
+        let digest = std.hash.blake3(seed)
+        let made: Vec<u8> = []
+        for i in 0..count { made.push(digest[i]) }
+        made
+    } }
+    let out = ""
+    std.enc.push_hex(mut out, bytes, count)
+    out
+}

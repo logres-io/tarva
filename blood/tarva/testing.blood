@@ -44,7 +44,8 @@ pub fn Browser.send(mut b: Browser, method: http.Method, path: str, content_type
         if cookies.len() > 0 { cookies.push("; ") }
         cookies.push("$name=$value")
     }
-    let headers = "X-CSRF-TOKEN: ${b.last_token}\r\n"
+    let headers = ""
+    if b.last_token.len() > 0 { headers.push("X-CSRF-TOKEN: ${b.last_token}\r\n") }
     if cookies.len() > 0 { headers.push("Cookie: $cookies\r\n") }
     if content_type.len() > 0 { headers.push("Content-Type: $content_type\r\n") }
     let res = http.call(method, path, headers, body)

@@ -1,0 +1,99 @@
+namespace tarva
+
+@derive(http.Api)
+priv service Work {
+    @http.get(path: "/orders/{order}")
+    fn order(order: str) -> str fails { http.Answered }
+}
+
+priv fn load_order(order: str) -> str needs { Tracing } fails { http.Answered } {
+    if order == "bad" { fail abort(500, "no") }
+    traceparent()
+}
+
+priv fn traced_order(order: str) -> str needs { Tracing, std.sys.Clock, std.sys.Random } fails { http.Answered } {
+    span<str>("load <order>", || { load_order(order)? })?
+}
+
+priv layer WorkLive: Work needs { Tracing, std.sys.Clock, std.sys.Random } {
+    fn order(order: str) -> str fails { http.Answered } {
+        traced_order(order)?
+    }
+}
+
+priv const CALLER: str = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+
+test "a request and its steps are one trace, which continues the caller's" {
+    let traces = Traces.new()
+    defer traces.close()
+    provide { std.sys.Clock.Live, std.sys.Random.Live, Tracer(traces), WorkLive, Work.App, Traced } {
+        let res = http.call(.Get, "/orders/7", "traceparent: $CALLER\r\n")
+        let spans = traces.recent()
+        assert spans.len() == 2
+        assert spans[0].name == "GET /orders/{order}" && spans[0].parent_id == "00f067aa0ba902b7"
+        assert spans[1].name == "load <order>" && spans[1].parent_id == spans[0].id && spans[1].ok
+        assert spans[0].trace_id == "4bf92f3577b34da6a3ce929d0e0e4736" && spans[1].trace_id == spans[0].trace_id
+        assert res.header("traceparent") == .Some("00-${spans[0].trace_id}-${spans[0].id}-01")
+        assert body_text(res).contains("-${spans[1].id}-01")
+        assert traceparent() == ""
+
+        let _ = http.call(.Get, "/orders/bad", "traceparent: 00-00000000000000000000000000000000-00f067aa0ba902b7-01\r\n")
+        let next = traces.recent()
+        assert next.len() == 4 && !next[0].ok && !next[1].ok
+        assert next[0].parent_id == "" && next[0].trace_id != "00000000000000000000000000000000" && next[0].trace_id != spans[0].trace_id
+
+        for _ in 0u64..300 { let _ = http.call(.Get, "/orders/1") }
+        let _ = http.call(.Get, "/secret/token")
+        let full = traces.recent()
+        assert full.len() == 500 && full[0].name == "GET (no route)" && full[1].name == "GET /orders/{order}" && full[2].parent_id == full[1].id
+    }
+}
+
+priv layer FailingJobs: Jobs {
+    fn handle(name: str, payload: str) fails { JobFailed, http.Answered } { fail JobFailed { reason: "<b>no $name</b>" } }
+}
+
+test "only the named users see the dashboard, and its buttons need the page's token" {
+    let traces = Traces.new()
+    defer traces.close()
+    let session = SessionConfig { secure: false }
+    let config = DashboardConfig { users: [7] }
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(session), Tracer(traces), WorkLive, Work.App, Dashboard(config, traces), StartSession(session), Traced } {
+        migrate([])?
+        provide { FailingJobs } {
+            for name in ["mail", "bill", "ship"] {
+                dispatch<str>(name, "x", JobOptions { max_attempts: 1 })?
+                assert work_once()?
+            }
+        }
+        let guest = Browser.new()
+        assert guest.get("/_tarva").status == 403
+        let other = Browser.acting_as(8, session)?
+        assert other.get("/_tarva").status == 403 && other.submit("/_tarva/jobs/flush", []).status == 403
+        assert failed_jobs()?.len() == 3
+
+        let ann = Browser.acting_as(7, session)?
+        let _ = ann.get("/orders/7")
+        let page = ann.get("/_tarva")
+        let text = body_text(page)
+        assert page.status == 200 && page.header("Cache-Control") == .Some("no-store")
+        assert text.contains("0 jobs waiting or running, 3 failed.") && text.contains("&lt;b&gt;no mail") && !text.contains("<b>no")
+        assert text.contains("load &lt;order&gt;") && text.contains("class=\"step\"") && text.contains("/orders/{order}")
+        assert ann.get("/_tarvas").status == 404 && ann.get("/_tarva/x").status == 404
+
+        // `VerifyCsrf` is not in this list, and the token is still needed.
+        ann.forget_token()
+        assert ann.submit("/_tarva/jobs/flush", []).status == 419 && failed_jobs()?.len() == 3
+        let token = form_token(text)
+        let first = failed_jobs()?[0].id
+        assert ann.submit("/_tarva/jobs/$first/retry", [("_token", token.clone())]).status == 303
+        assert failed_jobs()?.len() == 2 && sql"SELECT count(*) FROM tarva_blood_jobs".scalar<i64>()? == 1
+        assert ann.submit("/_tarva/jobs/flush", [("_token", token)]).status == 303 && failed_jobs()?.len() == 0
+    }
+}
+
+/// The token in the page's first form.
+priv fn form_token(page: str) -> str {
+    let after = page.split("name=\"_token\" value=\"")[1].clone()
+    after.split("\"")[0].clone()
+}

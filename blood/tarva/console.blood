@@ -48,9 +48,19 @@ priv fn until_stopped(schedule: [Scheduled], jobs: bool, due: bool) needs {
 
 /// Prints the app's routes, with those of its mounted groups.
 pub fn print_routes() needs { http.App, std.sys.Stdio } fails { http.RouteConflict } {
+    for (methods, pattern): (str, str) in route_list()? {
+        let padded = methods.clone()
+        while padded.len() < 10 { padded.push(" ") }
+        std.sys.Stdio.eprintln("$padded $pattern")
+    }
+}
+
+/// Each route's methods and pattern.
+priv fn route_list() -> Vec<(str, str)> needs { http.App } fails { http.RouteConflict } {
     let builder = http.RouterBuilder.new()
     http.App.routes(mut builder)?
     let router = builder.compile()?
+    let out: Vec<(str, str)> = []
     for id in 0..router.len() {
         let .Some(pattern) = router.route_pattern(id.to_u32()) else { continue }
         let methods = ""
@@ -61,9 +71,9 @@ pub fn print_routes() needs { http.App, std.sys.Stdio } fails { http.RouteConfli
                 methods.push(method_name(method))
             }
         }
-        while methods.len() < 10 { methods.push(" ") }
-        std.sys.Stdio.eprintln("$methods $pattern")
+        out.push((methods, pattern.to_owned()))
     }
+    out
 }
 
 /// A path that `pattern` matches: `/notes/{note}` as `/notes/1`.

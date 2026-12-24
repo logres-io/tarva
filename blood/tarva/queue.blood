@@ -156,6 +156,9 @@ pub fn retry_failed_job(id: i64, options: JobOptions = JobOptions {}) -> bool ne
     }?
 }
 
+/// Deletes every failed job and returns how many there were.
+pub fn flush_failed_jobs() -> i64 needs { sql.Db } fails { sql.Error } { sql"DELETE FROM tarva_blood_failed_jobs".exec()? }
+
 /// A job to queue whenever `cron` (five fields, UTC) comes round. Its payload is `null`.
 pub struct Scheduled { pub cron: str, pub job: str }
 
