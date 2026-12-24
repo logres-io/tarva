@@ -1,11 +1,14 @@
 import cluster from "node:cluster";
+import { open } from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import { pipeline } from "node:stream/promises";
 import {
   TarvaRequest,
   TarvaResponse,
   getHttpWorkerInfo,
   resolveWorkerCount,
+  type FileResponseBody,
   type HttpMethod,
   type RequestDispatcher,
   type RunningServer,
@@ -41,6 +44,33 @@ export interface CreateReverbServerOptions extends ReverbServerOptions {
 export interface RunningReverbServer extends RunningServer {
   readonly reverb: ReverbHub;
   readonly wsUrl: string;
+}
+
+/** Sends part of a file at the client's pace. */
+async function sendFile(
+  nodeRes: http.ServerResponse,
+  status: number,
+  body: FileResponseBody,
+): Promise<void> {
+  // Opened before the headers are sent, so a missing file can still answer 500.
+  const file = await open(body.path);
+  try {
+    nodeRes.statusCode = status;
+    nodeRes.setHeader("Content-Length", body.size);
+    const source = file.createReadStream({
+      start: body.offset,
+      end: body.offset + body.size - 1,
+      autoClose: false,
+    });
+    await pipeline(source, nodeRes, { end: false });
+    // The file shrank while it was being sent: break the connection, or the client would wait.
+    if (source.bytesRead < body.size) nodeRes.destroy();
+    else nodeRes.end();
+  } catch {
+    nodeRes.destroy();
+  } finally {
+    await file.close();
+  }
 }
 
 export class NodeHttpServerAdapter implements ServerAdapter {
@@ -117,6 +147,8 @@ export class NodeHttpServerAdapter implements ServerAdapter {
             }
             nodeRes.statusCode = res.status;
             nodeRes.end(res.body.bytes);
+          } else if (res.body.kind === "file") {
+            await sendFile(nodeRes, res.status, res.body);
           } else {
             nodeRes.statusCode = res.status;
             nodeRes.flushHeaders();

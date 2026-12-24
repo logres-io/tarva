@@ -182,6 +182,14 @@ export class BunServerAdapter implements ServerAdapter {
           return new Response(res.body.bytes, { status: res.status, headers: outHeaders });
         }
 
+        if (res.body.kind === "file") {
+          const { path, offset, size } = res.body;
+          return new Response(Bun.file(path).slice(offset, offset + size), {
+            status: res.status,
+            headers: outHeaders,
+          });
+        }
+
         const callback = res.body.callback;
         const stream = new ReadableStream<Uint8Array>({
           async start(controller) {

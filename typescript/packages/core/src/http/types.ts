@@ -1,3 +1,4 @@
+import { open } from "node:fs/promises";
 import { Cookie, parseRequestCookies } from "./cookies.js";
 import {
   isMultipartContentType,
@@ -354,10 +355,37 @@ export interface StreamWriter {
 
 export type StreamCallback = (writer: StreamWriter) => void | Promise<void>;
 
+/** Part of a file on disk. The server sends it at the client's pace, without reading it into memory. */
+export interface FileResponseBody {
+  readonly kind: "file";
+  readonly path: string;
+  /** First byte to send. */
+  readonly offset: number;
+  /** Number of bytes to send. */
+  readonly size: number;
+}
+
 export type ResponseBody =
   | { readonly kind: "empty" }
+  | FileResponseBody
   | { readonly kind: "bytes"; readonly bytes: Uint8Array }
   | { readonly kind: "stream"; readonly callback: StreamCallback };
+
+async function readFilePart(body: FileResponseBody): Promise<Uint8Array> {
+  const file = await open(body.path);
+  try {
+    const out = new Uint8Array(body.size);
+    let filled = 0;
+    while (filled < body.size) {
+      const { bytesRead } = await file.read(out, filled, body.size - filled, body.offset + filled);
+      if (bytesRead === 0) throw new Error(`${body.path} is shorter than expected`);
+      filled += bytesRead;
+    }
+    return out;
+  } finally {
+    await file.close();
+  }
+}
 
 export class TarvaResponse {
   readonly status: number;
@@ -458,6 +486,7 @@ export class TarvaResponse {
   async bodyBytes(): Promise<Uint8Array> {
     if (this.body.kind === "empty") return EMPTY_BYTES;
     if (this.body.kind === "bytes") return this.body.bytes;
+    if (this.body.kind === "file") return readFilePart(this.body);
     const chunks: Uint8Array[] = [];
     let total = 0;
     const writer: StreamWriter = {

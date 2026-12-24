@@ -168,16 +168,15 @@ router.get("/invoices/{id}/download", req ->
     Response.download(invoicePath(req.paramLong("id")), "invoice-" + req.paramLong("id") + ".pdf"));
 ```
 
-In TypeScript, return binary downloads with `TarvaResponse.bytes(...)` (or `TarvaResponse.stream(...)` for large files) and a `Content-Disposition` header:
+In TypeScript, `serveFileWithRange` sends a file from disk in the same way, with `Range` support and a `404` when it is missing. Add a `Content-Disposition` header to make it a download:
 
 ```ts
-import { readFile } from "node:fs/promises";
-import { TarvaResponse } from "@tarvajs/core";
+import { serveFileWithRange } from "@tarvajs/core";
 
 router.get("/invoices/{id}/download", async (req) => {
-  const bytes = await readFile(`storage/invoices/${req.paramInt("id")}.pdf`);
-  return TarvaResponse.bytes(200, bytes, "application/pdf")
-    .withHeader("Content-Disposition", `attachment; filename="invoice-${req.paramInt("id")}.pdf"`);
+  const id = req.paramInt("id");
+  const res = await serveFileWithRange(req, `storage/invoices/${id}.pdf`, "application/pdf");
+  return res.withHeader("Content-Disposition", `attachment; filename="invoice-${id}.pdf"`);
 });
 ```
 
@@ -251,10 +250,16 @@ router.get("/media/{file}", req ->
     Response.file(req, mediaDir.resolve(req.param("file")), "video/mp4"));
 ```
 ```ts TypeScript
-import { serveBytesWithRange } from "@tarvajs/core";
+import path from "node:path";
+import { serveBytesWithRange, serveFileWithRange } from "@tarvajs/core";
 
 router.get("/media/clip.mp3", (req) =>
   serveBytesWithRange(req, clipBytes, "audio/mpeg"),
+);
+
+// On-disk file, sent from disk at the client's pace:
+router.get("/media/{id}", (req) =>
+  serveFileWithRange(req, path.join(mediaDir, `${req.paramInt("id")}.mp4`), "video/mp4"),
 );
 ```
 :::
@@ -264,6 +269,6 @@ router.get("/media/clip.mp3", (req) =>
 In Tarva Java, any directory configured by `APP_PUBLIC_DIR` (default `public/` under the working directory) is automatically served by `PublicFiles` for `GET` and `HEAD` requests that do not match an explicit route:
 
 - **In-memory cache with mtime invalidation:** Files up to 2 MiB are cached in memory (capped at 32 MiB total) and automatically reloaded when file size or modification time changes on disk.
-- **Conditional `304 Not Modified` & `ByteRanges`:** Every file includes a weak `ETag` (`W/"<size>-<mtime>"`), answers `If-None-Match` with `304`, and supports `Range: bytes=...`. In Java, files over 2 MiB are sent from disk without being read into memory, and each file has a `Last-Modified` date: a download that resumes with `If-Range` starts again when the file has changed.
+- **Conditional `304 Not Modified` & `ByteRanges`:** Every file includes a weak `ETag` (`W/"<size>-<mtime>"`), answers `If-None-Match` with `304`, and supports `Range: bytes=...`. Files over 2 MiB are sent from disk without being read into memory, and each file has a `Last-Modified` date: a download that resumes with `If-Range` starts again when the file has changed.
 - **Immutable Vite assets:** Paths under `/build/assets/` automatically receive `Cache-Control: public, max-age=31536000, immutable`.
 - **Hardened path traversal protection:** Requests containing `..`, backslashes, control characters, or dot-prefixed segments (such as `/build/.vite/manifest.json` or `/.env`) are never served, and every response carries `X-Content-Type-Options: nosniff`.

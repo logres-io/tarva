@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { stat } from "node:fs/promises";
 import type { Config } from "../env.js";
 import { Current } from "../scope.js";
 import { Str } from "../support.js";
@@ -844,31 +845,81 @@ export function parseByteRange(header: string | undefined, totalLength: number):
   return { start, end, totalLength };
 }
 
+/** Answers `200`, `206` or `416` for `bytes`, following the request's `Range` header. */
 export function serveBytesWithRange(
   req: TarvaRequest,
   bytes: Uint8Array,
   contentType: string,
+  options: RangeOptions = {},
 ): TarvaResponse {
-  const header = req.header("range");
-  if (!header) {
-    return TarvaResponse.bytes(200, bytes, contentType).withHeader("Accept-Ranges", "bytes");
-  }
+  return serveRange(req, bytes.byteLength, options, (status, start, size) =>
+    TarvaResponse.bytes(status, bytes.subarray(start, start + size), contentType),
+  );
+}
+
+export interface RangeOptions {
+  /**
+   * The `Last-Modified` value the content is sent with. A range is honored only when `If-Range`, if
+   * the request has one, names the same value, so a resumed download cannot mix two versions.
+   */
+  readonly lastModified?: string;
+}
+
+/**
+ * Answers `200`, `206` or `416` for the file at `path`, following the request's `Range` header. The
+ * file is sent from disk, never read into memory as a whole. A missing file answers `404`.
+ */
+export async function serveFileWithRange(
+  req: TarvaRequest,
+  path: string,
+  contentType: string,
+  options: RangeOptions = {},
+): Promise<TarvaResponse> {
+  const info = await stat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") return undefined;
+    throw error;
+  });
+  if (!info?.isFile()) throw HttpException.notFound();
+  return serveRange(
+    req,
+    info.size,
+    options,
+    (status, offset, size) =>
+      new TarvaResponse(
+        status,
+        [
+          { name: "Content-Type", value: contentType },
+          { name: "Content-Length", value: String(size) },
+        ],
+        size === 0 ? { kind: "empty" } : { kind: "file", path, offset, size },
+      ),
+  );
+}
+
+function serveRange(
+  req: TarvaRequest,
+  total: number,
+  options: RangeOptions,
+  respond: (status: number, start: number, size: number) => TarvaResponse,
+): TarvaResponse {
+  const condition = req.header("if-range")?.trim();
+  // Tarva's entity tags are weak, which rules them out for `If-Range`: only a date can match.
+  const header =
+    condition === undefined || condition === options.lastModified ? req.header("range") : undefined;
   let range: ByteRange | undefined;
   try {
-    range = parseByteRange(header, bytes.byteLength);
+    range = parseByteRange(header, total);
   } catch {
     return TarvaResponse.status(416)
       .withHeader("Accept-Ranges", "bytes")
-      .withHeader("Content-Range", `bytes */${bytes.byteLength}`);
+      .withHeader("Content-Range", `bytes */${total}`);
   }
-  if (!range) {
-    return TarvaResponse.bytes(200, bytes, contentType).withHeader("Accept-Ranges", "bytes");
-  }
-  const slice = bytes.subarray(range.start, range.end + 1);
-  return TarvaResponse.bytes(206, slice, contentType)
+  if (!range) return respond(200, 0, total).withHeader("Accept-Ranges", "bytes");
+  const size = range.end - range.start + 1;
+  return respond(206, range.start, size)
     .withHeader("Accept-Ranges", "bytes")
-    .withHeader("Content-Range", `bytes ${range.start}-${range.end}/${range.totalLength}`)
-    .withHeader("Content-Length", String(slice.byteLength));
+    .withHeader("Content-Range", `bytes ${range.start}-${range.end}/${total}`)
+    .withHeader("Content-Length", String(size));
 }
 
 function sha256Hex(value: string): string {

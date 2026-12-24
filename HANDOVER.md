@@ -330,7 +330,7 @@ Notes:
 - Decimals on SQLite are approximate.
 - `Models.create` returns timestamps with microseconds unless `DB_TIME_PRECISION` is `seconds` or `millis`. Set it when a column stores less, such as `timestamp(0)`.
 - JTE templates (including the Inertia root view `resources/views/app.jte`) are compiled at run time on first use, not at build time.
-- Public files up to 2 MiB each (32 MiB in all) are held in memory after first use; larger files and their ranges are sent from disk (Java). TypeScript still reads a larger file into memory for each request.
+- Public files up to 2 MiB each (32 MiB in all) are held in memory after first use; larger files and their ranges are sent from disk.
 - An XHR request now counts as wanting JSON only when its `Accept` is absent, empty or contains `*/*`, so that Inertia visits (`Accept: text/html, application/xhtml+xml`) get HTML error pages. An XHR that sends `Accept: text/html` alone used to get JSON errors.
 - A root fallback route does not answer for `/api` (see Deliberate differences in `docs/parity.md`).
 - Inertia shares one error bag (`errors`); `X-Inertia-Error-Bag` nests it under the named bag, but handlers cannot put errors into several bags.
