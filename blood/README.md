@@ -83,6 +83,8 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 | Datastar | The separate [`blood-datastar`](https://github.com/logres-io/blood-datastar) package, and `tarva.broadcast_patches(channel, patches)` |
 | Inertia | The separate [`blood-inertia`](https://github.com/logres-io/blood-inertia) package, with `tarva.render_page(mut page)` and the `tarva.HandleInertia` layer for errors in the session |
 | Metrics | The `tarva.metrics.Measure(meters, token)` layer answers `GET /metrics` for Prometheus |
+| Traces | The `Tracer` and `Traced` layers, `tarva.span(name, work)` for a step, `tarva.traceparent()` for other services |
+| Dashboard | The `Dashboard(config, traces)` layer: failed jobs, traces and routes at `/_tarva`, for `DASHBOARD_USERS` only |
 | Feature flags | `tarva.feature(name, scope)` keeps each answer of your `Features` layer; `rollout`, `set_feature`, `purge_feature` |
 | Localization | `tarva.t` and `tarva.choice` from a `Catalog` of JSON messages; `SetLocale` picks each visitor's language |
 | Workflows | An actor for each one, with the separate [`blood-actor`](https://github.com/logres-io/blood-actor) package |
@@ -129,4 +131,4 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 - **A stream stays open after a logout**, until the page closes: access is checked when it starts.
 - **Inertia has no server-side rendering**, and nothing here serves the built scripts: put them
   behind a web server or CDN. Metrics are counted for each process.
-- Not started: a tracing dashboard.
+- Not started: sending traces to an OpenTelemetry collector.

@@ -54,6 +54,10 @@ memory: `blood` prints a fix for most errors, and Blood changes between versions
 - Datastar: `datastar.Patches.new()`, then `html`, `signals`, `remove`, and `respond()`. Inertia:
   `inertia.page("Name")`, then `prop<T>`, `deferred`, and `tarva.render_page(mut page)`, under
   `tarva.HandleInertia`. Add the `blood-datastar` or `blood-inertia` package to `package.blood` first.
+- Traces: `tarva.span<T>("name", || { work()? })?` measures a step, under `tarva.Tracer(traces)` and
+  `tarva.Traced`. `tarva.Dashboard(config, traces)` shows them to the users in `DASHBOARD_USERS`.
+  Call `span`, `remember` and `transaction` from a function: Blood refuses their closures straight
+  inside a layer's own `fn`.
 - Feature flags: write a `tarva.Features` layer whose `decide(name, scope)` holds the rules, then ask
   `tarva.feature("name", "user:$id")?`. Answers are kept: call `tarva.purge_feature` after a rule changes.
 - Messages: `tarva.t("cart.title", [("name", name)])` and `tarva.choice("cart.items", count)`, under

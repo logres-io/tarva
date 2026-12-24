@@ -203,6 +203,24 @@ fn index() -> http.Response fails { http.Answered } {
 
 The separate `tarva.metrics` package counts and times requests by route. Make one `Meters` before the workers start, list `tarva.metrics.Measure(meters, token)` last in each worker, and point Prometheus at `GET /metrics` with the token as its bearer token. Without a token, the route does not exist. It also reports how many jobs wait and how many have failed.
 
+## Traces and the Dashboard
+
+Make one `tarva.Traces` before the workers start, and close it after them. In each worker, provide `tarva.Tracer(traces)` before the app, list `tarva.Dashboard(config, traces)` straight after the app, and `tarva.Traced` last. Each request is then recorded by its route, and `tarva.span` measures a step inside it:
+
+```blood
+fn pay(order: Order) -> Receipt needs { tarva.Tracing, std.sys.Clock, std.sys.Random } fails { http.Answered } {
+    tarva.span<Receipt>("charge the card", || { charge(order)? })?
+}
+```
+
+A request that arrives with a W3C `traceparent` header continues the caller's trace, and every answer carries the header too. Send `tarva.traceparent()` with your own requests to other services to continue it there.
+
+The dashboard at `/_tarva` shows the jobs that wait, the failed jobs with buttons to retry or delete them, the latest traces and the routes. It is closed to everyone but the users whose ids are in `DASHBOARD_USERS`, separated by commas; `DASHBOARD_PATH` moves it. Each server process keeps its own latest 500 spans in memory, so they are gone after a restart.
+
+:::note
+Blood takes a closure that captures values only in a function, not straight inside a layer's own `fn`. Call `tarva.span`, `tarva.remember` and `tarva.transaction` from a function, as `pay` above does.
+:::
+
 ## Feature Flags
 
 Write one `Features` layer that decides who gets what:
@@ -284,7 +302,7 @@ test "a guest is sent to the login page" {
 
 ## What Is Missing
 
-Compared with the Java and TypeScript ports, there is no tracing dashboard, and Inertia has no server-side rendering. Mail is plain text through a relay on a trusted network.
+Compared with the Java and TypeScript ports, Inertia has no server-side rendering, and traces are not exported to OpenTelemetry collectors. Mail is plain text through a relay on a trusted network.
 
 Three differences matter when you run it:
 

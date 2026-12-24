@@ -45,11 +45,14 @@ priv fn run() needs {
     let metrics_token = tarva.env("METRICS_TOKEN", "")
     let meters = tarva.metrics.Meters.new() catch { e => fail Stopped { reason: "cannot set up the metrics: $e" } }
     defer meters.close()
+    let traces = tarva.Traces.new()
+    defer traces.close()
+    let dashboard = tarva.DashboardConfig.from_env()
     let failure: Option<str> = .None
     scope {
         let tasks: Vec<std.tasks.Task<(), Stopped>> = Vec.new_linear()
         for _ in 0..config.workers {
-            tasks.push_linear(fork { worker(config, pool, stop, session, remember, log_requests, meters, metrics_token)? })
+            tasks.push_linear(fork { worker(config, pool, stop, session, remember, log_requests, meters, metrics_token, traces, dashboard)? })
         }
         if (try tarva.wait_for_stop(signals, stop)) is .Err(e) { failure = .Some("cannot watch for signals: $e") }
         for task in move tasks {
@@ -60,16 +63,16 @@ priv fn run() needs {
 }
 
 /// One thread's server. Its layers are its own; the pool behind them is shared.
-priv fn worker(config: tarva.ServerConfig, pool: sql.pg.Pool, stop: std.sync.Atomic<bool>, session: tarva.SessionConfig, remember: tarva.RememberConfig, log_requests: bool, meters: tarva.metrics.Meters, metrics_token: str) needs {
+priv fn worker(config: tarva.ServerConfig, pool: sql.pg.Pool, stop: std.sync.Atomic<bool>, session: tarva.SessionConfig, remember: tarva.RememberConfig, log_requests: bool, meters: tarva.metrics.Meters, metrics_token: str, traces: tarva.Traces, dashboard: tarva.DashboardConfig) needs {
     std.Log, std.sys.Clock, std.sys.Dns, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots,
 } fails { Stopped } {
     // However this worker ends, the others stop too.
     defer stop.store(true, .Release)
     try {
         if log_requests {
-            provide { sql.pg.Pooled(pool), tarva.DatabaseSession(session), ApiLive, Api.App, tarva.VerifyCsrf(session), tarva.RememberLogin(remember), tarva.StartSession(session), tarva.JsonErrors, tarva.RequestLog, tarva.metrics.Measure(meters, metrics_token) } { tarva.serve_live_worker(config, stop)? }
+            provide { sql.pg.Pooled(pool), tarva.DatabaseSession(session), tarva.Tracer(traces), ApiLive, Api.App, tarva.Dashboard(dashboard, traces), tarva.VerifyCsrf(session), tarva.RememberLogin(remember), tarva.StartSession(session), tarva.JsonErrors, tarva.RequestLog, tarva.metrics.Measure(meters, metrics_token), tarva.Traced } { tarva.serve_live_worker(config, stop)? }
         } else {
-            provide { sql.pg.Pooled(pool), tarva.DatabaseSession(session), ApiLive, Api.App, tarva.VerifyCsrf(session), tarva.RememberLogin(remember), tarva.StartSession(session), tarva.JsonErrors, tarva.metrics.Measure(meters, metrics_token) } { tarva.serve_live_worker(config, stop)? }
+            provide { sql.pg.Pooled(pool), tarva.DatabaseSession(session), tarva.Tracer(traces), ApiLive, Api.App, tarva.Dashboard(dashboard, traces), tarva.VerifyCsrf(session), tarva.RememberLogin(remember), tarva.StartSession(session), tarva.JsonErrors, tarva.metrics.Measure(meters, metrics_token), tarva.Traced } { tarva.serve_live_worker(config, stop)? }
         }
     } catch {
         std.sys.IoError { kind, .. } => fail Stopped { reason: "cannot serve on port ${config.port}: $kind" },
