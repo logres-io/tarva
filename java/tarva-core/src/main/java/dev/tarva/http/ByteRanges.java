@@ -2,12 +2,10 @@ package dev.tarva.http;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.ByteBuffer;
-import java.nio.channels.SeekableByteChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 
@@ -74,13 +72,16 @@ public final class ByteRanges {
 
   /// Serves `bytes` honoring an optional `Range` header on `request` (`200`, `206`, or `416`).
   public static Response serveBytes(Request request, byte[] bytes, String contentType) {
-    String rangeHeader = request.header("Range");
-    if (rangeHeader == null || rangeHeader.isBlank()) {
-      return Response.bytes(200, bytes, contentType).withHeader("Accept-Ranges", "bytes");
-    }
+    return serveBytes(request, bytes, contentType, null);
+  }
+
+  /// [#serveBytes(Request, byte[], String)] for content sent with this `Last-Modified` value. A
+  /// range is honored only when `If-Range`, if the request has one, names the same value.
+  public static Response serveBytes(
+      Request request, byte[] bytes, String contentType, @Nullable String lastModified) {
     ByteRange range;
     try {
-      range = parse(rangeHeader, bytes.length);
+      range = parse(rangeHeader(request, lastModified), bytes.length);
     } catch (IllegalArgumentException e) {
       return unsatisfiable(bytes.length);
     }
@@ -88,15 +89,19 @@ public final class ByteRanges {
       return Response.bytes(200, bytes, contentType).withHeader("Accept-Ranges", "bytes");
     }
     byte[] slice = Arrays.copyOfRange(bytes, (int) range.start(), (int) (range.end() + 1));
-    return Response.bytes(206, slice, contentType)
-        .withHeader("Accept-Ranges", "bytes")
-        .withHeader("Content-Range", range.contentRangeHeader())
-        .withHeader("Content-Length", Long.toString(slice.length));
+    return partial(Response.bytes(206, slice, contentType), range);
   }
 
   /// Serves `path` honoring an optional `Range` header on `request` (`200`, `206`, or `416`),
-  /// seeking directly to the requested byte offset without reading the whole file into memory.
+  /// sending the requested part from disk without reading the file into memory.
   public static Response serveFile(Request request, Path path, String contentType) {
+    return serveFile(request, path, contentType, null);
+  }
+
+  /// [#serveFile(Request, Path, String)] for a file sent with this `Last-Modified` value. A range
+  /// is honored only when `If-Range`, if the request has one, names the same value.
+  public static Response serveFile(
+      Request request, Path path, String contentType, @Nullable String lastModified) {
     if (!Files.isRegularFile(path)) {
       throw HttpException.notFound();
     }
@@ -106,75 +111,43 @@ public final class ByteRanges {
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
-    String rangeHeader = request.header("Range");
-    if (rangeHeader == null || rangeHeader.isBlank()) {
-      return Response.file(path, contentType).withHeader("Accept-Ranges", "bytes");
-    }
     ByteRange range;
     try {
-      range = parse(rangeHeader, size);
+      range = parse(rangeHeader(request, lastModified), size);
     } catch (IllegalArgumentException e) {
       return unsatisfiable(size);
     }
     if (range == null) {
       return Response.file(path, contentType).withHeader("Accept-Ranges", "bytes");
     }
-    long len = range.length();
-    if (len <= 2 * 1024 * 1024) {
-      byte[] chunk = readSlice(path, range.start(), (int) len);
-      return Response.bytes(206, chunk, contentType)
-          .withHeader("Accept-Ranges", "bytes")
-          .withHeader("Content-Range", range.contentRangeHeader())
-          .withHeader("Content-Length", Long.toString(chunk.length));
+    return partial(
+        new Response(
+            206,
+            List.of(new Header("Content-Type", contentType)),
+            new FileBody(path, range.start(), range.length())),
+        range);
+  }
+
+  /// The `Range` header, or null when `If-Range` says the client's part is of another version. An
+  /// entity tag there never matches: the ones Tarva makes are weak, which rules them out.
+  private static @Nullable String rangeHeader(Request request, @Nullable String lastModified) {
+    String condition = request.header("If-Range");
+    if (condition != null && !condition.strip().equals(lastModified)) {
+      return null;
     }
-    return Response.stream(
-            contentType,
-            out -> {
-              try (SeekableByteChannel ch = Files.newByteChannel(path, StandardOpenOption.READ)) {
-                ch.position(range.start());
-                byte[] buf = new byte[65536];
-                ByteBuffer bb = ByteBuffer.wrap(buf);
-                long remaining = len;
-                while (remaining > 0) {
-                  bb.clear();
-                  if (remaining < buf.length) {
-                    bb.limit((int) remaining);
-                  }
-                  int n = ch.read(bb);
-                  if (n <= 0) {
-                    break;
-                  }
-                  out.write(buf, 0, n);
-                  remaining -= n;
-                }
-              }
-            })
-        .withStatus(206)
+    return request.header("Range");
+  }
+
+  private static Response partial(Response response, ByteRange range) {
+    return response
         .withHeader("Accept-Ranges", "bytes")
         .withHeader("Content-Range", range.contentRangeHeader())
-        .withHeader("Content-Length", Long.toString(len));
+        .withHeader("Content-Length", Long.toString(range.length()));
   }
 
   private static Response unsatisfiable(long totalLength) {
     return Response.status(416)
         .withHeader("Accept-Ranges", "bytes")
         .withHeader("Content-Range", "bytes */" + totalLength);
-  }
-
-  private static byte[] readSlice(Path path, long start, int length) {
-    byte[] out = new byte[length];
-    try (SeekableByteChannel ch = Files.newByteChannel(path, StandardOpenOption.READ)) {
-      ch.position(start);
-      ByteBuffer bb = ByteBuffer.wrap(out);
-      while (bb.hasRemaining()) {
-        int n = ch.read(bb);
-        if (n < 0) {
-          break;
-        }
-      }
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
-    return out;
   }
 }
