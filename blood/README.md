@@ -7,7 +7,6 @@ compatibility promise, and its cryptography and TLS are unaudited. **Do not use 
 | Path | What it holds |
 |---|---|
 | `tarva/` | The framework package, over Blood's own `http` and `sql` packages |
-| [`actor/`](actor/README.md) | Durable actors, for workflows. It does not depend on Tarva |
 | `tarva_redis/` | `tarva.redis`: the cache in Redis, apart so that other apps do not build its client |
 | `apps/posts/` | The posts API that [`bench/`](../bench/README.md) measures on every port |
 | `apps/accounts/` | Register, log in and log out: sessions, CSRF, passwords and reset links, as JSON on PostgreSQL, with queued and scheduled jobs |
@@ -75,7 +74,7 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 | Cache and locks | `cache_get`, `cache_put`, `remember`, `lock`, `unlock`, over `Cache.Database`, `Cache.Memory` or `RedisCache` |
 | File storage | `Storage.put`, `read`, `exists`, `remove` and `download`, over `Storage.Local` or `Storage.S3` |
 | Events | `tarva.emit(name, payload)` and an `Events` layer, before `emit` returns; use a job for later |
-| Workflows | An [`actor`](actor/README.md) for each one |
+| Workflows | An actor for each one, with the separate [`blood-actor`](https://github.com/logres-io/blood-actor) package |
 | Coding agents | `tarva skills:install`; the guide is `cli/internal/scaffold/skills/blood.md` |
 | Console | `tarva.command()`, `run_command` and `print_routes`; `tarva make:model` and `make:migration` in the CLI |
 | Password hashing | `tarva.hash_password`, `check_password`: Argon2id, compatible with the TypeScript port on Bun |

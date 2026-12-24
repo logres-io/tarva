@@ -121,7 +121,7 @@ Choose where they live once, where the app starts:
 
 ## Actors and Workflows
 
-The separate `actor` package keeps small pieces of state, such as one order, in your database. An actor handles one message at a time, however many servers run, and its state, messages, timers and outside calls are saved together:
+The separate [`blood-actor`](https://github.com/logres-io/blood-actor) package keeps small pieces of state, such as one order, in your database. An actor handles one message at a time, however many servers run, and its state, messages, timers and outside calls are saved together:
 
 ```blood
 @derive(std.Json, Default)
@@ -148,7 +148,7 @@ impl actor.Actor<OrderMsg, str> for Order {
 }
 ```
 
-`receive` cannot do I/O: the compiler refuses it. A message changes its actor once, even if a worker is killed. An outside call happens at least once, always with the same key, so use services that accept an idempotency key. The [package's README](https://github.com/logres-io/tarva/tree/main/blood/actor) has the rest.
+`receive` cannot do I/O: the compiler refuses it. A message changes its actor once, even if a worker is killed. An outside call happens at least once, always with the same key, so use services that accept an idempotency key. The [package's README](https://github.com/logres-io/blood-actor) has the rest.
 
 ## Testing
 
