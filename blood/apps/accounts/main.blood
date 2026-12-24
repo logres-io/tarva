@@ -74,9 +74,9 @@ priv fn worker(config: tarva.ServerConfig, pool: sql.pg.Pool, stop: std.sync.Ato
     defer stop.store(true, .Release)
     try {
         if log_requests {
-            provide { sql.pg.Pooled(pool), tarva.DatabaseSession(session), tarva.Encrypter(keys), tarva.Tracer(traces), ApiLive, Api.App, tarva.Dashboard(dashboard, traces), tarva.VerifyCsrf(session), tarva.RememberLogin(remember), tarva.StartSession(session), tarva.JsonErrors, tarva.RequestLog, tarva.metrics.Measure(meters, metrics_token), tarva.Traced } { tarva.serve_live_worker(config, stop)? }
+            provide { sql.pg.Pooled(pool), tarva.DatabaseSession(session), tarva.Encrypter(keys), tarva.Tracer(traces), ApiLive, Api.App, tarva.Dashboard(dashboard, traces), tarva.VerifyCsrf(session), tarva.RememberLogin(remember), tarva.StartSession(session), tarva.JsonErrors, tarva.ErrorPage.Plain, tarva.HtmlErrors, tarva.RequestLog, tarva.metrics.Measure(meters, metrics_token), tarva.Traced } { tarva.serve_live_worker(config, stop)? }
         } else {
-            provide { sql.pg.Pooled(pool), tarva.DatabaseSession(session), tarva.Encrypter(keys), tarva.Tracer(traces), ApiLive, Api.App, tarva.Dashboard(dashboard, traces), tarva.VerifyCsrf(session), tarva.RememberLogin(remember), tarva.StartSession(session), tarva.JsonErrors, tarva.metrics.Measure(meters, metrics_token), tarva.Traced } { tarva.serve_live_worker(config, stop)? }
+            provide { sql.pg.Pooled(pool), tarva.DatabaseSession(session), tarva.Encrypter(keys), tarva.Tracer(traces), ApiLive, Api.App, tarva.Dashboard(dashboard, traces), tarva.VerifyCsrf(session), tarva.RememberLogin(remember), tarva.StartSession(session), tarva.JsonErrors, tarva.ErrorPage.Plain, tarva.HtmlErrors, tarva.metrics.Measure(meters, metrics_token), tarva.Traced } { tarva.serve_live_worker(config, stop)? }
         }
     } catch {
         std.sys.IoError { kind, .. } => fail Stopped { reason: "cannot serve on port ${config.port}: $kind" },

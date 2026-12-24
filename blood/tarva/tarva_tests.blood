@@ -75,6 +75,51 @@ test "every error has the message shape and hides its cause" {
     }
 }
 
+priv layer HouseStyle: ErrorPage {
+    fn render(status: u16, message: str) -> http.SafeHtml {
+        let html = http.HtmlBuf.new()
+        html.elem("h1", [], "Oops $status $message")
+        html.finish()
+    }
+}
+
+priv const BROWSER: str = "Accept: text/html,application/xhtml+xml,*/*;q=0.8\r\n"
+
+test "a browser gets a page for an error, and other clients get JSON" {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, NotesLive, Notes.App, JsonErrors, ErrorPage.Plain, HtmlErrors } {
+        seed(1)?
+        let missing = http.call(.Get, "/notes/99", BROWSER)
+        assert missing.status == 404 && missing.content_type.starts_with("text/html")
+        assert body_of(missing).contains("<h1>404</h1><p>Not Found</p>")
+        let wrong = http.call(.Delete, "/broken", BROWSER)
+        assert wrong.status == 405 && wrong.header("Allow") is .Some(_) && wrong.header("Vary") == .Some("Accept")
+        assert !body_of(http.call(.Get, "/broken", BROWSER)).contains("no_such_table")
+
+        for headers in ["", "Accept: application/json\r\n", "Accept: */*\r\n"] {
+            let plain = http.call(.Get, "/nowhere", headers)
+            assert body_of(plain) == r#"{"message":"Not Found"}"# && plain.header("Vary") == .Some("Accept")
+        }
+        assert body_of(http.call(.Get, "/api/nowhere", BROWSER)) == r#"{"message":"Not Found"}"#
+        let found = http.call(.Get, "/notes/1", BROWSER)
+        assert found.status == 200 && found.content_type.starts_with("application/json")
+    }
+}
+
+test "an app can have error pages of its own" {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, NotesLive, Notes.App, JsonErrors, HouseStyle, HtmlErrors } {
+        assert body_of(http.call(.Get, "/nowhere", BROWSER)) == "<h1>Oops 404 Not Found</h1>"
+    }
+}
+
+test "the message on an error page is escaped" {
+    assert error_message(r#"{"errors":{},"message":"<b>\"hi\""}"#) == .Some("<b>\"hi\"")
+    for odd in ["", "[]", "{}", r#"{"message":1}"#] { assert error_message(odd) is .None }
+    provide { ErrorPage.Plain } {
+        let page = http.Response.html(403, ErrorPage.render(403, "<script>"))
+        assert body_of(page).contains("&lt;script&gt;") && !body_of(page).contains("<script>")
+    }
+}
+
 test "validation reports every field at once" {
     provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, NotesLive, Notes.App, JsonErrors } {
         seed(1)?
