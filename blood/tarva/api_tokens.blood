@@ -1,0 +1,105 @@
+/// Tokens for programs that call the API as a user, without a session. A request carries one as
+/// `Authorization: Bearer ...`. The table holds only a hash, so a token is shown once.
+namespace tarva
+
+/// One of a user's tokens. It does not hold the token itself.
+@derive(std.Json, Eq, Show)
+pub struct ApiToken {
+    id: i64,
+    user_id: i64,
+    name: str,
+    abilities: Vec<str>,
+    /// Unix time, or `.None` if it was never used. Correct to the minute.
+    last_used_at: Option<i64>,
+    /// Unix time, or `.None` if it does not expire.
+    expires_at: Option<i64>,
+}
+
+/// What [[create_api_token]] returns: the only time the token can be read.
+@derive(std.Json)
+pub struct NewApiToken { id: i64, token: str }
+
+@derive(sql.Row)
+priv struct ApiTokenRow { id: i64, user_id: i64, name: str, abilities: str, last_used_at: i64, expires_at: i64 }
+
+/// Creates the table of API tokens if it is missing.
+pub fn create_api_token_table() needs { sql.Db } fails { sql.Error } {
+    let id = if sql.Db.dialect() is .Postgres { "BIGSERIAL PRIMARY KEY" } else { "INTEGER PRIMARY KEY AUTOINCREMENT" }
+    sql.exec_script("""
+        CREATE TABLE IF NOT EXISTS tarva_blood_api_tokens (id $id, user_id BIGINT NOT NULL, name VARCHAR(255) NOT NULL, token VARCHAR(64) NOT NULL UNIQUE, abilities TEXT NOT NULL, last_used_at BIGINT NOT NULL DEFAULT 0, expires_at BIGINT NOT NULL DEFAULT 0);
+        CREATE INDEX IF NOT EXISTS tarva_blood_api_tokens_user_id ON tarva_blood_api_tokens (user_id);
+        """)?
+}
+
+/// A new token for `user_id` that may do what `abilities` name, such as `["posts:read"]`, or everything
+/// with `["*"]`. It lasts `lifetime_secs`, or until it is revoked when that is 0.
+pub fn create_api_token(user_id: i64, name: str, abilities: [str], lifetime_secs: i64 = 0) -> NewApiToken needs { sql.Db, std.sys.Clock, std.sys.Random, std.Log } fails { http.Answered } {
+    let secret = random_token()?
+    // The prefix lets a scanner recognise a token that was leaked.
+    let token = "tarva_$secret"
+    let hash = hashed_key(token)
+    let granted: Vec<str> = []
+    for ability in abilities { granted.push(ability.clone()) }
+    let stored = std.json.encode(granted)
+    let expires = if lifetime_secs <= 0 { 0 } else { now_secs() + lifetime_secs }
+    let id: i64 = sql"INSERT INTO tarva_blood_api_tokens (user_id, name, token, abilities, expires_at) VALUES ($user_id, $name, $hash, $stored, $expires) RETURNING id".scalar<i64>() catch { e => fail db_error(e) }
+    NewApiToken { id, token }
+}
+
+/// The request's token, or a 401. Answers 403 when the token may not do `ability`. The user may have
+/// been deleted since: revoke their tokens then, or load the user and check.
+pub fn require_token(req: http.Request, ability: str) -> ApiToken needs { sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
+    let .Some(given) = req.bearer() else { fail unauthenticated() }
+    let hash = hashed_key(given)
+    let now = now_secs()
+    let row: Option<ApiTokenRow> = sql"SELECT id, user_id, name, abilities, last_used_at, expires_at FROM tarva_blood_api_tokens WHERE token = $hash AND (expires_at = 0 OR expires_at > $now)".query_opt<ApiTokenRow>() catch { e => fail db_error(e) }
+    let .Some(found) = row else { fail unauthenticated() }
+    let token = api_token(found)
+    if !token.can(ability) { fail forbidden("This token does not have the ability $ability.") }
+    // Not written for every request, which would make each read a write.
+    let stale = now - 60
+    let id = token.id
+    if found.last_used_at < stale {
+        let _ = sql"UPDATE tarva_blood_api_tokens SET last_used_at = $now WHERE id = $id AND last_used_at < $stale".exec() catch { e => fail db_error(e) }
+    }
+    token
+}
+
+/// Whether the token may do `ability`.
+pub fn ApiToken.can(token: ApiToken, ability: str) -> bool {
+    for granted in token.abilities {
+        if granted == "*" || granted == ability { return true }
+    }
+    false
+}
+
+/// The user's tokens, newest first.
+pub fn api_tokens(user_id: i64) -> Vec<ApiToken> needs { sql.Db, std.Log } fails { http.Answered } {
+    let rows: Vec<ApiTokenRow> = sql"SELECT id, user_id, name, abilities, last_used_at, expires_at FROM tarva_blood_api_tokens WHERE user_id = $user_id ORDER BY id DESC".query_as<ApiTokenRow>() catch { e => fail db_error(e) }
+    let out: Vec<ApiToken> = []
+    for row in rows { out.push(api_token(row)) }
+    out
+}
+
+/// Ends one of the user's tokens. A 404 when they have no such token.
+pub fn revoke_api_token(user_id: i64, id: i64) needs { sql.Db, std.Log } fails { http.Answered } {
+    let deleted = sql"DELETE FROM tarva_blood_api_tokens WHERE id = $id AND user_id = $user_id".exec() catch { e => fail db_error(e) }
+    if deleted == 0 { fail not_found() }
+}
+
+/// Ends all the user's tokens.
+pub fn revoke_api_tokens(user_id: i64) needs { sql.Db, std.Log } fails { http.Answered } {
+    let _ = sql"DELETE FROM tarva_blood_api_tokens WHERE user_id = $user_id".exec() catch { e => fail db_error(e) }
+}
+
+priv fn api_token(row: ApiTokenRow) -> ApiToken {
+    let abilities: Vec<str> = std.json.decode<Vec<str>>(row.abilities) catch { _ => [] }
+    ApiToken {
+        id: row.id,
+        user_id: row.user_id,
+        name: row.name.clone(),
+        abilities,
+        last_used_at: if row.last_used_at == 0 { .None } else { .Some(row.last_used_at) },
+        expires_at: if row.expires_at == 0 { .None } else { .Some(row.expires_at) },
+    }
+}

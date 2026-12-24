@@ -46,6 +46,9 @@ memory: `blood` prints a fix for most errors, and Blood changes between versions
   `provide { sql.InTx(tx) } { ... }`.
 - Put slow work in a job: `tarva.dispatch<T>("name", payload)?`. A job can run twice, so make a repeat
   harmless.
+- Log in with `tarva.begin_login(id)?`, not `tarva.login`, so that two-factor login is asked for; it
+  returns `.NeedsCode` when `tarva.finish_login(code)?` has to follow. Programs use API tokens:
+  `tarva.require_token(req, "posts:read")?`. After a password change call `tarva.logout_everywhere(id)?`.
 - Every form needs `tarva.csrf_field(mut html)`. Build HTML with `http.HtmlBuf`: `text` and `elem`
   escape, `raw` does not.
 - Cache with `tarva.remember<T>(key, seconds, || ...)`, files with `tarva.Storage.put(path, bytes)`.

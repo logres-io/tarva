@@ -27,7 +27,7 @@ test "replies end at the last line" {
 
 test "a reset token works once, for its address, until it expires" {
     provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory } {
-        create_reset_table()?
+        create_token_table()?
         let old_token = create_reset_token("ada@example.com")?
         let token = create_reset_token("ada@example.com")?
         assert !use_reset_token("ada@example.com", old_token)?
@@ -43,6 +43,7 @@ test "logging out everywhere ends that user's sessions only" {
     let config = SessionConfig {}
     provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config) } {
         create_session_table()?
+        create_remember_table()?
         for id in [7i64, 7, 77] {
             Session.begin(.None)?
             login(id)?

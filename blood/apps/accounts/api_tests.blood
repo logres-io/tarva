@@ -23,7 +23,7 @@ priv const ADA: str = r#"{"name":"Ada","email":"Ada@Example.com","password":"cor
 
 test "register, log out and log in again" {
     let config = tarva.SessionConfig {}
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(config), ApiLive, Api.App, tarva.VerifyCsrf(config), tarva.StartSession(config), tarva.JsonErrors } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(config), ApiLive, Api.App, tarva.VerifyCsrf(config), tarva.RememberLogin(tarva.RememberConfig {}), tarva.StartSession(config), tarva.JsonErrors } {
         migrate()?
         let b = Browser {}
         assert send(mut b, .Get, "/me").status == 401
@@ -32,7 +32,7 @@ test "register, log out and log in again" {
 
         let made = send(mut b, .Post, "/register", ADA)
         assert made.status == 201
-        assert text_of(made) == r#"{"id":1,"name":"Ada","email":"ada@example.com"}"#
+        assert text_of(made) == r#"{"id":1,"name":"Ada","email":"ada@example.com","email_verified_at":null}"#
         // Logging in changes the id, and the one from before it no longer works.
         assert b.session != anonymous
         assert send(mut b, .Get, "/me").status == 200
@@ -57,7 +57,7 @@ test "register, log out and log in again" {
 
 test "a post without the session's token is refused" {
     let config = tarva.SessionConfig {}
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(config), ApiLive, Api.App, tarva.VerifyCsrf(config), tarva.StartSession(config), tarva.JsonErrors } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(config), ApiLive, Api.App, tarva.VerifyCsrf(config), tarva.RememberLogin(tarva.RememberConfig {}), tarva.StartSession(config), tarva.JsonErrors } {
         migrate()?
         let b = Browser {}
         assert http.call(.Post, "/logout").status == 419
@@ -80,7 +80,7 @@ priv layer Outbox: tarva.Mailer needs { sql.Db } {
 
 test "a mailed link resets the password once and ends every session" {
     let config = tarva.SessionConfig {}
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(config), ApiLive, Api.App, tarva.VerifyCsrf(config), tarva.StartSession(config), tarva.JsonErrors, Outbox, AccountJobs("http://app.test") } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(config), ApiLive, Api.App, tarva.VerifyCsrf(config), tarva.RememberLogin(tarva.RememberConfig {}), tarva.StartSession(config), tarva.JsonErrors, Outbox, AccountJobs("http://app.test") } {
         migrate()?
         sql.exec_script("CREATE TABLE outbox (id INTEGER PRIMARY KEY, text TEXT NOT NULL)")?
         let b = Browser {}
@@ -92,7 +92,7 @@ test "a mailed link resets the password once and ends every session" {
         let _ = send(mut guest, .Get, "/csrf")
         let nobody = send(mut guest, .Post, "/forgot-password", r#"{"email":"bob@example.com"}"#)
         while tarva.work_once()? {}
-        assert sql"SELECT count(*) FROM outbox".scalar<i64>()? == 1 // the welcome
+        assert sql"SELECT count(*) FROM outbox".scalar<i64>()? == 2 // the welcome and the verification link
         let known = send(mut guest, .Post, "/forgot-password", r#"{"email":"ada@example.com"}"#)
         assert nobody.status == 202 && known.status == 202 && text_of(nobody) == text_of(known)
         while tarva.work_once()? {}
@@ -109,5 +109,83 @@ test "a mailed link resets the password once and ends every session" {
         assert send(mut b, .Get, "/me").status == 401
         assert send(mut guest, .Post, "/login", r#"{"email":"ada@example.com","password":"correct horse"}"#).status == 422
         assert send(mut guest, .Post, "/login", r#"{"email":"ada@example.com","password":"battery staple"}"#).status == 200
+    }
+}
+
+/// The part of the last mail after `before`, up to the next space, `&` or line end.
+priv fn mailed(before: str) -> str needs { sql.Db } fails { sql.Error } {
+    let text = sql"SELECT text FROM outbox ORDER BY id DESC LIMIT 1".scalar<str>()?
+    text.split(before)[1].split("\n")[0].split("&")[0].clone()
+}
+
+test "a verified account makes an API token, which a password reset ends" {
+    let config = tarva.SessionConfig {}
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(config), ApiLive, Api.App, tarva.VerifyCsrf(config), tarva.RememberLogin(tarva.RememberConfig {}), tarva.StartSession(config), tarva.JsonErrors, Outbox, AccountJobs("http://app.test") } {
+        migrate()?
+        sql.exec_script("CREATE TABLE outbox (id INTEGER PRIMARY KEY, text TEXT NOT NULL)")?
+        let b = tarva.Browser.new()
+        let _ = b.get("/csrf")
+        assert b.send(.Post, "/register", "application/json", ADA).status == 201
+        while tarva.work_once()? {}
+        let token = mailed("&token=")?
+        let laptop = r#"{"name":"laptop"}"#
+        assert b.send(.Post, "/tokens", "application/json", laptop).status == 403
+
+        let guest = tarva.Browser.new()
+        let _ = guest.get("/csrf")
+        assert guest.send(.Post, "/verify-email", "application/json", r#"{"id":1,"token":"nope"}"#).status == 422
+        let link = r#"{"id":1,"token":"TOKEN"}"#.replace("TOKEN", token)
+        assert guest.send(.Post, "/verify-email", "application/json", link).status == 200
+        assert guest.send(.Post, "/verify-email", "application/json", link).status == 422
+        assert b.send(.Post, "/verify-email", "application/json", link).status == 200
+        assert !tarva.body_text(b.get("/me")).contains(r#""email_verified_at":null"#)
+
+        let made = b.send(.Post, "/tokens", "application/json", laptop)
+        assert made.status == 201
+        let secret = std.json.decode<tarva.NewApiToken>(tarva.body_text(made))?
+        let bearer = "Authorization: Bearer ${secret.token}\r\n"
+        assert text_of(http.call(.Get, "/api/account", bearer)).contains(r#""email":"ada@example.com""#)
+        assert http.call(.Get, "/api/account").status == 401
+        // A token is not a login, and a login is not a token.
+        assert http.call(.Get, "/me", bearer).status == 401
+        assert b.get("/api/account").status == 401
+        let listed = tarva.body_text(b.get("/tokens"))
+        assert listed.contains("laptop") && !listed.contains(secret.token)
+
+        tarva.dispatch<ResetRequest>("password-reset", ResetRequest { email: "ada@example.com" })?
+        while tarva.work_once()? {}
+        let reset = r#"{"email":"ada@example.com","token":"TOKEN","password":"battery staple"}"#.replace("TOKEN", mailed("?token=")?)
+        assert guest.send(.Post, "/reset-password", "application/json", reset).status == 200
+        assert http.call(.Get, "/api/account", bearer).status == 401
+    }
+}
+
+test "two-factor login needs the password to change, and a code to log in" {
+    let config = tarva.SessionConfig {}
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(config), ApiLive, Api.App, tarva.VerifyCsrf(config), tarva.RememberLogin(tarva.RememberConfig {}), tarva.StartSession(config), tarva.JsonErrors } {
+        migrate()?
+        let b = tarva.Browser.new()
+        let _ = b.get("/csrf")
+        assert b.send(.Post, "/register", "application/json", ADA).status == 201
+        let password = r#"{"password":"correct horse"}"#
+        assert b.send(.Post, "/two-factor", "application/json", r#"{"password":"wrong"}"#).status == 422
+        let setup = std.json.decode<tarva.TwoFactorSetup>(tarva.body_text(b.send(.Post, "/two-factor", "application/json", password)))?
+        let now = std.sys.Clock.wall().ns / 1_000_000_000
+        let early = tarva.totp_code(setup.secret, now - 30)
+        let confirmed = b.send(.Post, "/two-factor/confirm", "application/json", r#"{"code":"CODE"}"#.replace("CODE", early))
+        assert confirmed.status == 200
+        let codes = std.json.decode<RecoveryCodes>(tarva.body_text(confirmed))?
+        assert b.send(.Post, "/logout", "", "").status == 200
+
+        let login = r#"{"email":"ada@example.com","password":"correct horse","remember":true}"#
+        let half = b.send(.Post, "/login", "application/json", login)
+        assert tarva.body_text(half) == r#"{"two_factor":true}"#
+        assert !half.headers.contains("tarva_remember")
+        assert b.get("/me").status == 401
+        assert b.send(.Post, "/two-factor-challenge", "application/json", r#"{"code":"nope"}"#).status == 422
+        let done = b.send(.Post, "/two-factor-challenge", "application/json", r#"{"code":"CODE"}"#.replace("CODE", codes.recovery_codes[0]))
+        assert done.status == 200 && done.headers.contains("tarva_remember=")
+        assert b.get("/me").status == 200
+        assert b.send(.Post, "/two-factor/disable", "application/json", password).status == 200
     }
 }

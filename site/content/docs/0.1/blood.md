@@ -95,6 +95,35 @@ fn store(body: [u8]) -> str needs { tarva.Session } fails { http.Answered } {
 }
 ```
 
+## Accounts
+
+`tarva.hash_password`, `check_password`, `login`, `logout` and `require_user` cover a password login. The rest builds on them:
+
+```blood
+fn login(body: [u8]) -> LoggedIn fails { http.Answered } {
+    // ... check the password, then:
+    LoggedIn { two_factor: tarva.begin_login(user.id, remember)? == .NeedsCode }
+}
+
+fn two_factor_challenge(body: [u8]) -> User fails { http.Answered } {
+    let input = tarva.Input.json(body)?
+    let code = input.required_str("code", 50)
+    input.validate()?
+    if tarva.finish_login(code)? is .None { fail tarva.abort(422, "The code is not right.") }
+    tarva.require_user<User>()?
+}
+```
+
+| Feature | How |
+|---|---|
+| Two-factor login | `start_two_factor` returns the secret and a link for the QR code, and `confirm_two_factor` turns it on and returns recovery codes. A user who has it on is not logged in until `finish_login` gets a code |
+| Remember me | `begin_login(id, true)`, or `remember_me()` after `login`. List the `tarva.RememberLogin(config)` layer between `VerifyCsrf` and `StartSession` |
+| Email verification | Mail a link with `create_verification_token(id, email)`. When `use_verification_token` says yes, set `email_verified_at` |
+| API tokens | `create_api_token(id, "laptop", ["posts:read"])` returns the token once. `require_token(req, "posts:read")?` answers 401 or 403 |
+| Password resets | `create_reset_token` and `use_reset_token`, then `logout_everywhere(id)`, which also ends remember-me cookies |
+
+Ask for the password again before turning two-factor login on or off. Run `tarva.prune_tokens()` on a schedule. The [accounts app](https://github.com/logres-io/tarva/tree/main/blood/apps/accounts) uses all of it.
+
 ## Cache, Locks, Files and Events
 
 ```blood
@@ -166,7 +195,7 @@ test "a guest is sent to the login page" {
 
 ## What Is Missing
 
-Compared with the Java and TypeScript ports, there is no Inertia, Datastar, broadcasting, feature flags, localization, tracing dashboard, API tokens, email verification, remember-me login or two-factor login. Mail is plain text through a relay on a trusted network.
+Compared with the Java and TypeScript ports, there is no Inertia, Datastar, broadcasting, feature flags, localization or tracing dashboard. Mail is plain text through a relay on a trusted network.
 
 Three differences matter when you run it:
 

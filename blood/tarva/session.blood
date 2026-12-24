@@ -81,11 +81,14 @@ priv fn now_secs() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_
 
 /// 256 random bits as 43 URL-safe characters.
 priv fn random_token() -> str needs { std.sys.Random, std.Log } fails { http.Answered } {
-    let bytes = std.sys.Random.bytes(32) catch { _ => {
+    std.enc.base64_str(random_bytes(32)?, .UrlNoPad)
+}
+
+priv fn random_bytes(count: u64) -> Vec<u8> needs { std.sys.Random, std.Log } fails { http.Answered } {
+    std.sys.Random.bytes(count) catch { _ => {
         std.Log.error("the system random source failed", [])
         fail abort(500, "Internal Server Error")
     } }
-    std.enc.base64_str(bytes, .UrlNoPad)
 }
 
 /// The table holds a hash of each id, so reading it does not give anyone a working cookie.

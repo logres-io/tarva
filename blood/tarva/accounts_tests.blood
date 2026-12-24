@@ -1,0 +1,233 @@
+namespace tarva
+
+@derive(http.Api)
+priv service Doors {
+    @http.get(path: "/in/{user}")
+    fn enter(user: str) -> str fails { http.Answered }
+
+    @http.get(path: "/in/{user}/remember")
+    fn enter_and_stay(user: str) -> str fails { http.Answered }
+
+    @http.get(path: "/out")
+    fn leave() -> str fails { http.Answered }
+
+    @http.get(path: "/who")
+    fn who() -> str
+}
+
+priv layer DoorsLive: Doors needs { Session } {
+    fn enter(user: str) -> str fails { http.Answered } { login(route_id(user)?)?; "ok" }
+    fn enter_and_stay(user: str) -> str fails { http.Answered } { login(route_id(user)?)?; remember_me(); "ok" }
+    fn leave() -> str fails { http.Answered } { logout()?; "ok" }
+    fn who() -> str { match user_id() { .Some(id) => "user $id", .None => "guest" } }
+}
+
+/// The value of the cookie `name` in a response, if it sets one.
+priv fn set_cookie(res: http.Response, name: str) -> Option<str> {
+    for line in res.headers.split("\r\n") {
+        let .Some((found, value)) = cookie_set(line) else { continue }
+        if found == name { return .Some(value.clone()) }
+    }
+    .None
+}
+
+test "a remembered browser is logged in again until it logs out" {
+    let config = SessionConfig {}
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), DoorsLive, Doors.App, RememberLogin(RememberConfig {}), StartSession(config) } {
+        migrate([])?
+        assert set_cookie(http.call(.Get, "/in/7"), "tarva_remember") is .None
+        let token = set_cookie(http.call(.Get, "/in/7/remember"), "tarva_remember") ?? ""
+        assert token.len() == 43
+        assert sql"SELECT count(*) FROM tarva_blood_remember_tokens WHERE token = $token".scalar<i64>()? == 0
+
+        // Only the remember-me cookie is left, as after the session has ended.
+        let cookie = "Cookie: tarva_remember=$token\r\n"
+        let back = http.call(.Get, "/who", cookie)
+        assert body_of(back).contains("user 7")
+        assert set_cookie(back, "tarva_remember") is .None
+        let session = set_cookie(back, "tarva_session") ?? ""
+        let both = "Cookie: tarva_session=$session; tarva_remember=$token\r\n"
+        assert body_of(http.call(.Get, "/who", both)).contains("user 7")
+
+        let left = http.call(.Get, "/out", both)
+        assert set_cookie(left, "tarva_remember") == .Some("")
+        assert left.headers.contains("Max-Age=0")
+        assert body_of(http.call(.Get, "/who", cookie)).contains("guest")
+        assert body_of(http.call(.Get, "/who", "Cookie: tarva_remember=\r\n")).contains("guest")
+    }
+}
+
+test "a remember-me cookie ends when it expires, when another user logs in, and everywhere at once" {
+    let config = SessionConfig {}
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), DoorsLive, Doors.App, RememberLogin(RememberConfig {}), StartSession(config) } {
+        migrate([])?
+        let first = set_cookie(http.call(.Get, "/in/7/remember"), "tarva_remember") ?? ""
+        // Someone else logs in on that browser. It must not turn back into user 7 later.
+        assert set_cookie(http.call(.Get, "/in/8", "Cookie: tarva_remember=$first\r\n"), "tarva_remember") == .Some("")
+        assert body_of(http.call(.Get, "/who", "Cookie: tarva_remember=$first\r\n")).contains("guest")
+
+        let second = set_cookie(http.call(.Get, "/in/7/remember"), "tarva_remember") ?? ""
+        let other = set_cookie(http.call(.Get, "/in/8/remember"), "tarva_remember") ?? ""
+        logout_everywhere(7)?
+        assert body_of(http.call(.Get, "/who", "Cookie: tarva_remember=$second\r\n")).contains("guest")
+        assert body_of(http.call(.Get, "/who", "Cookie: tarva_remember=$other\r\n")).contains("user 8")
+
+        sql"UPDATE tarva_blood_remember_tokens SET expires_at = 1".exec()?
+        assert body_of(http.call(.Get, "/who", "Cookie: tarva_remember=$other\r\n")).contains("guest")
+    }
+}
+
+test "a verification link works once, for the address it was sent to" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory } {
+        migrate([])?
+        let old = create_verification_token(1, "ada@example.com")?
+        let token = create_verification_token(1, "ada@example.com")?
+        assert !use_verification_token(1, "ada@example.com", old)?
+        assert !use_verification_token(1, "new@example.com", token)?
+        assert !use_verification_token(2, "ada@example.com", token)?
+        // The two kinds of link cannot stand in for each other.
+        assert !use_reset_token("ada@example.com", token)?
+        let reset = create_reset_token("ada@example.com")?
+        assert !use_verification_token(1, "ada@example.com", reset)?
+        assert use_verification_token(1, "ada@example.com", token)?
+        assert !use_verification_token(1, "ada@example.com", token)?
+        let late = create_verification_token(1, "ada@example.com", -1)?
+        assert !use_verification_token(1, "ada@example.com", late)?
+        assert prune_tokens()? == 1
+        assert (try require_verified(true)) is .Ok(_)
+        assert (try require_verified(false)) is .Err(_)
+    }
+}
+
+@derive(http.Api)
+priv service Machine {
+    @http.mount(path: "/api")
+    fn api(mut r: http.At<Doors.Routes>) -> http.Response
+}
+
+priv layer MachineLive: Machine needs { sql.Db, std.sys.Clock, std.Log } {
+    fn api(mut r: http.At<Doors.Routes>) -> http.Response {
+        let token = require_token(r.req, "posts:read") catch { stopped => return stopped.answer.clone() }
+        http.Response.text(200, "token of ${token.user_id}")
+    }
+}
+
+test "an API token opens what its abilities name until it ends" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, MachineLive, Machine.App } {
+        migrate([])?
+        let made = create_api_token(7, "laptop", ["posts:read"])?
+        assert made.token.starts_with("tarva_")
+        assert http.call(.Get, "/api/who").status == 401
+        assert http.call(.Get, "/api/who", "Authorization: Bearer ${made.token}x\r\n").status == 401
+        let ok = http.call(.Get, "/api/who", "Authorization: Bearer ${made.token}\r\n")
+        assert ok.status == 200 && body_of(ok) == "token of 7"
+        assert api_tokens(7)?[0].last_used_at is .Some(_)
+
+        let writer = create_api_token(7, "robot", ["posts:write"])?
+        assert http.call(.Get, "/api/who", "Authorization: Bearer ${writer.token}\r\n").status == 403
+        let all = create_api_token(8, "admin", ["*"])?
+        assert http.call(.Get, "/api/who", "Authorization: Bearer ${all.token}\r\n").status == 200
+        let hour = create_api_token(8, "hour", ["*"], 3600)?
+        assert http.call(.Get, "/api/who", "Authorization: Bearer ${hour.token}\r\n").status == 200
+        sql"UPDATE tarva_blood_api_tokens SET expires_at = 1 WHERE name = 'hour'".exec()?
+        assert http.call(.Get, "/api/who", "Authorization: Bearer ${hour.token}\r\n").status == 401
+
+        assert api_tokens(7)?.len() == 2
+        assert (try revoke_api_token(8, made.id)) is .Err(_)
+        revoke_api_token(7, made.id)?
+        assert http.call(.Get, "/api/who", "Authorization: Bearer ${made.token}\r\n").status == 401
+        revoke_api_tokens(8)?
+        assert api_tokens(8)?.len() == 0 && api_tokens(7)?.len() == 1
+    }
+}
+
+test "codes match RFC 6238" {
+    let secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+    assert totp_code(secret, 59) == "287082"
+    assert totp_code(secret, 1_111_111_109) == "081804"
+    assert totp_code(secret, 1_234_567_890) == "005924"
+    assert totp_code(secret, 20_000_000_000) == "353130"
+    assert totp_code("not base32!", 59) == ""
+}
+
+/// A code that is wrong now, whatever the time.
+priv fn wrong_code(secret: str) -> str needs { std.sys.Clock } {
+    let now = now_secs()
+    for guess in ["000000", "111111", "222222", "333333"] {
+        if guess != totp_code(secret, now - 30) && guess != totp_code(secret, now) && guess != totp_code(secret, now + 30) { return guess.clone() }
+    }
+    "444444"
+}
+
+test "two-factor login asks for a code, and each code works once" {
+    let config = SessionConfig {}
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config) } {
+        migrate([])?
+        Session.begin(.None)?
+        assert begin_login(7)? == .Done
+        assert user_id() == .Some(7)
+
+        let setup = start_two_factor(7, "My App", "ada@example.com")?
+        assert setup.secret.len() == 32
+        assert setup.uri == "otpauth://totp/My%20App:ada%40example.com?secret=${setup.secret}&issuer=My%20App&digits=6&period=30"
+        assert confirm_two_factor(7, wrong_code(setup.secret))? is .None
+        // Not on until a code was right.
+        assert !has_two_factor(7)?
+        assert !check_two_factor(7, totp_code(setup.secret, now_secs()))?
+        let codes = confirm_two_factor(7, totp_code(setup.secret, now_secs() - 30))? ?? []
+        assert codes.len() == 8 && codes[0].len() == 17
+        assert has_two_factor(7)?
+        // Starting again must not replace a secret that protects the account.
+        assert (try start_two_factor(7, "My App", "ada@example.com")) is .Err(_)
+
+        assert begin_login(7, true)? == .NeedsCode
+        assert user_id() is .None
+        assert finish_login(wrong_code(setup.secret))? is .None
+        assert user_id() is .None
+        let code = totp_code(setup.secret, now_secs())
+        assert finish_login(code)? == .Some(7)
+        assert user_id() == .Some(7) && Session.get(REMEMBER_KEY) is .Some(_)
+        // Nothing is left to finish, and the code is used up.
+        assert (try finish_login(code)) is .Err(_)
+        assert !check_two_factor(7, code)?
+
+        let typed = std.text.lower(codes[0]).replace("-", " ")
+        assert check_two_factor(7, typed)?
+        assert !check_two_factor(7, typed)?
+        assert check_two_factor(7, codes[1])?
+        assert !check_two_factor(8, codes[2])?
+
+        let fresh = new_recovery_codes(7)?
+        assert !check_two_factor(7, codes[2])? && check_two_factor(7, fresh[0])?
+        disable_two_factor(7)?
+        assert !check_two_factor(7, fresh[1])?
+        assert begin_login(7)? == .Done
+    }
+}
+
+test "wrong codes are limited, and a started login ends after ten minutes or a password change" {
+    let config = SessionConfig {}
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config) } {
+        migrate([])?
+        let setup = start_two_factor(7, "App", "ada")?
+        let codes = confirm_two_factor(7, totp_code(setup.secret, now_secs() - 30))? ?? []
+        for _ in 0u64..5 { assert !check_two_factor(7, "nope")? }
+        // Also a right code, or guessing could go on.
+        assert (try check_two_factor(7, codes[0])) is .Err(_)
+        clear_attempts("two-factor:7")?
+
+        Session.begin(.None)?
+        Session.put("cart", "3")
+        assert begin_login(7)? == .NeedsCode
+        assert Session.get("cart") is .Some(_)
+        let id = Session.commit()? ?? ""
+        logout_everywhere(7)?
+        Session.begin(.Some(id))?
+        assert (try finish_login(codes[0])) is .Err(_)
+
+        assert begin_login(7)? == .NeedsCode
+        Session.put(PENDING_KEY, "1")
+        assert (try finish_login(codes[0])) is .Err(_)
+        assert user_id() is .None
+    }
+}

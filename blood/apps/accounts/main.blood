@@ -1,6 +1,6 @@
 /// `accounts` serves the API, creating its tables first. `accounts work` runs queued and scheduled
 /// jobs, in a process of its own because a job that traps ends the process. Settings: `DATABASE_URL`, `DB_MAX_CONNECTIONS`,
-/// `HTTP_HOST`, `HTTP_PORT`, `HTTP_WORKERS`, `LOG_REQUESTS`, `SESSION_*`, `APP_URL`, and `MAIL_HOST`,
+/// `HTTP_HOST`, `HTTP_PORT`, `HTTP_WORKERS`, `LOG_REQUESTS`, `SESSION_*`, `REMEMBER_LIFETIME`, `APP_URL`, and `MAIL_HOST`,
 /// `MAIL_PORT` and `MAIL_FROM_ADDRESS` (without `MAIL_HOST`, mail is printed instead). A worker waits while its query
 /// runs, so there is one for each database connection unless `HTTP_WORKERS` says otherwise.
 namespace accounts
@@ -40,12 +40,13 @@ priv fn run() needs {
     if (std.sys.Env.arg(0) ?? "") == "work" { work(pool, signals, stop)?; return }
 
     let session = tarva.SessionConfig.from_env()
+    let remember = tarva.RememberConfig.from_env()
     let log_requests = tarva.env("LOG_REQUESTS", "false") == "true"
     let failure: Option<str> = .None
     scope {
         let tasks: Vec<std.tasks.Task<(), Stopped>> = Vec.new_linear()
         for _ in 0..config.workers {
-            tasks.push_linear(fork { worker(config, pool, stop, session, log_requests)? })
+            tasks.push_linear(fork { worker(config, pool, stop, session, remember, log_requests)? })
         }
         if (try tarva.wait_for_stop(signals, stop)) is .Err(e) { failure = .Some("cannot watch for signals: $e") }
         for task in move tasks {
@@ -56,16 +57,16 @@ priv fn run() needs {
 }
 
 /// One thread's server. Its layers are its own; the pool behind them is shared.
-priv fn worker(config: tarva.ServerConfig, pool: sql.pg.Pool, stop: std.sync.Atomic<bool>, session: tarva.SessionConfig, log_requests: bool) needs {
+priv fn worker(config: tarva.ServerConfig, pool: sql.pg.Pool, stop: std.sync.Atomic<bool>, session: tarva.SessionConfig, remember: tarva.RememberConfig, log_requests: bool) needs {
     std.Log, std.sys.Clock, std.sys.Dns, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots,
 } fails { Stopped } {
     // However this worker ends, the others stop too.
     defer stop.store(true, .Release)
     try {
         if log_requests {
-            provide { sql.pg.Pooled(pool), tarva.DatabaseSession(session), ApiLive, Api.App, tarva.VerifyCsrf(session), tarva.StartSession(session), tarva.JsonErrors, tarva.RequestLog } { tarva.serve_worker(config, stop)? }
+            provide { sql.pg.Pooled(pool), tarva.DatabaseSession(session), ApiLive, Api.App, tarva.VerifyCsrf(session), tarva.RememberLogin(remember), tarva.StartSession(session), tarva.JsonErrors, tarva.RequestLog } { tarva.serve_worker(config, stop)? }
         } else {
-            provide { sql.pg.Pooled(pool), tarva.DatabaseSession(session), ApiLive, Api.App, tarva.VerifyCsrf(session), tarva.StartSession(session), tarva.JsonErrors } { tarva.serve_worker(config, stop)? }
+            provide { sql.pg.Pooled(pool), tarva.DatabaseSession(session), ApiLive, Api.App, tarva.VerifyCsrf(session), tarva.RememberLogin(remember), tarva.StartSession(session), tarva.JsonErrors } { tarva.serve_worker(config, stop)? }
         }
     } catch {
         std.sys.IoError { kind, .. } => fail Stopped { reason: "cannot serve on port ${config.port}: $kind" },

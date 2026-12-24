@@ -3,7 +3,12 @@ namespace accounts
 /// What the API returns. It has no password field, so no route can leak one.
 @derive(sql.Table, Eq, Show, std.Json)
 @sql.Table(name: "accounts")
-pub struct Account { id: i64, name: str, email: str }
+pub struct Account {
+    id: i64,
+    name: str,
+    email: str,
+    @sql.Table(sql_type: "TIMESTAMPTZ") email_verified_at: Option<tarva.Timestamp>,
+}
 
 @derive(sql.Row)
 priv struct Credentials { id: i64, password: str }
@@ -11,14 +16,23 @@ priv struct Credentials { id: i64, password: str }
 @derive(std.Json)
 pub struct Done { message: str }
 
+/// `two_factor` is true when the login still needs a code, at `/two-factor-challenge`.
+@derive(std.Json)
+pub struct LoggedIn { two_factor: bool }
+
+@derive(std.Json)
+pub struct RecoveryCodes { recovery_codes: Vec<str> }
+
 pub fn migrate() needs { sql.Db, std.sys.Clock } fails { sql.Error } {
     let id = if sql.Db.dialect() is .Postgres { "BIGSERIAL PRIMARY KEY" } else { "INTEGER PRIMARY KEY" }
+    let time = if sql.Db.dialect() is .Postgres { "TIMESTAMPTZ" } else { "TEXT" }
     tarva.migrate([
         sql.Migration {
             version: 1,
             name: "create accounts",
             up: "CREATE TABLE IF NOT EXISTS accounts (id $id, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, password TEXT NOT NULL)",
         },
+        sql.Migration { version: 2, name: "add email_verified_at", up: "ALTER TABLE accounts ADD COLUMN email_verified_at $time" },
     ])?
 }
 
@@ -34,7 +48,12 @@ pub service Api {
 
     @http.post(path: "/login")
     @http.raw_body(body)
-    fn login(body: [u8]) -> Account fails { http.Answered }
+    fn login(body: [u8]) -> LoggedIn fails { http.Answered }
+
+    /// The second step of a login: a code from the authenticator app, or a recovery code.
+    @http.post(path: "/two-factor-challenge")
+    @http.raw_body(body)
+    fn two_factor_challenge(body: [u8]) -> Account fails { http.Answered }
 
     @http.post(path: "/logout")
     fn logout() -> Done fails { http.Answered }
@@ -48,8 +67,56 @@ pub service Api {
     @http.raw_body(body)
     fn reset_password(body: [u8]) -> Done fails { http.Answered }
 
+    /// Where the page behind a mailed verification link sends the link's `id` and `token`.
+    @http.post(path: "/verify-email")
+    @http.raw_body(body)
+    fn verify_email(body: [u8]) -> Done fails { http.Answered }
+
+    /// Mails a new verification link.
+    @http.post(path: "/verify-email/resend", status: 202)
+    fn resend_verification() -> Done fails { http.Answered }
+
     @http.get(path: "/me")
     fn me() -> Account fails { http.Answered }
+
+    /// Asks for the password, and returns what the authenticator app needs.
+    @http.post(path: "/two-factor")
+    @http.raw_body(body)
+    fn start_two_factor(body: [u8]) -> tarva.TwoFactorSetup fails { http.Answered }
+
+    @http.post(path: "/two-factor/confirm")
+    @http.raw_body(body)
+    fn confirm_two_factor(body: [u8]) -> RecoveryCodes fails { http.Answered }
+
+    @http.post(path: "/two-factor/disable")
+    @http.raw_body(body)
+    fn disable_two_factor(body: [u8]) -> Done fails { http.Answered }
+
+    @http.get(path: "/tokens")
+    fn tokens() -> Vec<tarva.ApiToken> fails { http.Answered }
+
+    /// Only accounts with a verified address can make tokens.
+    @http.post(path: "/tokens", status: 201)
+    @http.raw_body(body)
+    fn create_token(body: [u8]) -> tarva.NewApiToken fails { http.Answered }
+
+    @http.delete(path: "/tokens/{token}")
+    fn revoke_token(token: str) -> Done fails { http.Answered }
+
+    /// For programs: these routes take an API token instead of a session.
+    @http.mount(path: "/api")
+    fn api(mut r: http.At<TokenRoutes.Routes>) -> http.Response
+}
+
+@derive(http.Api)
+pub service TokenRoutes {
+    @http.get(path: "/account")
+    fn account() -> Account fails { http.Answered }
+}
+
+/// The routes of whoever the API token belongs to.
+pub layer AccountOf(user_id: i64): TokenRoutes needs { sql.Db, std.Log } {
+    fn account() -> Account fails { http.Answered } { tarva.find<Account>(user_id)? ?? fail tarva.unauthenticated() }
 }
 
 pub layer ApiLive: Api needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, tarva.Session } {
@@ -67,14 +134,16 @@ pub layer ApiLive: Api needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, t
         let hash = tarva.hash_password(password)?
         let account = tarva.create<Account>(["name", "email", "password"], [sql.text(name), sql.text(email), sql.text(hash)])?
         tarva.dispatch<Account>("welcome", account)?
+        tarva.dispatch<Account>("verify-email", account)?
         tarva.login(account.id)?
         account
     }
 
-    fn login(body: [u8]) -> Account fails { http.Answered } {
+    fn login(body: [u8]) -> LoggedIn fails { http.Answered } {
         let input = tarva.Input.json(body)?
         let email = input.required_email("email")
         let password = input.required_password("password", 1)
+        let remember = input.bool("remember")
         input.validate()?
         tarva.throttle("login:$email", 5, 60)?
         let found = credentials(email)?
@@ -85,7 +154,14 @@ pub layer ApiLive: Api needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, t
         }
         let .Some(user) = found else { fail tarva.unauthenticated() }
         tarva.clear_attempts("login:$email")?
-        tarva.login(user.id)?
+        LoggedIn { two_factor: tarva.begin_login(user.id, remember)? == .NeedsCode }
+    }
+
+    fn two_factor_challenge(body: [u8]) -> Account fails { http.Answered } {
+        let input = tarva.Input.json(body)?
+        let code = input.required_str("code", 50)
+        input.validate()?
+        if tarva.finish_login(code)? is .None { fail wrong_code() }
         tarva.require_user<Account>()?
     }
 
@@ -119,7 +195,90 @@ pub layer ApiLive: Api needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, t
         Done { message: "Your password has been reset." }
     }
 
+    fn verify_email(body: [u8]) -> Done fails { http.Answered } {
+        let input = tarva.Input.json(body)?
+        let id = input.required_int("id")
+        let token = input.required_str("token", 255)
+        input.validate()?
+        let verified = Done { message: "Your email address is verified." }
+        let .Some(account) = tarva.find<Account>(id)? else { fail bad_link() }
+        // Someone who opens the link a second time has done nothing wrong, if they are logged in.
+        if account.email_verified_at is .Some(_) && tarva.user_id() == .Some(id) { return verified }
+        if !tarva.use_verification_token(id, account.email, token)? { fail bad_link() }
+        let _ = tarva.update<Account>(id, ["email_verified_at"], [sql.text(tarva.Timestamp.now().to_iso())])?
+        verified
+    }
+
+    fn resend_verification() -> Done fails { http.Answered } {
+        let account = tarva.require_user<Account>()?
+        if account.email_verified_at is .None {
+            tarva.throttle("verify:${account.id}", 3, 600)?
+            tarva.dispatch<Account>("verify-email", account)?
+        }
+        Done { message: "If your address still has to be verified, a link is on its way." }
+    }
+
     fn me() -> Account fails { http.Answered } { tarva.require_user<Account>()? }
+
+    fn start_two_factor(body: [u8]) -> tarva.TwoFactorSetup fails { http.Answered } {
+        let account = tarva.require_user<Account>()?
+        confirm_password(account, body)?
+        tarva.start_two_factor(account.id, "Tarva Accounts", account.email)?
+    }
+
+    fn confirm_two_factor(body: [u8]) -> RecoveryCodes fails { http.Answered } {
+        let id = tarva.require_user_id()?
+        let input = tarva.Input.json(body)?
+        let code = input.required_str("code", 50)
+        input.validate()?
+        let .Some(codes) = tarva.confirm_two_factor(id, code)? else { fail wrong_code() }
+        RecoveryCodes { recovery_codes: codes.clone() }
+    }
+
+    fn disable_two_factor(body: [u8]) -> Done fails { http.Answered } {
+        let account = tarva.require_user<Account>()?
+        confirm_password(account, body)?
+        tarva.disable_two_factor(account.id)?
+        Done { message: "Two-factor login is off." }
+    }
+
+    fn tokens() -> Vec<tarva.ApiToken> fails { http.Answered } { tarva.api_tokens(tarva.require_user_id()?)? }
+
+    fn create_token(body: [u8]) -> tarva.NewApiToken fails { http.Answered } {
+        let account = tarva.require_user<Account>()?
+        tarva.require_verified(account.email_verified_at is .Some(_))?
+        let input = tarva.Input.json(body)?
+        let name = input.required_str("name", 255)
+        input.validate()?
+        tarva.create_api_token(account.id, name, ["account:read"])?
+    }
+
+    fn revoke_token(token: str) -> Done fails { http.Answered } {
+        tarva.revoke_api_token(tarva.require_user_id()?, tarva.route_id(token)?)?
+        Done { message: "The token no longer works." }
+    }
+
+    fn api(mut r: http.At<TokenRoutes.Routes>) -> http.Response {
+        let token = tarva.require_token(r.req, "account:read") catch { stopped => return stopped.answer.clone() }
+        provide { AccountOf(token.user_id) } { TokenRoutes.handle(mut r) }
+    }
+}
+
+priv fn bad_link() -> http.Answered { tarva.abort(422, "This verification link is invalid or has expired.") }
+
+priv fn wrong_code() -> http.Answered { tarva.abort(422, "The code is not right, or was used before.") }
+
+/// Answers 422 unless the body has the account's password. Ask for it before a change that whoever
+/// finds an open browser must not make.
+priv fn confirm_password(account: Account, body: [u8]) needs { sql.Db, std.Log, std.sys.Clock } fails { http.Answered } {
+    let input = tarva.Input.json(body)?
+    let password = input.required_password("password", 1)
+    input.validate()?
+    tarva.throttle("password:${account.id}", 5, 60)?
+    let hash: Option<str> = match credentials(account.email)? { .Some(c) => .Some(c.password.clone()), .None => .None }
+    if !tarva.check_password(password, hash) { input.error("password", "The password is not right.") }
+    input.validate()?
+    tarva.clear_attempts("password:${account.id}")?
 }
 
 priv fn credentials(email: str) -> Option<Credentials> needs { sql.Db, std.Log } fails { http.Answered } {
@@ -129,7 +288,7 @@ priv fn credentials(email: str) -> Option<Credentials> needs { sql.Db, std.Log }
 @derive(std.Json)
 priv struct ResetRequest { email: str }
 
-/// Sets the password if `token` is good, and logs the account out everywhere.
+/// Sets the password if `token` is good, logs the account out everywhere, and ends its API tokens.
 priv fn set_password(email: str, token: str, password: str) -> bool needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random } fails { http.Answered } {
     if !tarva.use_reset_token(email, token)? { return false }
     let .Some(account) = credentials(email)? else { return false }
@@ -137,6 +296,8 @@ priv fn set_password(email: str, token: str, password: str) -> bool needs { sql.
     let id = account.id
     let _ = sql"UPDATE accounts SET password = $hash WHERE id = $id".exec() catch { e => fail tarva.db_error(e) }
     tarva.logout_everywhere(id)?
+    // Whoever had the password may have made one of these.
+    tarva.revoke_api_tokens(id)?
     true
 }
 
@@ -148,6 +309,11 @@ pub layer AccountJobs(url: str): tarva.Jobs needs { sql.Db, std.Log, std.sys.Clo
                 let account = tarva.job_payload<Account>(payload)?
                 send_mail(account.email, "Welcome", "Hello ${account.name},\n\nYour account is ready.\n")?
             },
+            "verify-email" => {
+                let account = tarva.job_payload<Account>(payload)?
+                let token = tarva.create_verification_token(account.id, account.email)?
+                send_mail(account.email, "Verify your email address", "Open this link within a day:\n\n$url/verify-email?id=${account.id}&token=$token\n\nIf you did not make an account, ignore it.\n")?
+            },
             "password-reset" => {
                 let request = tarva.job_payload<ResetRequest>(payload)?
                 if credentials(request.email)? is .None { return }
@@ -158,6 +324,7 @@ pub layer AccountJobs(url: str): tarva.Jobs needs { sql.Db, std.Log, std.sys.Clo
             },
             "prune" => {
                 let _ = tarva.prune_sessions() catch { e => fail tarva.JobFailed { reason: "$e" } }
+                let _ = tarva.prune_tokens() catch { e => fail tarva.JobFailed { reason: "$e" } }
                 let _ = tarva.prune_rate_limits() catch { e => fail tarva.JobFailed { reason: "$e" } }
             },
             _ => fail tarva.JobFailed { reason: "no such job: $name" },
