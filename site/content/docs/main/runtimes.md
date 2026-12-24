@@ -84,7 +84,7 @@ On Node.js, `@tarva/runtime-node` uses `uWebSockets.js` by default and automatic
 
 ## Experimental: Perry (TypeScript)
 
-[Perry](https://perryts.com) compiles TypeScript ahead of time to a native binary, with no JavaScript engine inside. Tarva TypeScript applications compile with it unmodified and run on `@tarva/runtime-node`, but **it is not a supported production target**: it is slower than Node.js and Bun, and the features below do not work. For a single-file executable, use [Bun AOT](../deployment/). See the [measurements](../benchmarks/).
+[Perry](https://perryts.com) compiles TypeScript ahead of time to a native binary, with no JavaScript engine inside. Tarva TypeScript applications compile with it unmodified and run on `@tarva/runtime-node`, but **it is not a supported production target**: some features below do not work. For a single-file executable, use [Bun AOT](../deployment/).
 
 ```sh
 npx @perryts/perry@0.5.1665 compile src/main.ts -o dist/myapp
@@ -109,3 +109,10 @@ Tested with Perry 0.5.1665:
 | MySQL, Redis | Not tested against a live server |
 
 Perry's own Bun mode (`--platform bun`) is not usable with Tarva: `Bun.serve` cuts streamed responses short, and `Bun.SQL` does not support PostgreSQL.
+
+**Seroni TypeScript** also runs on Perry 0.5.1665, but has been tried less. One application, with JSON routes, validation, health checks, metrics and PostgreSQL reads, gave the same answers as on Node.js. Seroni must be bundled first, because Perry does not compile its Kysely dependency directly:
+
+```sh
+bun build src/main.ts --target=node --conditions=node --outdir dist --external uWebSockets.js
+npx @perryts/perry@0.5.1665 compile dist/main.js -o dist/myapp
+```
