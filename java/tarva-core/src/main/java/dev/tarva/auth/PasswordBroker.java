@@ -89,6 +89,10 @@ public final class PasswordBroker {
   public <U extends Authenticatable> @Nullable U validateToken(
       UserProvider<U> provider, String email, String token) {
     String normalized = email.strip().toLowerCase(Locale.ROOT);
+    return validEntry(normalized, token) == null ? null : provider.findByCredentials(normalized);
+  }
+
+  private @Nullable PasswordTokenEntry validEntry(String normalized, String token) {
     PasswordTokenEntry entry = store.find(normalized);
     if (entry == null) {
       return null;
@@ -103,7 +107,7 @@ public final class PasswordBroker {
         expected.getBytes(StandardCharsets.US_ASCII), actual.getBytes(StandardCharsets.US_ASCII))) {
       return null;
     }
-    return provider.findByCredentials(normalized);
+    return entry;
   }
 
   /// Verifies and consumes `token`, hashes and stores `newPassword`, clears the user's remember
@@ -113,11 +117,13 @@ public final class PasswordBroker {
   public <U extends Authenticatable> U resetPassword(
       UserProvider<U> provider, String email, String token, String newPassword) {
     String normalized = email.strip().toLowerCase(Locale.ROOT);
-    U user = validateToken(provider, normalized, token);
-    if (user == null) {
+    PasswordTokenEntry entry = validEntry(normalized, token);
+    U user = entry == null ? null : provider.findByCredentials(normalized);
+    // The token is used up before the password changes, and only one request can use it.
+    if (user == null
+        || !store.consume(normalized, entry)) {
       throw ValidationException.withMessages("email", "This password reset token is invalid.");
     }
-    store.delete(normalized);
     PasswordHash hashed = hasher.make(newPassword);
     provider.updatePassword(user, hashed.value());
     provider.updateRememberToken(user, null);

@@ -855,7 +855,30 @@ export interface SessionDataLike {
   readonly values: Record<string, unknown>;
   readonly flash: Record<string, unknown>;
   readonly csrfToken: string;
+  /** The logged-in user, which `Session` fills in. */
+  readonly userId?: string;
 }
+
+/** Saves a session and notes it in the set of its user's sessions, which lasts as long as they do. */
+const SESSION_WRITE_LUA = `
+redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
+redis.call('SADD', KEYS[2], ARGV[3])
+if redis.call('PTTL', KEYS[2]) < tonumber(ARGV[2]) then
+  redis.call('PEXPIRE', KEYS[2], ARGV[2])
+end
+return 1
+`;
+
+const SESSION_DESTROY_OTHERS_LUA = `
+local removed = 0
+for _, id in ipairs(redis.call('SMEMBERS', KEYS[1])) do
+  if id ~= ARGV[1] then
+    removed = removed + redis.call('DEL', KEYS[2] .. id)
+    redis.call('SREM', KEYS[1], id)
+  end
+end
+return removed
+`;
 
 /**
  * Redis-backed SessionStore compatible with `@tarvajs/security`'s `startSession({ store })`.
@@ -877,11 +900,32 @@ export class RedisSessionStore {
   }
 
   async write(id: string, data: SessionDataLike, ttlSeconds: number): Promise<void> {
-    await this.redis.set(this.k(id), JSON.stringify(data), { px: ttlSeconds * 1000 });
+    const ttlMs = Math.max(1, Math.floor(ttlSeconds * 1000));
+    if (data.userId === undefined) {
+      await this.redis.set(this.k(id), JSON.stringify(data), { px: ttlMs });
+      return;
+    }
+    await this.redis.eval(
+      SESSION_WRITE_LUA,
+      [this.k(id), this.userKey(data.userId)],
+      [JSON.stringify(data), ttlMs, id],
+    );
   }
 
   async destroy(id: string): Promise<void> {
     await this.redis.del(this.k(id));
+  }
+
+  /** Logs `userId` out everywhere except in session `currentId`. Returns how many sessions ended. */
+  async destroyOthers(currentId: string, userId: string): Promise<number> {
+    return Number(
+      // The key prefix goes in as a key, so that the client adds its own prefix to it.
+      await this.redis.eval(SESSION_DESTROY_OTHERS_LUA, [this.userKey(userId), this.k("")], [currentId]),
+    );
+  }
+
+  private userKey(userId: string): string {
+    return `${this.namespace}user:${userId}`;
   }
 }
 

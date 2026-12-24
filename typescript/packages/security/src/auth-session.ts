@@ -14,6 +14,9 @@ import {
 import { constantTimeEquals } from "./crypto.js";
 import { Auth, type Principal } from "./principal.js";
 import { AUTH_QUEUED_COOKIES_ATTR, Session } from "./session.js";
+import { keepTwoFactorOnlyFor } from "./totp.js";
+
+const DEFAULT_SESSION_KEY = "_auth_principal";
 
 const DEFAULT_REMEMBER_COOKIE = "remember_web";
 const DEFAULT_REMEMBER_DURATION_SECONDS = 30 * 24 * 60 * 60; // 30 days
@@ -155,7 +158,7 @@ export class AuthSession<
   private readonly rememberStore: RememberTokenStore<P>;
 
   constructor(private readonly options: AuthSessionOptions<P, C> = {}) {
-    this.sessionKey = options.sessionKey ?? "_auth_principal";
+    this.sessionKey = options.sessionKey ?? DEFAULT_SESSION_KEY;
     this.loginUrl = options.loginUrl ?? "/login";
     this.homeUrl = options.homeUrl ?? "/";
     this.rememberCookieName = options.rememberCookieName ?? DEFAULT_REMEMBER_COOKIE;
@@ -188,12 +191,7 @@ export class AuthSession<
   }
 
   async login(principal: P, options?: AuthLoginOptions): Promise<void> {
-    const session = Session.current();
-    session.regenerate();
-    const record: StoredIdentity = this.options.retrieveById
-      ? { mode: "id", id: principal.id }
-      : { mode: "principal", principal };
-    session.put(this.sessionKey, record);
+    this.startSessionFor(Session.current(), principal);
     Auth.set(principal);
 
     if (options?.remember) {
@@ -219,6 +217,27 @@ export class AuthSession<
           ...this.options.rememberCookieOptions,
         }),
       );
+    }
+  }
+
+  /** Makes `principal` the user of `session`, under a new session id. */
+  private startSessionFor(session: Session, principal: P): void {
+    const previous = session.get<StoredIdentity>(this.sessionKey);
+    keepTwoFactorOnlyFor(
+      session,
+      principal,
+      previous?.mode === "principal" ? previous.principal?.id : previous?.id,
+    );
+    session.regenerate();
+    const identity: StoredIdentity = this.options.retrieveById
+      ? { mode: "id", id: principal.id }
+      : { mode: "principal", principal };
+    session.put(this.sessionKey, identity);
+    // Session stores find a user's sessions by the default key or by `_user_id`.
+    if (this.sessionKey === DEFAULT_SESSION_KEY) {
+      if (session.has("_user_id")) session.put("_user_id", principal.id);
+    } else if (!session.has(DEFAULT_SESSION_KEY)) {
+      session.put("_user_id", principal.id);
     }
   }
 
@@ -308,11 +327,7 @@ export class AuthSession<
     Auth.set(resolved);
     Current.setRequestAttribute(VIA_REMEMBER_ATTR, true);
     if (session) {
-      session.regenerate();
-      const identity: StoredIdentity = this.options.retrieveById
-        ? { mode: "id", id: resolved.id }
-        : { mode: "principal", principal: resolved };
-      session.put(this.sessionKey, identity);
+      this.startSessionFor(session, resolved);
     }
     return resolved;
   }

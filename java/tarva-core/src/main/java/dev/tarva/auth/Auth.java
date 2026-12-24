@@ -137,6 +137,7 @@ public final class Auth {
     AuthContext ctx = requireSessionContext();
     Session session = Session.current();
     session.regenerate();
+    TwoFactor.beforeLogin(session, user.authIdentifier());
     session.put(SESSION_USER_ID, user.authIdentifier());
     session.put(SESSION_PASSWORD_FP, passwordFingerprint(user.authPassword()));
     session.setUserId(user.authIdentifier());

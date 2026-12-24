@@ -38,6 +38,13 @@ final class DatabasePasswordTokenStoreTest {
         store.put("ada@tarva.dev", new PasswordTokenEntry("hash-2", t2));
         assertThat(store.find("ada@tarva.dev")).isEqualTo(new PasswordTokenEntry("hash-2", t2));
 
+        // Of two requests with the same link, one uses it. An older link uses nothing.
+        PasswordTokenEntry current = new PasswordTokenEntry("hash-2", t2);
+        assertThat(store.consume("ada@tarva.dev", new PasswordTokenEntry("hash-1", t1))).isFalse();
+        assertThat(store.consume("ada@tarva.dev", current)).isTrue();
+        assertThat(store.consume("ada@tarva.dev", current)).isFalse();
+        store.put("ada@tarva.dev", current);
+
         // Delete removes token
         store.delete("ada@tarva.dev");
         assertThat(store.find("ada@tarva.dev")).isNull();

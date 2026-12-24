@@ -265,9 +265,7 @@ import dev.tarva.passport.RequireScopes;
 
 var passportAuth = AuthVia.of(new PassportGuard(passport));
 
-router.group(api -> {
-    api.middleware(passportAuth);
-
+router.middleware(passportAuth).group(api -> {
     api.get("/api/orders", Orders::index)
         .middleware(RequireScopes.any("orders:read", "orders:admin"));
 
@@ -278,9 +276,7 @@ router.group(api -> {
 ```ts TypeScript
 import { passportGuard, requireScopes } from "@tarvajs/security";
 
-router.group((api) => {
-  api.middleware(passportGuard(passport));
-
+router.middleware(passportGuard(passport)).group((api) => {
   api.get("/api/orders", Orders.index)
     .middleware(requireScopes("orders:read"));
 

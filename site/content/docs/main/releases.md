@@ -5,6 +5,15 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
+### Security Fixes (Java & TypeScript, next release)
+- **Two-factor login:** passing the check counted for the session, not the user. Someone who passed it, then logged in as another user in the same session, was not asked for that user's code. The check now belongs to the user who passed it.
+- **SMTP (Java):** `SmtpMailer` did not check that the server's certificate was for `MAIL_HOST`, so someone in between could have read the mail and the password. If sending now fails, use the host name that is on the certificate.
+- **Log out other devices (TypeScript):** `Session.destroyOthers()` did nothing with `RedisSessionStore`, or with an `AuthSession` that has its own `sessionKey`. Sessions saved before the upgrade are found once they are saved again.
+- **Password reset:** two requests at the same moment could both use one link. A custom Java `PasswordTokenStore` should implement `consume` in one atomic step.
+- **Route examples:** several pages set middleware inside `group(...)`, where it protects nothing. If you wrote `web.middleware(...)` as the first line of a group, move it in front: `router.middleware(...).group(...)`.
+- **Password hashes:** Node.js 24.7 and later verify the `argon2id` hashes that Bun makes, so an app can move from Bun to Node.js.
+- `encryptCookies` (TypeScript) leaves `XSRF-TOKEN` readable, as clients such as Axios need.
+
 ### Error Pages for Browsers (Blood)
 - The new `HtmlErrors` layer answers a browser's error with a page, and leaves JSON for other clients and paths under `/api`. Use `ErrorPage.Plain` or a layer of your own for the page. New projects have it; in an older one, add `tarva.ErrorPage.Plain, tarva.HtmlErrors` after `tarva.JsonErrors`. See [Blood](../blood/).
 

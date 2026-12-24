@@ -22,4 +22,9 @@ public final class MemoryPasswordTokenStore implements PasswordTokenStore {
   public void delete(String email) {
     entries.remove(email);
   }
+
+  @Override
+  public boolean consume(String email, PasswordTokenEntry entry) {
+    return entries.remove(email, entry);
+  }
 }

@@ -79,10 +79,10 @@ public record User(
 }
 
 // Register in your web middleware stack after StartSession:
-router.group(web -> {
-    web.middleware(
-        StartSession.INSTANCE,
-        AuthSession.of(userProvider).withUsernameField("email"));
+router.middleware(
+    StartSession.INSTANCE,
+    AuthSession.of(userProvider).withUsernameField("email")
+).group(web -> {
     // ...web routes
 });
 ```
@@ -106,8 +106,7 @@ const auth = new AuthSession<CustomerPrincipal, { email: string; password: strin
   },
 });
 
-router.group((web) => {
-  web.middleware(startSession({ store: sessionStore }));
+router.middleware(startSession({ store: sessionStore })).group((web) => {
   // ...web routes
 });
 ```
@@ -192,14 +191,12 @@ Use `Authenticate` to require a logged-in user and `RedirectIfAuthenticated` to 
 import dev.tarva.auth.Authenticate;
 import dev.tarva.auth.RedirectIfAuthenticated;
 
-router.group(guest -> {
-    guest.middleware(RedirectIfAuthenticated.INSTANCE);
+router.middleware(RedirectIfAuthenticated.INSTANCE).group(guest -> {
     guest.get("/login", LoginController::show).name("login");
     guest.post("/login", LoginController::store);
 });
 
-router.group(app -> {
-    app.middleware(Authenticate.INSTANCE);
+router.middleware(Authenticate.INSTANCE).group(app -> {
     app.get("/dashboard", DashboardController::index).name("dashboard");
     app.post("/logout", LoginController::destroy);
 });
@@ -207,14 +204,12 @@ router.group(app -> {
 ```ts TypeScript
 import { authenticate, redirectIfAuthenticated } from "@tarvajs/security";
 
-router.group((guest) => {
-  guest.middleware(redirectIfAuthenticated(auth, { redirectTo: "/dashboard" }));
+router.middleware(redirectIfAuthenticated(auth, { redirectTo: "/dashboard" })).group((guest) => {
   guest.get("/login", LoginController.show);
   guest.post("/login", LoginController.store);
 });
 
-router.group((protectedRoutes) => {
-  protectedRoutes.middleware(authenticate(auth, { loginUrl: "/login" }));
+router.middleware(authenticate(auth, { loginUrl: "/login" })).group((protectedRoutes) => {
   protectedRoutes.get("/dashboard", DashboardController.index);
   protectedRoutes.post("/logout", LoginController.destroy);
 });
@@ -235,8 +230,7 @@ RequestGuard<ApiClient> apiKeyGuard = request -> {
     return key != null ? apiKeys.findActive(key) : null;
 };
 
-router.group(api -> {
-    api.middleware(AuthVia.of(apiKeyGuard));
+router.middleware(AuthVia.of(apiKeyGuard)).group(api -> {
     api.get("/api/v1/status", StatusController::show);
 });
 ```
@@ -294,7 +288,7 @@ router.post("/login", LoginController.store).middleware(
 Password verification is integrated directly with authentication. See [Encryption & Hashing](../encryption/#password-hashing) for full configuration details:
 
 - **Java 27 (`dev.tarva.hash.Hash` / `Hasher`):** Supports both **bcrypt** (default, `$2b$`) and pure-Java RFC 9106 **Argon2id** (`HASH_DRIVER=argon2id`), automatically offloaded to `Threads.compute(...)` so virtual-thread carriers never block. `Auth.validate(...)` and `Auth.currentPasswordRule()` verify either format seamlessly and auto-rehash on login when parameters change.
-- **TypeScript (`Hasher` in `@tarvajs/security`):** Uses native `Bun.password` (`argon2id`) on Bun and `node:crypto.scrypt` on Node.js, verifying both formats transparently across runtimes.
+- **TypeScript (`Hasher` in `@tarvajs/security`):** Uses native `Bun.password` (`argon2id`) on Bun and `node:crypto.scrypt` on Node.js, verifying both formats on either runtime. Node.js needs 24.7 or later to verify `argon2id`.
 
 ## Password Resets
 
