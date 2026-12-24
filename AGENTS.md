@@ -61,5 +61,6 @@ a generic `Result<T, E>` wrapper into Tarva's core HTTP, ORM, auth, validation, 
 - **Tarva CLI**: `cd cli && go test ./...`
 - **Tarva Blood** (experimental): `cd blood && blood check && blood test`
 - **Coding-agent skills**: after changing a public API, update the shipped guides:
-  `java/tarva-console/.../EmbeddedDocs.java` (Java) and `cli/internal/scaffold/skills/blood.md` (Blood)
+  `java/tarva-console/.../EmbeddedDocs.java` (Java), `cli/internal/scaffold/skills/blood.md` (Blood) and `cli/internal/scaffold/skills/typescript.md` (TypeScript).
+  The generators in `cli/internal/tsgen` write code against the TypeScript API, so check those too
 - **Site**: `cd site && bun scripts/build.ts`

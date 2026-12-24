@@ -82,7 +82,7 @@ Tarva Java is split into focused Gradle artifacts aligned by `dev.tarva:tarva-bo
 
 ## TypeScript Application Layout
 
-Scaffolding a TypeScript project with `tarva new myapp --lang ts` creates a strict ESM project that runs identically on Node.js 22+ and Bun (including Bun AOT single-file executables):
+Scaffolding a TypeScript project with `tarva new myapp --ts` creates a strict ESM project that runs identically on Node.js 22+ and Bun (including Bun AOT single-file executables):
 
 ```text
 myapp/
@@ -91,27 +91,30 @@ myapp/
 ├── .env / .env.example              # Local environment variables & committed template
 ├── .gitignore                       # Ignores node_modules/, dist/, storage/*.db, .env
 ├── storage/                         # Local SQLite databases & file storage (gitignored)
+├── .agents/skills/tarva/SKILL.md    # Guide for coding agents (tarva skills:install updates it)
 ├── src/
-│   ├── app.ts                       # createApp(env) factory (shared by main.ts & tests)
+│   ├── app.ts                       # createApp(env) factory: services, middleware, routes, jobs
 │   ├── main.ts                      # async function main() entry point (Bun AOT safe)
-│   ├── providers/                   # Optional ServiceProvider modules
-│   ├── routes/                      # Modular route registrars (web.ts, api.ts)
-│   ├── middleware/                  # Custom Middleware functions & terminable hooks
-│   ├── requests/                    # defineFormRequest(...) validators
-│   ├── models/                      # defineModel(...) & defineQueries(...)
-│   ├── migrations/                  # Database schema migrations
-│   ├── services/                    # ServiceKey bindings & domain services
-│   └── jobs/                        # Queue jobs & scheduled tasks
+│   ├── console.ts                   # Runs tarva migrate, queue:work, ...: seeders, schedule, commands
+│   ├── database/
+│   │   ├── migrations.ts            # The list of migrations, in order
+│   │   ├── migrations/              # One file for each migration
+│   │   ├── factories/ seeders/      # Made by make:factory and make:seeder
+│   ├── models/ requests/ handlers/  # Made by make:model, make:input and make:handler
+│   └── policies/ jobs/ mail/ ...    # and so on for the other generators
 ├── test/
+│   ├── support.ts                   # testApp(): the app with a migrated database in memory
 │   └── app.test.ts                  # Runs identically on `bun test` and `node --test`
 └── dist/                            # Compiled JS (tsc) or Bun AOT binary output
 ```
 
 ### Key TypeScript Files
 
-- **`src/app.ts`**: Exports `createApp(env: Env = Env.system()): Application`. Keeping app construction in a pure factory lets both `src/main.ts` and `test/*.test.ts` boot isolated instances in parallel with custom `Env.of(...)` values and clocks.
+- **`src/app.ts`**: Exports `async createApp(env: Env = Env.system())`, which opens the database in `DATABASE_URL` and builds the `Application`. Keeping this in a factory lets `src/main.ts`, `src/console.ts` and `test/*.test.ts` start isolated instances with their own `Env.of(...)` values.
 - **`src/main.ts`**: Calls `createApp()`, binds the HTTP server via `await app.serve({ host, port })`, and wires `SIGINT` / `SIGTERM` handlers to `running.close()` and `app.close()`.
 - **`test/`**: Uses `node:test`, `node:assert/strict`, and `@tarva/testing`'s `TestClient` so the exact same test suite runs under both `node --test` and `bun test`.
+
+The app's own files are imported with their real extension, `./app.ts`. Node.js runs TypeScript directly and does not look for `app.ts` when it is asked for `app.js`; `tsc` writes `.js` into the compiled output (`rewriteRelativeImportExtensions`).
 
 :::note Why `async function main()` in TypeScript?
 Bun's `--compile --bytecode` AOT compiler optimizes CommonJS bytecode snapshots and rejects top-level `await`. Wrapping startup in `async function main()` and invoking `void main();` keeps `src/main.ts` compatible across Node.js, Bun, and Bun AOT compilation without changes.
@@ -135,7 +138,7 @@ Tarva TypeScript ships as focused `@tarva/*` packages:
 
 ## Generating Files with the CLI
 
-In Java projects, `tarva-console` provides Laravel-style generators that place files into their conventional packages automatically:
+Laravel-style generators place files where they belong, in Java and TypeScript projects alike. In a Java project:
 
 ```sh
 ./tarva make:handler PostHandler

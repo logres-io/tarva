@@ -107,14 +107,3 @@ func TestRefusalsWriteNothing(t *testing.T) {
 		t.Errorf("left migrations behind: %v", entries)
 	}
 }
-
-func TestNames(t *testing.T) {
-	for in, want := range map[string]string{
-		"Post": "posts", "BlogCategory": "blog_categories", "HTTPLog": "http_logs", "SalesPerson": "sales_people",
-		"Status": "statuses", "Day": "days", "UserData": "user_data", "Box": "boxes",
-	} {
-		if got := plural(snake(in)); got != want {
-			t.Errorf("%s: %s, not %s", in, got, want)
-		}
-	}
-}

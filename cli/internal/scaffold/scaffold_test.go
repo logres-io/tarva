@@ -228,9 +228,36 @@ func TestCreateScaffoldsTypeScriptStarter(t *testing.T) {
 	if !strings.Contains(string(pkg), `"@tarva/runtime"`) || !strings.Contains(string(pkg), `"runtime": "bun"`) {
 		t.Fatalf("package.json missing @tarva/runtime or bun runtime:\n%s", pkg)
 	}
-	for _, rel := range []string{"src/app.ts", "src/main.ts", "test/app.test.ts", "tsconfig.json", ".env"} {
+	for _, rel := range []string{"src/app.ts", "src/main.ts", "test/app.test.ts", "tsconfig.json", ".env", "src/console.ts", "src/database/migrations.ts", "test/support.ts", "storage/.gitignore", skillPath} {
 		if _, err := os.Stat(filepath.Join(dir, rel)); err != nil {
 			t.Fatalf("missing %s: %v", rel, err)
+		}
+	}
+}
+
+func TestTypeScriptStarterForNode(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "node-demo")
+	if _, err := CreateTypeScript(Options{Name: "node-demo", TargetDir: dir, Runtime: "node", Database: "postgres"}); err != nil {
+		t.Fatal(err)
+	}
+	for file, wants := range map[string][]string{
+		"package.json":  {`"postgres": "`, `"@tarva/console"`, "--env-file-if-exists=.env"},
+		"tsconfig.json": {"rewriteRelativeImportExtensions", "erasableSyntaxOnly"},
+		"src/main.ts":   {`from "./app.ts"`}, // Node.js does not look for app.ts under the name app.js
+		"src/app.ts":    {"node-demo Dashboard"},
+		"README.md":     {"node dist/console.js migrate --force"},
+	} {
+		raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(file)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range wants {
+			if !strings.Contains(string(raw), want) {
+				t.Errorf("%s has no %q:\n%s", file, want, raw)
+			}
+		}
+		if strings.Contains(string(raw), "__APP_NAME__") {
+			t.Errorf("%s has a placeholder left", file)
 		}
 	}
 }

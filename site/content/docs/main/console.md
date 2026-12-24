@@ -1,11 +1,11 @@
 ---
 title: Console & CLI
-lead: Unified native Go CLI for Java 27 and TypeScript projects, built-in console commands in both tarva-console and @tarva/console, all 16 Java make:* code generators, custom commands, and TestConsole testing.
+lead: Unified native Go CLI for Java 27 and TypeScript projects, built-in console commands in both tarva-console and @tarva/console, all 16 make:* code generators for both languages, custom commands, and TestConsole testing.
 ---
 
 ## Unified `tarva` CLI
 
-The single native Go binary (`tarva`) detects Java 27 (`build.gradle.kts`) vs TypeScript (`package.json`) projects automatically and forwards any unrecognized command directly to your Java application's `Console` using a cached runtime classpath (so `tarva route:list` or `tarva migrate` starts without invoking Gradle on every run):
+The single native Go binary (`tarva`) detects Java 27 (`build.gradle.kts`) vs TypeScript (`package.json`) projects automatically and forwards any unrecognized command to your application. In Java that is its `Console`, on a cached runtime classpath (so `tarva route:list` or `tarva migrate` starts without invoking Gradle on every run). In TypeScript it is `src/console.ts`, run with Bun or Node.js:
 
 ```sh
 tarva new myapp --datastar              # Scaffold Java 27 or TypeScript (--ts) project
@@ -17,7 +17,7 @@ tarva build --target=bun-aot            # TypeScript: standalone compiled Bun ex
 tarva doctor                            # Inspect JDK 27, Bun, Node, Gradle & classpath cache
 tarva jdk [--install]                   # Show or auto-install cached Eclipse Temurin 27
 tarva cache:clear                       # Invalidate the cached Java runtime classpath
-tarva <command> [options]               # Run any Java Console command directly
+tarva <command> [options]               # Run any console command of your app
 ```
 
 Every Java project also includes `./tarva` and `./artisan` POSIX shims that delegate to `tarva` on `PATH` (or fall back to `./gradlew run --args=...`).
@@ -69,7 +69,7 @@ Both stacks ship a full operational CLI kernel:
 | `wayfinder:generate` | `--out`, `--stdout` | Generate typed TypeScript route URL helpers (default `resources/js/wayfinder/routes.ts`) |
 | `openapi:generate` | `--out`, `--version=1.0.0`, `--stdout` | Generate an OpenAPI 3.1.0 JSON spec (default `openapi.json`) |
 | `docs [topic]` | `-s` / `--search <query>` | Browse or search Tarva's embedded reference docs offline |
-| `skills:install` | `--dir` | Install Tarva's coding-agent `SKILL.md` into `.agents/skills/tarva/SKILL.md`. In a [Tarva Blood](../blood/) project the CLI installs a guide for Blood |
+| `skills:install` | `--dir` | Install Tarva's coding-agent `SKILL.md` into `.agents/skills/tarva/SKILL.md`. In a TypeScript or [Tarva Blood](../blood/) project the CLI installs a guide for that language |
 
 :::note TypeScript CLI & Programmatic Codegen
 In TypeScript projects, `@tarva/console` runs `wayfinder:generate`, `openapi:generate`, `route:list`, `down`/`up`, `migrate*`, `db:seed`, `queue:*`, and `schedule:*` directly via `ConsoleApplication`. You can also invoke `WayfinderGenerator.generate(app.routes())` and `OpenApiGenerator.generate(app.routes(), { title, version })` from `@tarva/async` directly in build scripts.
@@ -97,6 +97,23 @@ All 16 generators accept `--force` to overwrite existing files and automatically
 | `make:seeder <Name>` | `--force` | Database seeder class |
 | `make:queries <Name>` | `--force` | `@SqlQueries` compile-time checked SQL interface |
 | `make:provider <Name>` | `--force` | `ServiceProvider` class |
+
+### Generators in TypeScript projects
+
+The same 16 generators work in TypeScript projects, where the `tarva` CLI writes the files itself. They go into `src/` by kind, such as `src/models/post.ts`, and tests into `test/`. The differences:
+
+- `make:model` takes fields, and with `-m`, `-r`, `-p` or `-a` also writes a migration, form request and policy for them. The types are `string`, `text`, `int`, `decimal`, `bool` and `timestamp`.
+- `make:migration` adds the migration to `src/database/migrations.ts`, and `make:seeder` and `make:command` add theirs to `src/console.ts`, above the `// tarva:...` comments there. For the rest, the generator prints the line to add.
+- A new form request and policy refuse everyone until you say who is allowed.
+- `make:input` has no `--query`: `defineFormRequest` reads the query string as well.
+
+```sh
+tarva make:model Invoice number total:decimal paid:bool due_at:timestamp --all
+tarva make:handler Invoices --resource --model=Invoice
+tarva migrate
+```
+
+### Examples in Java
 
 ```sh
 # Generate a @Model with migration, StoreInvoice input, and policy in one command:

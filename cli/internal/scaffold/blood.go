@@ -111,11 +111,15 @@ const skillPath = ".agents/skills/tarva/SKILL.md"
 // InstallBloodSkill writes the guide for coding agents into a Blood project, over an older copy, and
 // returns its path in the project.
 func InstallBloodSkill(dir string) (string, error) {
+	return installSkill(dir, bloodSkill)
+}
+
+func installSkill(dir, skill string) (string, error) {
 	full := filepath.Join(dir, filepath.FromSlash(skillPath))
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return "", err
 	}
-	return skillPath, os.WriteFile(full, []byte(bloodSkill), 0o644)
+	return skillPath, os.WriteFile(full, []byte(skill), 0o644)
 }
 
 func bloodPackage(url, rev string) string {

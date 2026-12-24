@@ -12,6 +12,14 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 - **Upgrade:** `DatabaseWorkflowStore.ensureTable()` adds the new columns. Stop servers with the older version first. A `WorkflowStore` of your own must implement the new `save`, which checks the version, and `findAbandoned`.
 - `Schema.hasColumn(table, column)` is new in TypeScript.
 
+### Console, Generators and a Working Starter (TypeScript)
+- `tarva migrate`, `db:seed`, `queue:work`, `route:list` and the other commands now work in TypeScript projects. They run `src/console.ts`, which new projects have. To add it to an older project, see [Project Structure](../structure/).
+- All 16 `make:*` generators work in TypeScript projects, and `tarva skills:install` installs a guide for coding agents. See [Console](../console/).
+- New projects have a database, migrations and a queue set up, with a test helper that gives each test its own database. On Node.js they now start: before, `tarva dev` and `tarva test` could not find the app's own files. Use Node.js 22.18 or later.
+- **Fixed:** `queue:work` and `schedule:work` stopped as soon as there was nothing to do. They now wait for work until they are told to stop.
+- **Fixed:** console commands and seeders run inside the app, so they can use `DB`, models and other services.
+- **Fixed:** stopping `tarva dev` on Node.js could leave the server running and its port taken.
+
 ### MySQL and PostgreSQL Fixes (TypeScript)
 - MySQL works: before, it refused the dates that migrations, models with timestamps or soft deletes, failed jobs, batches, notifications and feature flags wrote. `DATETIME` columns hold UTC. With `mysql2`, dates are now also read as UTC and not in the server's own time zone.
 - On PostgreSQL, feature flags can be stored, and the dates of failed jobs and batches come back as ISO strings.

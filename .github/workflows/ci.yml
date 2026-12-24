@@ -86,6 +86,26 @@ jobs:
           pnpm run typecheck
           pnpm run test:bun
           pnpm run test:node
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: cli/go.mod
+          cache: false
+      - name: Create, check & test a new project on Bun and Node
+        run: |
+          (cd cli && go build -o "$RUNNER_TEMP/tarva" ./cmd/tarva)
+          for runtime in bun node; do
+            cd "$RUNNER_TEMP"
+            ./tarva new "app-$runtime" --ts --runtime=$runtime --tarva-dir="$GITHUB_WORKSPACE"
+            cd "app-$runtime"
+            if [ $runtime = bun ]; then bun install; else npm install --no-audit --no-fund; fi
+            ../tarva make:model Post title views:int live:bool -a
+            ../tarva make:handler Posts -r --model=Post
+            ../tarva make:factory Post
+            ../tarva make:test Home
+            npx tsc --noEmit
+            ../tarva test
+            ../tarva migrate
+          done
 
   blood:
     name: Tarva Blood (experimental)

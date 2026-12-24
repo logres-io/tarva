@@ -121,7 +121,7 @@ Status of `@tarva/*` TypeScript packages (Node.js + Bun) measured against Larave
 | Reverb WebSocket server (`@tarva/runtime-*`) | Done | Zero-dep Reverb/Pusher Protocol v7 WebSocket server (`ReverbHub`, `createReverbServer`, `/app/{appKey}`) on both Bun (`Bun.serve`) and Node.js (RFC 6455 upgrade) |
 | Social OAuth (Socialite) (`@tarva/security`) | Done | `OAuthManager`, `OAuthDriver`, `GitHubProvider`, `GoogleProvider`, `GenericOAuthProvider` (state + PKCE S256), `OAuthFake` (strictly separate from Enterprise OIDC) |
 | Vite integration (`@tarva/ui`) | Done | `Vite` helper (HMR `public/hot`, manifest asset tags + preloads + SRI + CSP nonce + `version()` for Inertia) |
-| TypeScript Console CLI (`@tarva/console`) | Done | `ConsoleApplication`, `ConsoleKernel`, `TestConsole`, and all 18 built-in operational commands (`about`, `key:generate`, `route:list`, `wayfinder:generate`, `openapi:generate`, `down`, `up`, `migrate`, `migrate:status`, `migrate:fresh`, `db:seed`, `queue:work`, `queue:failed`, `queue:retry`, `queue:flush`, `schedule:run`, `schedule:list`, `schedule:work`). *Minor remaining:* `make:*` TS code generators |
+| TypeScript Console CLI (`@tarva/console`) | Done | `ConsoleApplication`, `ConsoleKernel`, `TestConsole`, and all 18 built-in operational commands (`about`, `key:generate`, `route:list`, `wayfinder:generate`, `openapi:generate`, `down`, `up`, `migrate`, `migrate:status`, `migrate:fresh`, `db:seed`, `queue:work`, `queue:failed`, `queue:retry`, `queue:flush`, `schedule:run`, `schedule:list`, `schedule:work`). Run by the `tarva` CLI through `src/console.ts`, with 16 `make:*` generators and `skills:install` in the CLI |
 
 ## Deliberate differences
 

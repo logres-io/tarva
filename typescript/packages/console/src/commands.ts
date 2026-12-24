@@ -163,6 +163,7 @@ function updateEnvAppKey(content: string, key: string, force: boolean): string |
   return out.join("\n");
 }
 
+/** Not `unref`ed: between jobs, this timer is all that keeps a worker process alive. */
 function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return Promise.resolve();
   return new Promise((resolve) => {
@@ -174,7 +175,6 @@ function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
       signal?.removeEventListener("abort", onAbort);
       resolve();
     }, Math.max(1, ms));
-    timer.unref?.();
     signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
