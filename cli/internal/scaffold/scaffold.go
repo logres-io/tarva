@@ -3,9 +3,7 @@ package scaffold
 import (
 	"crypto/rand"
 	"encoding/base64"
-	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -212,6 +210,10 @@ func Create(opts Options) (*Result, error) {
 		}
 	}
 
+	if err := addGradleWrapper(files); err != nil {
+		return nil, err
+	}
+
 	var written []string
 	for rel, content := range files {
 		full := filepath.Join(absDir, rel)
@@ -219,19 +221,13 @@ func Create(opts Options) (*Result, error) {
 			return nil, err
 		}
 		mode := os.FileMode(0o644)
-		if rel == "artisan" || rel == "tarva" {
+		if rel == "artisan" || rel == "tarva" || rel == "gradlew" {
 			mode = 0o755
 		}
 		if err := os.WriteFile(full, []byte(content), mode); err != nil {
 			return nil, err
 		}
 		written = append(written, rel)
-	}
-
-	if tarvaAbs != "" {
-		if err := copyGradleWrapper(tarvaAbs, absDir); err != nil {
-			return nil, err
-		}
 	}
 
 	return &Result{
@@ -241,50 +237,6 @@ func Create(opts Options) (*Result, error) {
 		AppKey:      appKey,
 		Files:       written,
 	}, nil
-}
-
-func copyGradleWrapper(srcRoot, dstRoot string) error {
-	wrapperFiles := []string{
-		"gradlew",
-		"gradlew.bat",
-		filepath.Join("gradle", "wrapper", "gradle-wrapper.jar"),
-		filepath.Join("gradle", "wrapper", "gradle-wrapper.properties"),
-	}
-	for _, rel := range wrapperFiles {
-		src := filepath.Join(srcRoot, rel)
-		info, err := os.Stat(src)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			return err
-		}
-		dst := filepath.Join(dstRoot, rel)
-		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-			return err
-		}
-		if err := copyFile(src, dst, info.Mode()); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func copyFile(src, dst string, mode os.FileMode) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		return err
-	}
-	return out.Close()
 }
 
 func titleCase(name string) string {

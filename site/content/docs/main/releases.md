@@ -5,6 +5,9 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
+### Gradle Wrapper in New Projects (Java, next release)
+- **Fixed:** `tarva new` now adds the Gradle 9.2 wrapper to Java projects, so `tarva dev` and `tarva test` work without Gradle installed. In a project made with 0.8.0 or earlier, run `gradle wrapper --gradle-version 9.2.0` once, or copy `gradlew`, `gradlew.bat` and `gradle/wrapper/` from a new project.
+
 ### Durable Workflows on Several Servers (Java & TypeScript, v0.8.0)
 - Servers that share a workflow store no longer overwrite each other. Before, a signal could be lost while another server ran the workflow, two servers could run the same step, and a workflow cancelled during a step could go on to complete. One server now holds a renewable lease on a workflow, and `resumeDueTimers()` also takes over from servers that stopped. See [Durable Workflows](../workflows/).
 - A step is not repeated because saving its result failed, and a signal that is sent again no longer changes what a replay sees (Java).
