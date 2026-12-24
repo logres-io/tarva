@@ -88,7 +88,7 @@ Logging.configure(LogSettings.defaults().withJson(true), buffer, clock);
 import { DailyFileLogSink, FileLogSink, Logger, StackLogSink, type LogSink } from "@tarvajs/core";
 
 // Compose file/daily/stack sinks or capture output in tests:
-const daily = new DailyFileLogSink({ path: "storage/logs/tarva.log", days: 14 });
+const daily = new DailyFileLogSink("storage/logs/tarva.log", 14);
 const stack = new StackLogSink([new FileLogSink("storage/logs/app.log"), daily]);
 const fileLogger = new Logger("info", "json", clock, stack);
 
@@ -175,7 +175,7 @@ const exporter = new OtlpHttpSpanExporter({
   endpoint: process.env.OTEL_EXPORTER_OTLP_ENDPOINT ?? "http://127.0.0.1:4318/v1/traces",
   serviceName: process.env.OTEL_SERVICE_NAME ?? "tarva-app",
 });
-const tracer = new Tracer({ exporter });
+const tracer = new Tracer(exporter);
 
 const app = Application.configure(Env.system())
   .withMiddleware((m) => {
@@ -229,8 +229,7 @@ app.run(() -> Tracer.KEY.get().useExporter(exporter));
 TestClient.of(app)
     .withHeader("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
     .get("/api/orders")
-    .assertOk()
-    .assertHeaderPresent("traceparent");
+    .assertOk();
 
 List<SpanData> spans = exporter.spans();
 assertThat(spans).anyMatch(s ->

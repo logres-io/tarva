@@ -33,11 +33,11 @@ List<PostSummary> rows = DB.table("posts")
 ```ts TypeScript
 import { DB } from "@tarvajs/database";
 
-interface PostSummary {
+type PostSummary = {
   id: number;
   title: string;
   views: number;
-}
+};
 
 const rows = await DB.table<PostSummary>("posts")
   .select("id", "title", "views")
@@ -473,7 +473,7 @@ Query q = DB.table("orders")
 // Inspect compiled SQL & bound args without running the query:
 Sql compiled = q.toSql(); // also: toInsertSql(...), toUpdateSql(...), toDeleteSql()
 String sql = compiled.sql();
-Object[] args = compiled.args();
+List<Object> args = compiled.args();
 
 // Raw expression inside an update value:
 DB.table("posts").whereEq("id", 1L).update(Values.of("votes", DB.raw("votes + ?", 1)));

@@ -89,8 +89,9 @@ const primaryDb = await openDatabase(process.env.DATABASE_URL ?? "sqlite:databas
 const manager = new DatabaseManager(primaryDb);
 
 const app = Application.configure()
-  .withServices((services) => {
-    services.singleton(DB_KEY, manager);
+  .withServices(DB_KEY, (ctx) => {
+    ctx.onClose(() => manager.close());
+    return manager;
   })
   .build();
 ```

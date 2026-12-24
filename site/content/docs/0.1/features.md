@@ -37,7 +37,7 @@ const memoryFeatures = new FeatureManager();
 // Persistent SQL store (creates "tarva_features" table if missing):
 const store = new DatabaseFeatureStore(db);
 await store.ensureTable();
-const features = new FeatureManager({ store });
+const features = new FeatureManager(store);
 ```
 :::
 

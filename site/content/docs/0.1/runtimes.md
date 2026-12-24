@@ -52,13 +52,13 @@ const app = Application.configure()
         const zlib = require("node:zlib");
         const out = zlib.gzipSync(new Uint8Array(buf));
         const ab = out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
-        return ctx.transfer(ab, [ab]); // Zero-copy transferable ArrayBuffer return
+        return ctx.transfer(ab as ArrayBuffer, [ab]); // Zero-copy transferable ArrayBuffer return
       },
     },
   })
   .withRouting((r) => {
     r.post("/compress", async (req) => {
-      const ab = req.body.buffer.slice(req.body.byteOffset, req.body.byteOffset + req.body.byteLength);
+      const ab = new Uint8Array(req.body).buffer; // a copy that can be transferred
       const gz = await Cpu.exec<ArrayBuffer, ArrayBuffer>("compress", ab, {
         transfer: [ab],   // Zero-copy input transfer (detaches caller buffer)
         timeoutMs: 5_000, // Terminates & replaces hung worker on timeout (504)

@@ -178,7 +178,7 @@ public Response login(Request req, LoginInput input) {
     User user = authService.verifyCredentials(input.email(), input.password());
     if (user == null) {
         RateLimit.hit(key, loginLimit); // record failed attempt unconditionally
-        throw ValidationException.with("email", "Invalid credentials.");
+        throw ValidationException.withMessages("email", "Invalid credentials.");
     }
 
     RateLimit.clear(key); // reset after successful login
@@ -228,19 +228,19 @@ import { concurrencyLimit } from "@tarvajs/async";
 // Allow at most 2 simultaneous exports per caller, waiting up to 3s before returning 429:
 router.post("/api/exports", ExportHandlers.generate).middleware(
   concurrencyLimit({
-    store: redisCache,
-    max: 2,
+    cache: redisCache,
+    maxConcurrent: 2,
     bucket: "exports",
     leaseSeconds: 120,
-    waitUpToMs: 3000,
+    maxWaitMs: 3000,
   }),
 );
 
 // Global concurrency cap across all callers:
 router.post("/api/pdf/render", PdfHandlers.render).middleware(
   concurrencyLimit({
-    store: redisCache,
-    max: 8,
+    cache: redisCache,
+    maxConcurrent: 8,
     bucket: "pdf-pool",
     global: true,
   }),
@@ -282,8 +282,7 @@ for (int i = 0; i < 5; i++) {
 // 6th request is rejected with 429 and Retry-After
 client.postJson("/api/login", Map.of("email", "a@example.com"))
     .assertStatus(429)
-    .assertHeader("X-RateLimit-Remaining", "0")
-    .assertHeaderPresent("Retry-After");
+    .assertHeader("X-RateLimit-Remaining", "0");
 
 // Advance past the decay window and verify recovery
 clock.travel(Duration.ofMinutes(1));

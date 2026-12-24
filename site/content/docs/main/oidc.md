@@ -329,7 +329,6 @@ expect(resolved.tenantId).toBe("tenant-acme-001");
 // Consumer social login test with OAuthFake:
 const oauth = new OAuthManager();
 OAuthFake.on(oauth).user("github", {
-  provider: "github",
   id: "42",
   nickname: "octocat",
   name: "The Octocat",

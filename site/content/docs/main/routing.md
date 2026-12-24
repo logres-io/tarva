@@ -336,7 +336,7 @@ String url = UNSUBSCRIBE.temporarySignedUrl(Duration.ofHours(24), user.id());
 
 // Manual verification inside a handler:
 if (!Urls.hasValidSignature(request)) {
-    throw HttpException.forbidden("Link expired.");
+    throw new HttpException(403, "Link expired.");
 }
 ```
 
@@ -363,7 +363,7 @@ router
   .post("/api/exports", createExport)
   .middleware(
     throttle({ cache, maxAttempts: 10, decaySeconds: 60 }),
-    concurrencyLimit({ store: cache, max: 2, bucket: "exports" }),
+    concurrencyLimit({ cache, maxConcurrent: 2, bucket: "exports" }),
   )
   .maxBodyBytes(512 * 1024); // 512 KB cap -> 413 if exceeded
 ```

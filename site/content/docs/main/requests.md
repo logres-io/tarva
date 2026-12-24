@@ -186,13 +186,13 @@ router.post("/profile/avatar", req -> {
 ```
 ```ts TypeScript
 import { TarvaResponse, UploadedFile } from "@tarvajs/core";
-import { FileRules, validate } from "@tarvajs/security";
+import { FileRules, Rules, validateAsync } from "@tarvajs/security";
 
 router
   .post("/profile/avatar", async (req) => {
-    const { avatar } = validate(
+    const { avatar } = await validateAsync(
       { avatar: req.file("avatar") },
-      { avatar: [FileRules.image(), FileRules.mimes(["png", "jpg", "webp"]), FileRules.maxBytes(2 * 1024 * 1024)] },
+      { avatar: Rules.pipe<UploadedFile>(FileRules.image(), FileRules.mimes(["png", "jpg", "webp"]), FileRules.maxBytes(2 * 1024 * 1024)) },
     );
 
     const storedPath = await avatar.store(storageDisk, "avatars");

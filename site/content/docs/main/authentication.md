@@ -297,6 +297,19 @@ Tarva stores password-reset tokens as **SHA-256 hashes** at rest and enforces si
 - **Java 27 (`PasswordBroker`):** Default 60-minute lifetime and 60-second per-email throttle. `createResetUrl(...)` generates a URL for the named route `password.reset` (`{token}` + `?email=...`) and returns `null` if the email does not exist or was recently throttled—preventing account enumeration. `resetPassword(...)` validates, consumes the token, updates the hashed password, and clears the user's remember token.
 - **TypeScript (`PasswordBroker` + `DatabasePasswordTokenStore` / `MemoryPasswordTokenStore`):** Manages single-use SHA-256 token creation (`sendResetLink(email)`), verification, and atomic reset (`reset({ email, token, password })`), returning Laravel-compatible statuses (`PasswordBroker.RESET_LINK_SENT`, `PASSWORD_RESET`, `INVALID_USER`, `INVALID_TOKEN`).
 
+:::warning
+In Java, `PasswordBroker` keeps its tokens in memory by default: reset links stop working after a restart, and on another server. In production, keep them in the database, in the table that `DatabasePasswordTokenStore.createTable()` makes in a migration:
+
+```java Java 27
+builder.withServices(PasswordBroker.KEY, ctx -> PasswordBroker.of(
+    new DatabasePasswordTokenStore(),
+    ctx.service(Hasher.KEY),
+    ctx.clock(),
+    Duration.ofMinutes(60),    // lifetime of a link
+    Duration.ofSeconds(60)));  // wait between two links
+```
+:::
+
 :::tabs
 ```java Java 27
 import dev.tarva.auth.PasswordBroker;

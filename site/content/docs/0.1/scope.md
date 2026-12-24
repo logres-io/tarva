@@ -197,7 +197,7 @@ test("charges customer using fake billing", async () => {
   const fake = new FakeBillingService();
   const restore = app.swap(BILLING, fake);
   try {
-    (await TestClient.of(app).post("/checkout", { plan: "pro" })).assertOk();
+    (await TestClient.of(app).postJson("/checkout", { plan: "pro" })).assertOk();
   } finally {
     restore(); // Original BILLING binding is restored automatically.
   }

@@ -38,13 +38,19 @@ Application app = Application.configure(Env.load(Path.of("").toAbsolutePath()))
 ```
 ```ts TypeScript
 import { Application, Env, securityHeaders } from "@tarvajs/core";
-import { defaultServer } from "@tarvajs/runtime";
+import { DB_KEY, DatabaseManager } from "@tarvajs/database";
+import { defaultServer, openDatabase } from "@tarvajs/runtime";
 import { authenticate } from "@tarvajs/security";
+
+const db = await openDatabase(process.env.DATABASE_URL!);
 
 const app = Application.configure(Env.system())
   .withProvider(new BillingServiceProvider())
-  .withServices(Database.KEY, (ctx) => Database.boot(ctx))
-  .withServices(Services.KEY, (ctx) => Services.boot(ctx))
+  .withServices(DB_KEY, (ctx) => {
+    ctx.onClose(() => db.close());
+    return new DatabaseManager(db);
+  })
+  .withServices(BILLING_KEY, bootBilling)
   .withMiddleware((m) => {
     m.append(securityHeaders());
     m.alias("auth", authenticate());
@@ -149,8 +155,7 @@ app.background(() -> sendWeeklyDigest());
 ```ts TypeScript
 // Run synchronous or async work with Application + all ServiceKeys bound
 const processed = await app.call(async () => {
-  const db = Database.KEY.get();
-  return syncInvoices(db);
+  return syncInvoices(DB.current());
 });
 ```
 :::

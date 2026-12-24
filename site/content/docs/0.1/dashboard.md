@@ -227,7 +227,7 @@ String result = Tracer.KEY.get().inSpan("billing.charge", SpanKind.CLIENT, () ->
 import { Tracer } from "@tarvajs/async";
 
 const tracer = new Tracer();
-router.use(tracer.middleware());
+Application.configure(env).withMiddleware((m) => m.append(tracer.middleware()));
 ```
 :::
 
@@ -253,7 +253,7 @@ MemorySpanExporter spanStore = new MemorySpanExporter();
 TarvaDashboard.builder()
     .prefix("/_tarva")
     .authorize(req -> "true".equals(req.header("X-Ops-Authorized")) || Auth.check())
-    .probe("database", () -> DB.scalar("SELECT 1", Integer.class))
+    .probe("database", () -> DB.selectOne(Long.class, "select 1"))
     .traces(spanStore)
     .build()
     .routes(router);

@@ -24,6 +24,7 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ### Scheduler (Java & TypeScript, next release)
 - **TypeScript:** a failing task no longer stops the other tasks or `schedule:work`. Tasks run at the start of each minute, so none is skipped when another takes longer than a minute. `withoutOverlapping()` works without a cache within one process; before, it did nothing.
+- **TypeScript:** new helpers, as in Java: `everyTwoMinutes`, `everyThreeMinutes`, `everyFourMinutes`, `hourlyAt`, `everyTwoHours`, `everyThreeHours`, `everyFourHours`, `everySixHours`, `twiceDaily`, `monthlyOn`, `quarterly`, `yearly` and `dailyAt("08:30")`. `schedule:work` also takes `--max-ticks`.
 - **Java:** `schedule.exec(name, command, process -> process.timeout(...))` sets a time limit other than 60 seconds. See [Scheduling](../scheduling/).
 
 ### Several Servers on One Database (Java & TypeScript, next release)

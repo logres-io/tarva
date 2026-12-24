@@ -1413,6 +1413,12 @@ export class ProcessFake {
     return this;
   }
 
+  assertNotRan(
+    commandOrPredicate: string | ((command: string, args: readonly string[]) => boolean),
+  ): this {
+    return this.assertRanTimes(commandOrPredicate, 0);
+  }
+
   assertRanTimes(
     commandOrPredicate: string | ((command: string, args: readonly string[]) => boolean),
     times: number,

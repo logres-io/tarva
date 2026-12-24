@@ -231,17 +231,18 @@ UploadedFile avatar = FileRules.file()
     .validateOrThrow("avatar", req.file("avatar"));
 ```
 ```ts TypeScript
-import { FileRules, validate } from "@tarvajs/security";
+import type { UploadedFile } from "@tarvajs/core";
+import { FileRules, Rules, validateAsync } from "@tarvajs/security";
 
-const { avatar } = validate(
+const { avatar } = await validateAsync(
   { avatar: req.file("avatar") },
   {
-    avatar: [
+    avatar: Rules.pipe<UploadedFile>(
       FileRules.file(),
       FileRules.image(),
       FileRules.mimes(["png", "jpg", "webp"]),
       FileRules.maxBytes(2 * 1024 * 1024),
-    ],
+    ),
   },
 );
 ```
