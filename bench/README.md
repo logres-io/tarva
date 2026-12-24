@@ -103,7 +103,7 @@ does not.
 | `apps/tarva-ts` | The Tarva TypeScript app, built by `bench-build.sh` for Node, Bun, Bun AOT and, as an experiment, [Perry](https://perryts.com). `docker/tarva-ts-node-http.json` is Node without uWebSockets.js, the same HTTP path as Perry |
 | `apps/seroni-go`, `apps/seroni-java`, `apps/seroni-rust`, `apps/seroni-ts` | The same routes on [Seroni](https://seroni.logres.io) |
 | `apps/tarva-blood` | Builds `blood/apps/posts`, the experimental Blood port: `bench.json` on the Mac, `docker/tarva-blood.json` for the pinned run |
-| `gcp/` | The same run on a Google Cloud VM with local NVMe storage: `GCP_PROJECT=... ./run-gcp-bench.sh`; results in `results/gcp-*` |
+| `gcp/` | The same run on a Google Cloud VM with local NVMe storage: `GCP_PROJECT=... ./run-gcp-bench.sh`; results in `results/gcp-*`. `run-gcp-ts.sh {arm64\|amd64}` measures only the TypeScript apps, into `typescript/` in the same folder |
 | `apps/laravel-go`, `apps/laravel-rust`, `apps/laravel-php` | `laravel new` apps plus the six routes |
 | `docker/` | The pinned run: one manifest per app, the Dockerfiles for the Rust and PHP images and the helper image, and `build.sh`, which builds the three stock apps' images (`apps/tarva/bench-build.sh` builds Tarva's; `build.sh seroni` and the `apps/seroni-*` scripts build Seroni's from a checkout beside this one) |
 | `harness/` | The harness (Go, no dependencies) and its `wrk` scripts |

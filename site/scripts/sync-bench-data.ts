@@ -233,8 +233,11 @@ const archs = [
   },
 ];
 
+const TYPESCRIPT_RUN_DATE = "2026-12-24";
+
 const meta = {
   runDate: "2026-12-23",
+  typescriptRunDate: TYPESCRIPT_RUN_DATE,
   host: archs[0]!.host,
   load: "wrk -t4 -c64 -d8s --latency after 10s warmup · HTTP_WORKERS=auto (SO_REUSEPORT) on TS · GOGC=400 GOMEMLIMIT=256MiB on Go · 0 errors across every reported run",
 };
@@ -254,16 +257,23 @@ const routes = [
   { id: "echo", label: "GET /api/echo/{name}/{n}", short: "Route Params", desc: "Regex-constrained path parameters, zero database calls" },
 ];
 
+/** The last full run, then the TypeScript apps measured after it (`run-gcp-ts.sh`), which replace theirs. */
+function tierFiles(dir: string, cpus: number): string[] {
+  const later = `bench/results/${dir}/typescript/linux-${cpus}cpu/results.json`;
+  const full = `bench/results/${dir}/linux-${cpus}cpu/results.json`;
+  return existsSync(path.join(REPO_ROOT, later)) ? [full, later] : [full];
+}
+
 const byArch = {
   arm64: {
-    "4": extractTier(["bench/results/gcp-linux-arm64-nvme/linux-4cpu/results.json"]),
-    "2": extractTier(["bench/results/gcp-linux-arm64-nvme/linux-2cpu/results.json"]),
-    "1": extractTier(["bench/results/gcp-linux-arm64-nvme/linux-1cpu/results.json"]),
+    "4": extractTier(tierFiles("gcp-linux-arm64-nvme", 4)),
+    "2": extractTier(tierFiles("gcp-linux-arm64-nvme", 2)),
+    "1": extractTier(tierFiles("gcp-linux-arm64-nvme", 1)),
   },
   amd64: {
-    "4": extractTier(["bench/results/gcp-linux-nvme/linux-4cpu/results.json"]),
-    "2": extractTier(["bench/results/gcp-linux-nvme/linux-2cpu/results.json"]),
-    "1": extractTier(["bench/results/gcp-linux-nvme/linux-1cpu/results.json"]),
+    "4": extractTier(tierFiles("gcp-linux-nvme", 4)),
+    "2": extractTier(tierFiles("gcp-linux-nvme", 2)),
+    "1": extractTier(tierFiles("gcp-linux-nvme", 1)),
   },
 };
 
@@ -287,6 +297,25 @@ const seroniByArch = {
   },
 };
 
+// `--seroni-typescript` changes only Seroni's TypeScript apps in the other repositories' data, and keeps the rest.
+if (process.argv.includes("--seroni-typescript")) {
+  for (const outPath of [SERONI_DOCS_OUT_PATH, SERONI_WEB_OUT_PATH, LOGRES_SERONI_WEB_OUT_PATH]) {
+    const data = JSON.parse(readFileSync(outPath, "utf8"));
+    for (const arch of ["arm64", "amd64"] as const) {
+      for (const tier of ["4", "2", "1"] as const) {
+        data.byArch[arch][tier] = data.byArch[arch][tier].map(
+          (app: { id: string }) =>
+            (app.id.startsWith("seroni-ts-") && seroniByArch[arch][tier].find((a) => a.id === app.id)) || app,
+        );
+      }
+    }
+    data.byTier = data.byArch[data.defaultArch];
+    data.meta.typescriptRunDate = TYPESCRIPT_RUN_DATE;
+    writeFileSync(outPath, JSON.stringify(data, null, 2) + "\n");
+    console.log("Updated Seroni TypeScript ->", outPath);
+  }
+}
+
 const seroniOnlyDataset = {
   meta,
   defaultArch,
@@ -298,7 +327,7 @@ const seroniOnlyDataset = {
 };
 
 // `--tarva-only` updates this site and leaves the Seroni data in the other repositories alone.
-const seroniOutPaths = process.argv.includes("--tarva-only")
+const seroniOutPaths = ["--tarva-only", "--seroni-typescript"].some((flag) => process.argv.includes(flag))
   ? []
   : [SERONI_DOCS_OUT_PATH, SERONI_WEB_OUT_PATH, LOGRES_SERONI_WEB_OUT_PATH];
 for (const outPath of seroniOutPaths) {
