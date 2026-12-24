@@ -97,6 +97,41 @@ for (const [name, url] of Object.entries(urls)) {
         assert.equal((await posts.findOrFail(post.id, db)).title, "newer");
       }));
 
+    it("reads every row once when paging by a time with microseconds", () =>
+      withDb(async (db) => {
+        const [type, second] = { sqlite: ["TEXT", ""], mysql: ["DATETIME(6)", ""], postgres: ["TIMESTAMPTZ", "+00"] }[db.dialect]!;
+        await db.execute(`CREATE TABLE live_posts (id INTEGER PRIMARY KEY, title VARCHAR(20), published_at ${type})`);
+        const ids = Array.from({ length: 25 }, (_, i) => i + 1);
+        for (const id of ids) {
+          // 100 microseconds apart, so ten rows share each millisecond; no parameter, as postgres.js would round it
+          const at = `2026-07-01 12:30:45.${String(id * 100).padStart(6, "0")}${second}`;
+          await db.execute(`INSERT INTO live_posts (id, title, published_at) VALUES (${id}, 't', '${at}')`);
+        }
+        const posts = defineModel<Post>({ table: "live_posts", casts: { published_at: "date" } });
+        for (const query of [() => db.table<Post>("live_posts"), () => posts.query(db)]) {
+          for (const direction of ["asc", "desc"] as const) {
+            const seen: number[] = [];
+            let cursor: string | null = null;
+            do {
+              const page = await query().cursorPaginate(4, cursor, "published_at", direction);
+              seen.push(...page.data.map((row) => row.id));
+              assert.deepEqual(Object.keys(page.data[0]!).sort(), ["id", "published_at", "title"]);
+              cursor = page.nextCursor;
+            } while (cursor && seen.length < 100);
+            assert.deepEqual(seen, direction === "asc" ? ids : [...ids].reverse());
+          }
+          const chunks: number[] = [];
+          await query().chunkById(4, (rows) => {
+            chunks.push(...rows.map((row) => row.id));
+            return chunks.length < 100;
+          }, "live_posts.published_at");
+          assert.deepEqual(chunks, ids);
+        }
+        // a cursor made by an earlier version
+        const old = Buffer.from(JSON.stringify({ v: 20 })).toString("base64url");
+        assert.equal((await db.table<Post>("live_posts").cursorPaginate(9, old)).data.length, 5);
+      }));
+
     it("stores failed jobs, batches, notifications, feature flags and cache entries", () =>
       withDb(async (db) => {
         const queue = new DatabaseQueueDriver(db);

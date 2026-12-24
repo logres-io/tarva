@@ -32,6 +32,17 @@ interface RawSelectClause {
   readonly params: readonly SqlValue[];
 }
 
+/** Where a page ended: the value of its order column. */
+interface PagePosition {
+  readonly value: SqlValue;
+  /** `value` is the database's own text of a time, which a `Date` would round to milliseconds. */
+  readonly exact: boolean;
+}
+
+/** The hidden column with that text. */
+const POSITION_COLUMN = "tarva_page_position";
+const TIME_TEXT = /^\d{4,}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?([+-]\d\d(?::\d\d){0,2})?$/;
+
 type OrderClause =
   | { readonly kind: "column"; readonly column: string; readonly direction: SortDirection }
   | { readonly kind: "raw"; readonly sql: string; readonly params: readonly SqlValue[] };
@@ -185,6 +196,8 @@ export class QueryBuilder<T extends SqlRow = SqlRow> {
   protected readonly unions: Array<{ readonly all: boolean; readonly query: QueryBuilder<SqlRow> }> = [];
   protected fromSubquery: { readonly query: QueryBuilder<SqlRow>; readonly alias: string } | undefined;
   protected readonly stripInternalColumns: string[] = [];
+  /** Set for a query that reads a page: `get` puts the position of each row in it. */
+  private positions: { readonly column: string; readonly found: PagePosition[] } | undefined;
   protected limitValue: number | undefined;
   protected offsetValue: number | undefined;
   protected lockMode: "none" | "update" | "update_skip_locked" = "none";
@@ -825,10 +838,11 @@ export class QueryBuilder<T extends SqlRow = SqlRow> {
 
   async get(): Promise<readonly T[]> {
     const { sql, params } = this.toSelectSql();
-    const rows =
+    const found =
       this.lockMode !== "none"
         ? await this.db.queryPrimary(sql, params)
         : await this.db.query(sql, params);
+    const rows = this.positions ? this.takePositions(found, this.positions) : found;
     if (this.stripInternalColumns.length > 0) {
       const explicitCols = new Set(this.columns);
       const toStrip = this.stripInternalColumns.filter((c) => !explicitCols.has(c));
@@ -939,6 +953,59 @@ export class QueryBuilder<T extends SqlRow = SqlRow> {
     };
   }
 
+  /**
+   * Orders by `column` and reads up to `limit` rows after `after`, with the position of each. PostgreSQL and MySQL
+   * keep microseconds and a `Date` does not: going on from a `Date` would repeat rows, or skip them. So the text of
+   * the column is read too.
+   */
+  private async getAfter(
+    after: PagePosition | undefined,
+    column: string,
+    direction: SortDirection,
+    limit: number,
+  ): Promise<{ readonly rows: readonly T[]; readonly positions: readonly PagePosition[] }> {
+    const q = this.clone();
+    const col = this.q(column);
+    const dialect = this.db.dialect;
+    if (after?.exact && typeof after.value === "string") {
+      const zone = TIME_TEXT.exec(after.value);
+      if (!zone) throw HttpException.badRequest("Invalid pagination cursor.");
+      const type = zone[1] === undefined ? "timestamp" : "timestamptz";
+      // "::text" first: a driver that sees a time parameter would make a Date of it.
+      const value = dialect === "postgres" ? `?::text::${type}` : "?";
+      q.whereRaw(`${col} ${direction === "asc" ? ">" : "<"} ${value}`, [after.value]);
+    } else if (after) {
+      q.where(column, direction === "asc" ? ">" : "<", after.value);
+    }
+    // An alias of a raw select cannot be used in the select list, and a union needs equal columns.
+    const name = column.slice(column.lastIndexOf(".") + 1).toLowerCase();
+    const isAlias = this.rawSelects.some(
+      (raw) => /\bas\s+["`]?(\w+)["`]?\s*$/i.exec(raw.sql)?.[1]?.toLowerCase() === name,
+    );
+    if (dialect !== "sqlite" && this.unions.length === 0 && !isAlias) {
+      const text = dialect === "postgres" ? `${col}::text` : `CAST(${col} AS CHAR)`;
+      q.selectRaw(`${text} AS ${this.q(POSITION_COLUMN)}`);
+    }
+    const positions: PagePosition[] = [];
+    q.positions = { column, found: positions };
+    const rows = await q.orderBy(column, direction).limit(limit).get();
+    return { rows, positions };
+  }
+
+  private takePositions(
+    rows: readonly SqlRow[],
+    positions: { readonly column: string; readonly found: PagePosition[] },
+  ): readonly SqlRow[] {
+    const name = positions.column.slice(positions.column.lastIndexOf(".") + 1);
+    return rows.map((row) => {
+      const { [POSITION_COLUMN]: text, ...rest } = row;
+      const value = (rest[name] ?? null) as SqlValue;
+      const exact = value instanceof Date && typeof text === "string" && TIME_TEXT.test(text);
+      positions.found.push({ value: exact ? text : value, exact });
+      return rest;
+    });
+  }
+
   /** Keyset cursor pagination on a monotonically ordered column (default `id`). */
   async cursorPaginate(
     perPage = 15,
@@ -947,18 +1014,11 @@ export class QueryBuilder<T extends SqlRow = SqlRow> {
     direction: SortDirection = "asc",
   ): Promise<CursorPage<T>> {
     const safePerPage = Math.max(1, Math.min(500, Math.floor(perPage)));
-    const q = this.clone();
-    if (cursor) {
-      const decoded = decodeCursor(cursor);
-      q.where(column, direction === "asc" ? ">" : "<", decoded);
-    }
-    q.orderBy(column, direction).limit(safePerPage + 1);
-    const rows = await q.get();
+    const after = cursor ? decodeCursor(cursor) : undefined;
+    const { rows, positions } = await this.getAfter(after, column, direction, safePerPage + 1);
     const hasMore = rows.length > safePerPage;
     const data = hasMore ? rows.slice(0, safePerPage) : rows;
-    const last = data[data.length - 1];
-    const nextCursor =
-      hasMore && last !== undefined ? encodeCursor(last[column] as SqlValue) : null;
+    const nextCursor = hasMore ? encodeCursor(positions[safePerPage - 1]!) : null;
     return { data, perPage: safePerPage, nextCursor, hasMore };
   }
 
@@ -990,15 +1050,10 @@ export class QueryBuilder<T extends SqlRow = SqlRow> {
     column = "id",
   ): Promise<boolean> {
     const safeSize = Math.max(1, Math.floor(size));
-    let lastId: SqlValue | undefined;
+    let last: PagePosition | undefined;
     let page = 1;
     while (true) {
-      const q = this.clone();
-      if (lastId !== undefined) {
-        q.where(column, ">", lastId);
-      }
-      q.orderBy(column, "asc").limit(safeSize);
-      const rows = await q.get();
+      const { rows, positions } = await this.getAfter(last, column, "asc", safeSize);
       if (rows.length === 0) {
         return true;
       }
@@ -1009,7 +1064,7 @@ export class QueryBuilder<T extends SqlRow = SqlRow> {
       if (rows.length < safeSize) {
         return true;
       }
-      lastId = rows[rows.length - 1]![column] as SqlValue;
+      last = positions[positions.length - 1];
     }
   }
 
@@ -1166,16 +1221,18 @@ export class QueryBuilder<T extends SqlRow = SqlRow> {
   }
 }
 
-function encodeCursor(value: SqlValue): string {
-  return Buffer.from(JSON.stringify({ v: value }), "utf8").toString("base64url");
+function encodeCursor({ value, exact }: PagePosition): string {
+  const payload = exact ? { v: value, exact } : { v: value };
+  return Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
 }
 
-function decodeCursor(cursor: string): SqlValue {
+function decodeCursor(cursor: string): PagePosition {
   try {
     const parsed = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as {
       v: SqlValue;
+      exact?: unknown;
     };
-    return parsed.v;
+    return { value: parsed.v, exact: parsed.exact === true };
   } catch {
     throw HttpException.badRequest("Invalid pagination cursor.");
   }

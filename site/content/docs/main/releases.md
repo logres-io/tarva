@@ -29,6 +29,7 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 - MySQL works: before, it refused the dates that migrations, models with timestamps or soft deletes, failed jobs, batches, notifications and feature flags wrote. `DATETIME` columns hold UTC. With `mysql2`, dates are now also read as UTC and not in the server's own time zone.
 - On PostgreSQL, feature flags can be stored, and the dates of failed jobs and batches come back as ISO strings.
 - CI now runs the database stores on SQLite, PostgreSQL and MySQL, on both Bun and Node.js.
+- **Fixed:** `cursorPaginate` and `chunkById` on a date column repeated or skipped rows whose times differ by less than a millisecond. PostgreSQL and MySQL keep microseconds, which a JavaScript `Date` does not. Pages now continue from the exact time; the values you get are still `Date` objects.
 
 ### Faster `node:http` Requests Without a Body (TypeScript)
 - The `node:http` server no longer waits for a body on requests that have none. A plain-text `GET` handles about 18% more requests per second. `uWebSockets.js` and Bun are unaffected.
