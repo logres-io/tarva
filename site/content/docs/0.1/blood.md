@@ -203,6 +203,40 @@ fn index() -> http.Response fails { http.Answered } {
 
 The separate `tarva.metrics` package counts and times requests by route. Make one `Meters` before the workers start, list `tarva.metrics.Measure(meters, token)` last in each worker, and point Prometheus at `GET /metrics` with the token as its bearer token. Without a token, the route does not exist. It also reports how many jobs wait and how many have failed.
 
+## Feature Flags
+
+Write one `Features` layer that decides who gets what:
+
+```blood
+layer AppFeatures: tarva.Features {
+    fn decide(name: str, scope: str) -> bool fails { http.Answered } {
+        match name {
+            "new-checkout" => tarva.rollout(name, scope, 20), // 20% of users
+            _ => false,
+        }
+    }
+}
+
+if tarva.feature("new-checkout", "user:$id")? { return new_checkout() }
+```
+
+The first answer for each scope is kept in the database, so a user does not switch back and forth when the rule changes. `tarva.set_feature(name, scope, on)?` overrides it for one scope, and `tarva.purge_feature(name)?` forgets every answer so that the rule decides again.
+
+## Localization
+
+Fill a catalog from JSON, then provide `tarva.Translations(catalog)` before the app in each worker, and `tarva.SetLocale(["en", "af"])` after it:
+
+```blood
+let catalog = tarva.Catalog.new("en")
+catalog.add("en", r#"{"cart": {"title": "Hello, :name", "items": "{0} Nothing|{1} One item|[2,*] :count items"}}"#)?
+catalog.add("af", r#"{"cart": {"title": "Hallo, :name"}}"#)?
+
+tarva.t("cart.title", [("name", user.name)])
+tarva.choice("cart.items", 3)
+```
+
+`SetLocale` picks the language from `?lang=`, then from the browser's `Accept-Language`, then the first in the list. For a language the user saved, call `tarva.Lang.set_locale(user.locale)` in the handler. A message missing from `pt-BR` is looked up in `pt`, then in the fallback. Messages are not escaped, so add them to a page with `HtmlBuf.text`, which does it.
+
 ## Actors and Workflows
 
 The separate [`blood-actor`](https://github.com/logres-io/blood-actor) package keeps small pieces of state, such as one order, in your database. An actor handles one message at a time, however many servers run, and its state, messages, timers and outside calls are saved together:
@@ -250,7 +284,7 @@ test "a guest is sent to the login page" {
 
 ## What Is Missing
 
-Compared with the Java and TypeScript ports, there are no feature flags, localization or tracing dashboard, and Inertia has no server-side rendering. Mail is plain text through a relay on a trusted network.
+Compared with the Java and TypeScript ports, there is no tracing dashboard, and Inertia has no server-side rendering. Mail is plain text through a relay on a trusted network.
 
 Three differences matter when you run it:
 

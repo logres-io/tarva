@@ -54,6 +54,10 @@ memory: `blood` prints a fix for most errors, and Blood changes between versions
 - Datastar: `datastar.Patches.new()`, then `html`, `signals`, `remove`, and `respond()`. Inertia:
   `inertia.page("Name")`, then `prop<T>`, `deferred`, and `tarva.render_page(mut page)`, under
   `tarva.HandleInertia`. Add the `blood-datastar` or `blood-inertia` package to `package.blood` first.
+- Feature flags: write a `tarva.Features` layer whose `decide(name, scope)` holds the rules, then ask
+  `tarva.feature("name", "user:$id")?`. Answers are kept: call `tarva.purge_feature` after a rule changes.
+- Messages: `tarva.t("cart.title", [("name", name)])` and `tarva.choice("cart.items", count)`, under
+  `tarva.Translations(catalog)` and `tarva.SetLocale(["en", "af"])`. They are not escaped.
 - Every form needs `tarva.csrf_field(mut html)`. Build HTML with `http.HtmlBuf`: `text` and `elem`
   escape, `raw` does not.
 - Cache with `tarva.remember<T>(key, seconds, || ...)`, files with `tarva.Storage.put(path, bytes)`.
