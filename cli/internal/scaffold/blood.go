@@ -20,7 +20,7 @@ var bloodSkill string
 var bloodApp embed.FS
 
 const (
-	bloodToolchain = "0.0.20"
+	bloodToolchain = "0.0.22"
 	tarvaGitURL    = "https://github.com/logres-io/tarva.git"
 	// bloodFrameworkRev is the commit whose blood/tarva new projects build against.
 	bloodFrameworkRev = "94b0dc2012608fb5e3b36c37828b35e9b22ac0c1"

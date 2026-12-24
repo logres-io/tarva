@@ -9,7 +9,7 @@ Package {
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
         Dep {
             name: "aws"
-            source: .Git { url: "https://github.com/adonm/blood-aws.git", rev: "162758a085ee9ed1d66d495ed52a5ed227e0af41" }
+            source: .Git { url: "https://github.com/adonm/blood-aws.git", rev: "e03c024e9a3692ea6ab9dc8ba4625bb9022a3676" }
             caps: []
         },
         Dep {
