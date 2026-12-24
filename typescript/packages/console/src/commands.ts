@@ -914,9 +914,9 @@ export function createBuiltInCommands(): ConsoleCommand[] {
 
   const scheduleWorkCmd: ConsoleCommand = {
     name: "schedule:work",
-    description: "Run the scheduler loop continuously on a fixed interval",
+    description: "Run due tasks at the start of each minute until stopped",
     options: [
-      { name: "interval", type: "number", default: 60_000, description: "Tick interval in milliseconds (default: 60000)" },
+      { name: "interval", type: "number", default: 60_000, description: "Run every so many milliseconds instead of each minute" },
       { name: "ticks", type: "number", description: "Maximum number of scheduler ticks to execute before stopping" },
       { name: "once", type: "boolean", description: "Run a single scheduler tick and exit" },
     ],
@@ -945,15 +945,32 @@ export function createBuiltInCommands(): ConsoleCommand[] {
       process.on("SIGTERM", onSignal);
 
       let ticks = 0;
-      try {
-        while (!ac.signal.aborted) {
-          ticks += 1;
+      let failed = false;
+      const tick = async (at?: Date): Promise<void> => {
+        ticks += 1;
+        try {
           const ran = ctx.app
-            ? await ctx.app.call(() => scheduler.runDue(ctx.app!.clock.now()))
-            : await scheduler.runDue();
+            ? await ctx.app.call(() => scheduler.runDue(at ?? ctx.app!.clock.now()))
+            : await scheduler.runDue(at);
           for (const name of ran) {
             ctx.out.success(`Ran scheduled task: ${name}`);
           }
+        } catch (error) {
+          failed = true;
+          const errors: unknown[] = error instanceof AggregateError ? error.errors : [error];
+          for (const e of errors) {
+            ctx.out.error(`Scheduled task failed: ${e instanceof Error ? e.message : String(e)}`);
+          }
+        }
+      };
+      try {
+        if (intervalMs === 60_000 && maxTicks === undefined) {
+          const first = tick();
+          await scheduler.everyMinute(tick, ac.signal);
+          await first;
+        }
+        while (!ac.signal.aborted) {
+          await tick();
           if (maxTicks !== undefined && ticks >= maxTicks) {
             break;
           }
@@ -966,7 +983,7 @@ export function createBuiltInCommands(): ConsoleCommand[] {
       }
 
       ctx.out.info(`Scheduler worker stopped after ${ticks} tick(s).`);
-      return 0;
+      return maxTicks !== undefined && failed ? 1 : 0;
     },
   };
 

@@ -651,8 +651,10 @@ describe("@tarvajs/async — Edge Cases (Cache, Queues, Events, Cron, Storage, P
           defaultFrom: "sender@tarva.local",
         });
 
+        const injected = "evil@tarva.local\r\nBcc: attacker@evil.test";
+        await assert.rejects(mailer.send({ from: injected, to: ["user@tarva.local"], subject: "s" }), /Invalid email/);
         await mailer.send({
-          from: "evil@tarva.local\r\nBcc: attacker@evil.test",
+          from: "Evil\r\nBcc: attacker@evil.test <evil@tarva.local>",
           to: ["user@tarva.local"],
           subject: "Hello\r\nX-Injected: pwned",
           text: "Line 1\n.DotLine\n..\nDone",

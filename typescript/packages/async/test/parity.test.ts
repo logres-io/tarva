@@ -433,7 +433,7 @@ describe("@tarvajs/async — Redis, AWS SigV4, S3/R2, SMTP/Resend/SES, Notificat
       });
       assert.ok(smtpLog.some((l) => l.startsWith("AUTH PLAIN ")));
       assert.ok(smtpLog.some((l) => l.includes("Subject: Welcome to Tarva")));
-      assert.ok(smtpLog.some((l) => l.includes(`Date: ${smtpClock.now().toUTCString()}`)));
+      assert.ok(smtpLog.some((l) => l.includes("Date: Wed, 16 Dec 2026 10:30:00 +0000")));
       assert.ok(smtpLog.some((l) => l.includes("<p>Hello HTML</p>")));
     } finally {
       await new Promise<void>((r) => smtpServer.close(() => r()));

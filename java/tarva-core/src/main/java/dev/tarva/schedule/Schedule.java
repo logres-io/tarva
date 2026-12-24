@@ -7,6 +7,7 @@ import dev.tarva.foundation.Application;
 import dev.tarva.foundation.BootContext;
 import dev.tarva.foundation.Current;
 import dev.tarva.foundation.ServiceKey;
+import dev.tarva.process.ProcessRunner;
 import dev.tarva.process.Processes;
 import dev.tarva.queue.Queue;
 import java.time.Duration;
@@ -21,6 +22,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -89,13 +91,21 @@ public final class Schedule {
     return exec(String.join(" ", command), List.of(command));
   }
 
-  /// Schedules an external process under an explicit task `name`.
+  /// Schedules an external process under an explicit task `name`. It is stopped after 60 seconds:
+  /// see [#exec(String, List, UnaryOperator)] for commands that take longer.
   public ScheduledTask exec(String name, List<String> command) {
+    return exec(name, command, UnaryOperator.identity());
+  }
+
+  /// Schedules an external process with options such as
+  /// `process -> process.timeout(Duration.ofHours(2)).dir("/srv/app")`.
+  public ScheduledTask exec(
+      String name, List<String> command, UnaryOperator<ProcessRunner> configure) {
     List<String> cmd = List.copyOf(command);
     if (cmd.isEmpty()) {
       throw new IllegalArgumentException("command must not be empty");
     }
-    return call(name, () -> Processes.ensureSuccessful().run(cmd));
+    return call(name, () -> configure.apply(Processes.ensureSuccessful()).run(cmd));
   }
 
   public List<ScheduledTask> tasks() {

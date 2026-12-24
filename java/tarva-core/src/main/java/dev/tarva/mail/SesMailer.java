@@ -74,7 +74,7 @@ public final class SesMailer implements Mailer {
       simple.put("Body", body);
       payload.put("Content", Map.of("Simple", simple));
     } else {
-      byte[] rawMime = MimeBuilder.build(email);
+      byte[] rawMime = MimeBuilder.build(email, clock.instant());
       payload.put("Content", Map.of("Raw", Map.of("Data", Base64.getEncoder().encodeToString(rawMime))));
     }
 

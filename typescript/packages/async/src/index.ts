@@ -154,6 +154,7 @@ export {
   DatabaseNotificationChannel,
   DiscardMailer,
   FailoverMailer,
+  registerQueuedMail,
   LogMailer,
   MailNotificationChannel,
   Mailable,

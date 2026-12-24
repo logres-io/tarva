@@ -222,4 +222,22 @@ class ScheduleTest {
       processFake.assertRan("echo ok");
     }
   }
+
+  @Test
+  void aScheduledCommandCanHaveItsOwnTimeout() {
+    try (Application app =
+        Application.configure(Env.of(Map.of()))
+            .withServices(
+                Schedule.KEY,
+                Schedule.define(
+                    s ->
+                        s.exec(
+                                "slow",
+                                List.of("sleep", "5"),
+                                process -> process.timeout(Duration.ofMillis(50)))
+                            .everyMinute()))
+            .build()) {
+      app.run(() -> assertThat(Schedule.KEY.get().runDue().hasFailures()).isTrue());
+    }
+  }
 }

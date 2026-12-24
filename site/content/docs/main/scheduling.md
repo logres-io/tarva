@@ -181,6 +181,18 @@ scheduler
 
 ## Running the Scheduler & CLI Commands
 
+### Long Commands and Failing Tasks
+
+In Java, `schedule.exec` stops a command after 60 seconds. Give longer ones their own limit:
+
+```java Java 27
+schedule.exec("db-vacuum", List.of("pg_repack", "--all"),
+        process -> process.timeout(Duration.ofHours(2)))
+    .weeklyOn(DayOfWeek.SUNDAY, 3, 0);
+```
+
+A task that fails does not stop the others that are due. In TypeScript, `scheduler.runDue()` throws its error after all have run, unless the task has an `onFailure` hook; `schedule:work` logs it and goes on. There, `withoutOverlapping()` without a cache works within one process; pass a shared cache store to cover several servers.
+
 ### CLI Commands (`schedule:run`, `schedule:work`, `schedule:list`)
 
 Both Java (`tarva-console`) and TypeScript (`@tarvajs/console`) ship `schedule:run`, `schedule:work`, and `schedule:list`:
