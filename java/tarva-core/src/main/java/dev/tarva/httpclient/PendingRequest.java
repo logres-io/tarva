@@ -399,6 +399,7 @@ public final class PendingRequest {
     return body(content, contentType);
   }
 
+  /// Sends the file at `path` as the body, from disk, so it can be larger than memory.
   public PendingRequest bodyFile(Path path, String contentType) {
     Map<String, String> nextHeaders = removeHeaderIgnoreCase(headers, "Content-Type");
     return new PendingRequest(
@@ -716,7 +717,8 @@ public final class PendingRequest {
     String fullUrl = resolveUrl(url);
     String safeUrl = sanitizeForLog(fullUrl, redactUrl);
     PreparedPayload payload = preparePayload(fullUrl);
-    OutgoingRequest outgoing = new OutgoingRequest(method, fullUrl, payload.headers(), payload.bytes());
+    OutgoingRequest outgoing = new OutgoingRequest(
+        method, fullUrl, payload.headers(), payload.bytes(), payload.bodyFile());
     for (Consumer<OutgoingRequest> hook : beforeHooks) {
       hook.accept(outgoing);
     }
@@ -724,7 +726,7 @@ public final class PendingRequest {
     HttpFake fake = service.fake();
     if (fake != null) {
       RecordedRequest rec = new RecordedRequest(
-          method, fullUrl, outgoing.headers(), payload.bytes(), payload.files());
+          method, fullUrl, outgoing.headers(), outgoing.body(), payload.files());
       ClientResponse faked = fake.handle(rec);
       if (faked != null) {
         if (ensureSuccessful && !faked.successful()) {
@@ -767,7 +769,8 @@ public final class PendingRequest {
   private ClientResponse executeOnce(
       HttpClientService service, Method method, String fullUrl, String safeUrl) {
     PreparedPayload payload = preparePayload(fullUrl);
-    OutgoingRequest outgoing = new OutgoingRequest(method, fullUrl, payload.headers(), payload.bytes());
+    OutgoingRequest outgoing = new OutgoingRequest(
+        method, fullUrl, payload.headers(), payload.bytes(), payload.bodyFile());
     for (Consumer<OutgoingRequest> hook : beforeHooks) {
       hook.accept(outgoing);
     }
@@ -781,12 +784,14 @@ public final class PendingRequest {
     String currentUrl = outgoing.url();
     String currentSafeUrl = safeUrl;
     Map<String, String> currentHeaders = new LinkedHashMap<>(outgoing.headers());
-    byte[] currentBody = outgoing.body();
+    boolean withoutBody = false;
     Map<String, String> currentFiles = payload.files();
 
     for (int hop = 0; ; hop++) {
       boolean allowFollow = hop < limit;
-      OutgoingRequest hopReq = new OutgoingRequest(currentMethod, currentUrl, currentHeaders, currentBody);
+      OutgoingRequest hopReq = withoutBody
+          ? new OutgoingRequest(currentMethod, currentUrl, currentHeaders, new byte[0], null)
+          : outgoing.redirected(currentMethod, currentUrl, currentHeaders);
       ClientResponse response = sendSingleHop(service, hopReq, currentFiles, currentSafeUrl, allowFollow);
       if (!allowFollow || !isRedirectStatus(response.status())) {
         return response;
@@ -804,7 +809,7 @@ public final class PendingRequest {
       int status = response.status();
       if (status == 303 || ((status == 301 || status == 302) && currentMethod == Method.POST)) {
         currentMethod = Method.GET;
-        currentBody = new byte[0];
+        withoutBody = true;
         currentFiles = Map.of();
         removeHeaderInPlace(currentHeaders, "Content-Type");
         removeHeaderInPlace(currentHeaders, "Content-Length");
@@ -933,10 +938,7 @@ public final class PendingRequest {
     for (Map.Entry<String, String> h : outgoing.headers().entrySet()) {
       b.header(h.getKey(), h.getValue());
     }
-    HttpRequest.BodyPublisher pub = outgoing.body().length == 0
-        ? HttpRequest.BodyPublishers.noBody()
-        : HttpRequest.BodyPublishers.ofByteArray(outgoing.body());
-    b.method(outgoing.method().name(), pub);
+    b.method(outgoing.method().name(), outgoing.publisher());
     return b.build();
   }
 
@@ -944,6 +946,7 @@ public final class PendingRequest {
     Map<String, String> hdrs = new LinkedHashMap<>(headers);
     Map<String, String> files = new LinkedHashMap<>();
     byte[] bytes;
+    Path fileToSend = null;
     if (!attachments.isEmpty() || (bodyFormat == BodyFormat.MULTIPART && !formFields.isEmpty())) {
       String boundary = "----TarvaBoundary" + UUID.randomUUID().toString().replace("-", "");
       bytes = MultipartEncoder.encode(boundary, formFields, attachments);
@@ -956,11 +959,8 @@ public final class PendingRequest {
       bytes = encodeForm(formFields);
       putHeaderIfAbsentIgnoreCase(hdrs, "Content-Type", FORM_CONTENT_TYPE);
     } else if (bodyFile != null) {
-      try {
-        bytes = Files.readAllBytes(bodyFile);
-      } catch (IOException e) {
-        throw new HttpConnectionException("failed to read body file " + bodyFile, false, e);
-      }
+      bytes = new byte[0];
+      fileToSend = bodyFile;
       if (bodyContentType != null) {
         putHeaderIfAbsentIgnoreCase(hdrs, "Content-Type", bodyContentType);
       }
@@ -979,7 +979,7 @@ public final class PendingRequest {
     if (trace != null && !hasHeaderIgnoreCase(hdrs, "traceparent")) {
       hdrs.put("traceparent", trace.toTraceparent());
     }
-    return new PreparedPayload(hdrs, bytes, files);
+    return new PreparedPayload(hdrs, bytes, fileToSend, files);
   }
 
   private void applyCookies(Map<String, String> hdrs, String fullUrl) {

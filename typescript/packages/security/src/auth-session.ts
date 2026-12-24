@@ -32,27 +32,44 @@ export interface RememberTokenRecord<P extends Principal = Principal> {
 export interface RememberTokenStore<P extends Principal = Principal> {
   save(record: RememberTokenRecord<P>): Promise<void> | void;
   findByUserId(userId: string): Promise<RememberTokenRecord<P> | undefined> | RememberTokenRecord<P> | undefined;
+  /**
+   * The user's record with this `tokenHash`. A store that has this method keeps a record for each
+   * `save`, so that a user is remembered on several devices; without it, only on the last one.
+   */
+  findByToken?(
+    userId: string,
+    tokenHash: string,
+  ): Promise<RememberTokenRecord<P> | undefined> | RememberTokenRecord<P> | undefined;
+  /** Removes every record of the user. */
   revoke(userId: string): Promise<void> | void;
 }
 
 export class MemoryRememberTokenStore<P extends Principal = Principal>
   implements RememberTokenStore<P>
 {
-  private readonly records = new Map<string, RememberTokenRecord<P>>();
+  private readonly records = new Map<string, RememberTokenRecord<P>[]>();
 
   save(record: RememberTokenRecord<P>): void {
-    this.records.set(record.userId, { ...record });
+    this.records.set(record.userId, [...this.active(record.userId), { ...record }]);
   }
 
+  /** The user's newest record. */
   findByUserId(userId: string): RememberTokenRecord<P> | undefined {
-    const rec = this.records.get(userId);
-    if (!rec) return undefined;
+    return this.active(userId).at(-1);
+  }
+
+  findByToken(userId: string, tokenHash: string): RememberTokenRecord<P> | undefined {
+    return this.active(userId).find((rec) => constantTimeEquals(rec.tokenHash, tokenHash));
+  }
+
+  private active(userId: string): RememberTokenRecord<P>[] {
+    const all = this.records.get(userId);
+    if (!all) return [];
     const now = Current.hasApp() ? Current.app().clock.now().getTime() : Date.now();
-    if (now > rec.expiresAt) {
-      this.records.delete(userId);
-      return undefined;
-    }
-    return rec;
+    const kept = all.filter((rec) => now <= rec.expiresAt);
+    if (kept.length === 0) this.records.delete(userId);
+    else this.records.set(userId, kept);
+    return kept;
   }
 
   revoke(userId: string): void {
@@ -311,9 +328,11 @@ export class AuthSession<
     if (this.options.retrieveByRememberToken) {
       resolved = await this.options.retrieveByRememberToken(userId, rawToken);
     } else {
-      const storedRec = await this.rememberStore.findByUserId(userId);
-      if (!storedRec) return undefined;
       const providedHash = hashRememberToken(rawToken);
+      const storedRec = this.rememberStore.findByToken
+        ? await this.rememberStore.findByToken(userId, providedHash)
+        : await this.rememberStore.findByUserId(userId);
+      if (!storedRec) return undefined;
       if (!constantTimeEquals(providedHash, storedRec.tokenHash)) return undefined;
       if (this.options.retrieveById) {
         resolved = await this.options.retrieveById(userId);

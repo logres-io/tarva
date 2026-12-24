@@ -31,6 +31,11 @@ export interface SessionData {
 export interface SessionStore {
   read(id: string): Promise<SessionData | undefined>;
   write(id: string, data: SessionData, ttlSeconds: number): Promise<void>;
+  /**
+   * Makes the session `id` last `ttlSeconds` from now without changing its data. Resolves to false
+   * when there is no such session. Without this method, `startSession` reads and writes it again.
+   */
+  touch?(id: string, ttlSeconds: number): Promise<boolean>;
   destroy(id: string): Promise<void>;
   destroyOthers?(currentId: string, userId: string): Promise<number>;
   gc?(ttlSeconds?: number): Promise<number>;
@@ -84,6 +89,13 @@ export class MemorySessionStore implements SessionStore {
       data: structuredClone(data),
       expiresAt: nowMs() + ttlSeconds * 1000,
     });
+  }
+
+  async touch(id: string, ttlSeconds: number): Promise<boolean> {
+    const entry = this.entries.get(id);
+    if (!entry) return false;
+    entry.expiresAt = nowMs() + ttlSeconds * 1000;
+    return true;
   }
 
   async destroy(id: string): Promise<void> {
@@ -152,6 +164,14 @@ export class DatabaseSessionStore implements SessionStore {
       },
       ["id"],
     );
+  }
+
+  async touch(id: string, ttlSeconds: number): Promise<boolean> {
+    const expiresAt = Math.floor(nowMs() / 1000) + ttlSeconds;
+    const row = this.db.table(this.tableName).where("id", id);
+    if ((await row.update({ expires_at: expiresAt })) > 0) return true;
+    // MySQL counts only the rows that changed, and this one may already have had that time.
+    return this.db.table(this.tableName).where("id", id).exists();
   }
 
   async destroy(id: string): Promise<void> {
@@ -242,6 +262,13 @@ export class FileSessionStore implements SessionStore {
     };
     await writeFile(tmp, JSON.stringify(record), "utf8");
     await rename(tmp, target);
+  }
+
+  async touch(id: string, ttlSeconds: number): Promise<boolean> {
+    const data = await this.read(id);
+    if (!data) return false;
+    await this.write(id, data, ttlSeconds);
+    return true;
   }
 
   async destroy(id: string): Promise<void> {
@@ -413,6 +440,10 @@ export class EncryptedSessionStore implements SessionStore {
     await this.inner.write(id, envelope, ttlSeconds);
   }
 
+  touch(id: string, ttlSeconds: number): Promise<boolean> {
+    return touchSession(this.inner, id, ttlSeconds);
+  }
+
   destroy(id: string): Promise<void> {
     return this.inner.destroy(id);
   }
@@ -426,6 +457,19 @@ export class EncryptedSessionStore implements SessionStore {
   gc(ttlSeconds?: number): Promise<number> {
     return this.inner.gc ? this.inner.gc(ttlSeconds) : Promise.resolve(0);
   }
+}
+
+async function touchSession(
+  store: SessionStore,
+  id: string,
+  ttlSeconds: number,
+): Promise<boolean> {
+  if (store.touch) return store.touch(id, ttlSeconds);
+  // Read again, so that a change another request made in the meantime is kept.
+  const data = await store.read(id);
+  if (!data) return false;
+  await store.write(id, data, ttlSeconds);
+  return true;
 }
 
 function getNestedValue(
@@ -626,7 +670,8 @@ export class Session {
   }
 
   regenerate(): void {
-    this.destroyedId = this.idValue;
+    // The first id is the one in the store, when the id changes twice in one request.
+    this.destroyedId ??= this.idValue;
     this.idValue = randomBytes(32).toString("base64url");
     this.csrf = randomBytes(32).toString("base64url");
     this.regenerated = true;
@@ -634,7 +679,8 @@ export class Session {
   }
 
   invalidate(): void {
-    this.destroyedId = this.idValue;
+    // The first id is the one in the store, when the id changes twice in one request.
+    this.destroyedId ??= this.idValue;
     this.values = {};
     this.nextFlash = {};
     this.idValue = randomBytes(32).toString("base64url");
@@ -725,12 +771,14 @@ export function startSession(options: SessionMiddlewareOptions): Middleware {
     const rawCookie = req.cookie(cookieName);
     let loaded: SessionData | undefined;
     let sessionId: string;
+    let cookieExpiresAt = 0;
 
     if (isCookieStore) {
       const decoded = rawCookie ? (options.store as CookieSessionStore).decode(rawCookie) : undefined;
       if (decoded) {
         loaded = decoded.data;
         sessionId = decoded.id;
+        cookieExpiresAt = decoded.expiresAt;
       } else {
         sessionId = randomBytes(32).toString("base64url");
       }
@@ -755,17 +803,23 @@ export function startSession(options: SessionMiddlewareOptions): Middleware {
       await activeStore.destroy(oldId);
     }
 
-    if (session._needsSave() || !loaded) {
-      const serialized = session._serialize();
+    // The lifetime counts from the last request. A cookie session is sent again only once a minute,
+    // as the answer to a slower request would otherwise put back the data from before a change.
+    const save = session._needsSave() || !loaded;
+    const renew = isCookieStore
+      ? cookieExpiresAt - nowMs() <= ttlSeconds * 1000 - Math.min(60_000, ttlSeconds * 100)
+      : !save && (await touchSession(activeStore, session.id, ttlSeconds));
+
+    if (save || renew) {
       let cookieValue: string;
       if (isCookieStore) {
         cookieValue = (options.store as CookieSessionStore).encode(
           session.id,
-          serialized,
+          session._serialize(),
           ttlSeconds,
         );
       } else {
-        await activeStore.write(session.id, serialized, ttlSeconds);
+        if (save) await activeStore.write(session.id, session._serialize(), ttlSeconds);
         cookieValue = session.id;
       }
       res = res.withCookie(

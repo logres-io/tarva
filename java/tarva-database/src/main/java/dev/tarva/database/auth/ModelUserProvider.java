@@ -83,6 +83,9 @@ public final class ModelUserProvider<U extends Record & Authenticatable> impleme
         return -1L;
       }
     }
+    if (meta.keyType() == KeyType.ULID) {
+      return id;
+    }
     try {
       return UUID.fromString(id);
     } catch (IllegalArgumentException e) {

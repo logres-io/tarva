@@ -105,4 +105,35 @@ class ModelUserProviderTest {
       app.close();
     }
   }
+
+  @Test
+  void findsAndUpdatesUsersWithUlidKeys(@TempDir Path dir) throws Exception {
+    ModelUserProvider<UlidUser> provider = ModelUserProvider.of(UlidUser.class);
+    Application app = Application.configure(Env.of(Map.of(
+            "DATABASE_URL", "sqlite:///" + dir.resolve("ulid.db").toAbsolutePath())))
+        .withServices(Database.KEY, Database::boot)
+        .build();
+    try (app) {
+      app.run(() -> {
+        Schema.create("ulid_users", table -> {
+          table.ulid("id").primary();
+          table.string("email");
+          table.string("password");
+          table.rememberToken();
+        });
+        UlidUser ada = Models.create(
+            UlidUser.class, Values.of("email", "ada@example.com", "password", "old"));
+        Models.create(UlidUser.class, Values.of("email", "bob@example.com", "password", "old"));
+
+        assertThat(provider.findById(ada.authIdentifier())).isEqualTo(ada);
+        provider.updatePassword(ada, "new");
+        provider.updateRememberToken(ada, "token");
+        UlidUser saved = provider.findById(ada.authIdentifier());
+        assertThat(saved.password()).isEqualTo("new");
+        assertThat(saved.rememberToken()).isEqualTo("token");
+        assertThat(provider.findByCredentials("bob@example.com").password()).isEqualTo("old");
+        assertThat(provider.findById("not-a-ulid")).isNull();
+      });
+    }
+  }
 }

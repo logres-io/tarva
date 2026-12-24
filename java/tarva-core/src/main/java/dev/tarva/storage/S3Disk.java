@@ -4,10 +4,16 @@ import dev.tarva.aws.AwsSigV4;
 import dev.tarva.http.Method;
 import dev.tarva.httpclient.ClientResponse;
 import dev.tarva.httpclient.Http;
-import java.io.ByteArrayInputStream;
+import dev.tarva.httpclient.StreamedResponse;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.DigestOutputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
@@ -15,16 +21,23 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /// S3-compatible object [StorageDisk] (AWS S3, Cloudflare R2, MinIO, DigitalOcean Spaces) built
 /// directly on Tarva's virtual-thread [Http] client and [AwsSigV4] with zero third-party SDK
 /// dependencies.
 public final class S3Disk implements StorageDisk {
+
+  private static final Logger LOG = LoggerFactory.getLogger(S3Disk.class);
+  private static final String EVERYONE = "http://acs.amazonaws.com/groups/global/AllUsers";
+  private static final long SLOWEST_BYTES_PER_SECOND = 128 * 1024;
 
   private final String name;
   private final S3Config config;
@@ -59,29 +72,83 @@ public final class S3Disk implements StorageDisk {
       @Nullable String contentType,
       Visibility visibility) {
     String clean = StoragePath.normalizeFile(path);
+    String mime =
+        contentType == null || contentType.isBlank()
+            ? StoragePath.guessMimeType(clean)
+            : contentType;
+    Path file = null;
     try {
-      byte[] bytes = stream.readAllBytes();
-      String mime =
-          contentType == null || contentType.isBlank()
-              ? StoragePath.guessMimeType(clean)
-              : contentType;
-      putBytes(clean, bytes, mime, visibility);
+      // S3 wants the length and the hash before the data, so the data waits in a file.
+      file = Files.createTempFile("tarva-s3-", ".upload");
+      MessageDigest digest = MessageDigest.getInstance("SHA-256");
+      try (OutputStream out = new DigestOutputStream(Files.newOutputStream(file), digest)) {
+        stream.transferTo(out);
+      }
+      putFile(clean, file, HexFormat.of().formatHex(digest.digest()), mime, visibility);
     } catch (IOException e) {
       throw new StorageException("failed to read upload stream for '" + clean + "'", e);
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("SHA-256 unavailable", e);
+    } finally {
+      deleteQuietly(file);
+    }
+  }
+
+  private void putFile(
+      String cleanPath, Path file, String sha256, String contentType, Visibility visibility)
+      throws IOException {
+    URI uri = objectUri(cleanPath);
+    Map<String, String> signed =
+        AwsSigV4.signHeaders(
+            Method.PUT,
+            uri,
+            putHeaders(contentType, visibility),
+            sha256,
+            config.credentials(),
+            "s3",
+            clock.instant());
+    // The time limit covers sending the file, so a large one gets longer.
+    Duration limit = Duration.ofSeconds(30 + Files.size(file) / SLOWEST_BYTES_PER_SECOND);
+    requirePut(
+        cleanPath,
+        Http.headers(signed).timeout(limit).bodyFile(file, contentType).put(uri.toString()));
+  }
+
+  private static void deleteQuietly(@Nullable Path file) {
+    if (file == null) {
+      return;
+    }
+    try {
+      Files.deleteIfExists(file);
+    } catch (IOException e) {
+      LOG.warn("could not delete the temporary file {}", file, e);
     }
   }
 
   private void putBytes(String cleanPath, byte[] bytes, String contentType, Visibility visibility) {
     URI uri = objectUri(cleanPath);
+    Map<String, String> signed =
+        AwsSigV4.signHeaders(
+            Method.PUT,
+            uri,
+            putHeaders(contentType, visibility),
+            bytes,
+            config.credentials(),
+            "s3",
+            clock.instant());
+    requirePut(cleanPath, Http.headers(signed).body(bytes, contentType).put(uri.toString()));
+  }
+
+  private static Map<String, String> putHeaders(String contentType, Visibility visibility) {
     Map<String, String> headers = new LinkedHashMap<>();
     headers.put("Content-Type", contentType);
     if (visibility == Visibility.PUBLIC) {
       headers.put("x-amz-acl", "public-read");
     }
-    Map<String, String> signed =
-        AwsSigV4.signHeaders(
-            Method.PUT, uri, headers, bytes, config.credentials(), "s3", clock.instant());
-    ClientResponse response = Http.headers(signed).body(bytes, contentType).put(uri.toString());
+    return headers;
+  }
+
+  private static void requirePut(String cleanPath, ClientResponse response) {
     if (!response.successful()) {
       throw new StorageException(
           "S3 PUT failed for '" + cleanPath + "' with HTTP " + response.status());
@@ -108,7 +175,20 @@ public final class S3Disk implements StorageDisk {
 
   @Override
   public InputStream readStream(String path) {
-    return new ByteArrayInputStream(getOrFail(path));
+    String clean = StoragePath.normalizeFile(path);
+    URI uri = objectUri(clean);
+    Map<String, String> signed =
+        AwsSigV4.signHeaders(
+            Method.GET, uri, Map.of(), new byte[0], config.credentials(), "s3", clock.instant());
+    StreamedResponse response = Http.headers(signed).stream(Method.GET, uri.toString());
+    if (response.successful()) {
+      return response.body();
+    }
+    response.close();
+    if (response.status() == 404) {
+      throw new StorageFileNotFoundException(clean);
+    }
+    throw new StorageException("S3 GET failed for '" + clean + "' with HTTP " + response.status());
   }
 
   @Override
@@ -184,8 +264,38 @@ public final class S3Disk implements StorageDisk {
     delete(from);
   }
 
+  /// Takes two requests, as S3 keeps the visibility apart from the rest. It is
+  /// [Visibility#PRIVATE] here when the service does not say; [#visibility] throws then.
   @Override
   public FileMetadata metadata(String path) {
+    FileMetadata found = head(path);
+    ClientResponse acl = getAcl(found.path());
+    return acl.successful()
+        ? new FileMetadata(
+            found.path(),
+            found.size(),
+            found.lastModified(),
+            found.contentType(),
+            visibilityIn(acl.text()))
+        : found;
+  }
+
+  @Override
+  public long size(String path) {
+    return head(path).size();
+  }
+
+  @Override
+  public Instant lastModified(String path) {
+    return head(path).lastModified();
+  }
+
+  @Override
+  public String mimeType(String path) {
+    return head(path).contentType();
+  }
+
+  private FileMetadata head(String path) {
     String clean = StoragePath.normalizeFile(path);
     URI uri = objectUri(clean);
     Map<String, String> signed =
@@ -210,7 +320,43 @@ public final class S3Disk implements StorageDisk {
 
   @Override
   public Visibility visibility(String path) {
-    return metadata(path).visibility();
+    String clean = StoragePath.normalizeFile(path);
+    ClientResponse response = getAcl(clean);
+    if (response.status() == 404) {
+      throw new StorageFileNotFoundException(clean);
+    }
+    if (!response.successful()) {
+      throw new StorageException(
+          "S3 visibility failed for '" + clean + "' with HTTP " + response.status());
+    }
+    return visibilityIn(response.text());
+  }
+
+  private ClientResponse getAcl(String clean) {
+    URI uri = URI.create(objectUri(clean) + "?acl=");
+    Map<String, String> signed =
+        AwsSigV4.signHeaders(
+            Method.GET, uri, Map.of(), new byte[0], config.credentials(), "s3", clock.instant());
+    return Http.headers(signed).get(uri.toString());
+  }
+
+  /// Public when the access control list lets everyone read.
+  private static Visibility visibilityIn(String acl) {
+    int start = acl.indexOf("<Grant>");
+    while (start >= 0) {
+      int end = acl.indexOf("</Grant>", start);
+      if (end < 0) {
+        break;
+      }
+      String grant = acl.substring(start, end);
+      String permission = extractSingleTag(grant, "Permission");
+      if (EVERYONE.equals(extractSingleTag(grant, "URI"))
+          && ("READ".equals(permission) || "FULL_CONTROL".equals(permission))) {
+        return Visibility.PUBLIC;
+      }
+      start = acl.indexOf("<Grant>", end);
+    }
+    return Visibility.PRIVATE;
   }
 
   @Override

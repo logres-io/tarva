@@ -44,9 +44,21 @@ public final class AwsSigV4 {
       AwsCredentials credentials,
       String service,
       Instant now) {
+    return signHeaders(method, uri, extraHeaders, sha256Hex(payload), credentials, service, now);
+  }
+
+  /// [#signHeaders(Method, URI, Map, byte[], AwsCredentials, String, Instant)] for a payload whose
+  /// SHA-256 hash, in hexadecimal, is already known, such as that of a file.
+  public static Map<String, String> signHeaders(
+      Method method,
+      URI uri,
+      Map<String, String> extraHeaders,
+      String payloadHash,
+      AwsCredentials credentials,
+      String service,
+      Instant now) {
     String amzDate = AMZ_DATE.format(now);
     String dateStamp = DATE_STAMP.format(now);
-    String payloadHash = sha256Hex(payload);
     String host = hostHeader(uri);
 
     TreeMap<String, String> canonicalMap = new TreeMap<>();
