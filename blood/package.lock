@@ -10,6 +10,17 @@ Lock {
       caps: [.Clock, .Fs, .Stdio]
     }
     LockedDep {
+      name: "datastar"
+      url: "https://github.com/logres-io/blood-datastar"
+      version: "0.1.0"
+      ref: "refs/tags/v0.1.0"
+      commit: "8992d0562adb6aefeafe56cd0eca7a8ebd1feb00"
+      hash: "blake3:355405a70515d95dfa6d6141b9ce43b0d5660dd58351235660efc2820b9fa1e5"
+      path: "datastar"
+      deps: ["http"]
+      caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+    }
+    LockedDep {
       name: "http"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
@@ -18,6 +29,17 @@ Lock {
       hash: "blake3:2bba78ea0e5668219b7c3b3cf3ec53b2b4b722baf3abffbf81cb9bfa3f2c4ba2"
       path: "pkg/http"
       deps: ["schedule", "tls", "tls.io"]
+      caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+    }
+    LockedDep {
+      name: "inertia"
+      url: "https://github.com/logres-io/blood-inertia"
+      version: "0.1.0"
+      ref: "refs/tags/v0.1.0"
+      commit: "f73bb36463fb971611cd6d6aaed0bc8a607086ad"
+      hash: "blake3:c4ff93a3625e1fa97a8c9ab73bbdbd7823bb36df2941730c3d05654418752d39"
+      path: "inertia"
+      deps: ["http"]
       caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
     }
     LockedDep {

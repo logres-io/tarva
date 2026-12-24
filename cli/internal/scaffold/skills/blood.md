@@ -51,8 +51,9 @@ memory: `blood` prints a fix for most errors, and Blood changes between versions
   `tarva.require_token(req, "posts:read")?`. After a password change call `tarva.logout_everywhere(id)?`.
 - Live updates: `tarva.broadcast<T>(channel, event, value)?`, and a `GET` route that checks access and
   then answers `tarva.event_stream([channel])`. The app must be served with `tarva.serve_live`.
-- Datastar: `tarva.Patches.new()`, then `html`, `signals`, `remove`, and `respond()`. Inertia:
-  `tarva.inertia_page("Name")`, then `prop<T>`, `deferred`, `render()`, under `tarva.HandleInertia`.
+- Datastar: `datastar.Patches.new()`, then `html`, `signals`, `remove`, and `respond()`. Inertia:
+  `inertia.page("Name")`, then `prop<T>`, `deferred`, and `tarva.render_page(mut page)`, under
+  `tarva.HandleInertia`. Add the `blood-datastar` or `blood-inertia` package to `package.blood` first.
 - Every form needs `tarva.csrf_field(mut html)`. Build HTML with `http.HtmlBuf`: `text` and `elem`
   escape, `raw` does not.
 - Cache with `tarva.remember<T>(key, seconds, || ...)`, files with `tarva.Storage.put(path, bytes)`.

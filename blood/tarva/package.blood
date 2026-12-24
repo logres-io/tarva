@@ -7,6 +7,16 @@ Package {
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
     deps: [
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
+        Dep {
+            name: "datastar"
+            source: .Git { url: "https://github.com/logres-io/blood-datastar", tag: "v0.1.0", path: "datastar" }
+            caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+        },
+        Dep {
+            name: "inertia"
+            source: .Git { url: "https://github.com/logres-io/blood-inertia", tag: "v0.1.0", path: "inertia" }
+            caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+        },
         Dep { name: "schedule", source: .Blood, caps: [.Clock] },
         Dep { name: "sql", source: .Blood, caps: [.Clock] },
     ]

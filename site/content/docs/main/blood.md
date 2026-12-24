@@ -174,28 +174,30 @@ Serve the app with `tarva.serve_live` or `serve_live_worker` instead of `serve` 
 
 ## Datastar and Inertia
 
+Both come from packages of their own, [`blood-datastar`](https://github.com/logres-io/blood-datastar) and [`blood-inertia`](https://github.com/logres-io/blood-inertia), which work without Tarva too. Add the one you use to your `package.blood`.
+
 For [Datastar](https://data-star.dev), collect changes to the page and answer with them, or send them to everyone on a channel:
 
 ```blood
-let patches = tarva.Patches.new()
+let patches = datastar.Patches.new()
 patches.html(row_of(order), "#orders", .Prepend)
 patches.signals<Totals>(totals)
-patches.broadcast("orders")?
+tarva.broadcast_patches("orders", patches)?
 patches.respond()
 ```
 
-For [Inertia](https://inertiajs.com), build a page and render it. List the layers `tarva.VisitState`, your app, `tarva.HandleInertia(config)`, `tarva.VerifyCsrf`, then `tarva.StartSession`:
+For [Inertia](https://inertiajs.com), build a page and render it. List the layers `inertia.VisitState`, your app, `tarva.HandleInertia(config)`, `tarva.VerifyCsrf`, then `tarva.StartSession`:
 
 ```blood
 fn index() -> http.Response fails { http.Answered } {
-    let page = tarva.inertia_page("Orders/Index")
+    let page = inertia.page("Orders/Index")
     page.prop<Vec<Order>>("orders", recent_orders()?)
     if page.deferred("stats") { page.prop<Stats>("stats", slow_stats()?) }
-    page.render()
+    tarva.render_page(mut page)
 }
 ```
 
-`deferred` props load after the page shows, `optional` ones only when a partial reload asks, and `merge` adds to a list the browser has. Errors from `input.validate_or_back(path)` arrive as `errors`. `tarva.vite_tags` reads the script and style tags from Vite's manifest.
+`deferred` props load after the page shows, `optional` ones only when a partial reload asks, and `merge` adds to a list the browser has. Errors from `input.validate_or_back(path)` arrive as `errors`. `inertia.vite_tags` reads the script and style tags from Vite's manifest.
 
 ## Metrics
 

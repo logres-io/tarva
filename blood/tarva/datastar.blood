@@ -1,75 +1,12 @@
-/// Datastar: the server changes the page by sending it HTML and signals. Collect the changes in a
-/// [[Patches]], then answer with `respond`, or send them to everyone on a channel with `broadcast`.
+/// Datastar, with the [`blood-datastar`](https://github.com/logres-io/blood-datastar) package: collect
+/// changes to the page in a `datastar.Patches`, then answer with its `respond()`.
 ///
 /// A `POST` from `@post(...)` carries the page's signals as its JSON body, so read them with
 /// `Input.json(body)`. A `GET` carries them in the `datastar` query parameter.
 namespace tarva
 
-/// How [[Patches.html]] places its elements. `Outer` replaces the element with the same id, or the
-/// one `selector` finds, and keeps what did not change.
-@derive(Copy, Eq)
-pub enum Place { Outer, Inner, Replace, Prepend, Append, Before, After }
-
-priv struct Patch { event: str, data: str }
-
-pub struct Patches { priv items: Vec<Patch> }
-
-pub fn Patches.new() -> Patches { Patches { items: [] } }
-
-/// Puts `html` in the page. Every mode but `Outer` and `Replace` needs a `selector`.
-pub fn Patches.html(mut p: Patches, html: http.SafeHtml, selector: str = "", place: Place = .Outer) {
-    let mode = match place { .Outer => "", .Inner => "inner", .Replace => "replace", .Prepend => "prepend", .Append => "append", .Before => "before", .After => "after" }
-    let data = ""
-    if selector.len() > 0 { data.push("selector ${one_line(selector)}\n") }
-    if mode.len() > 0 { data.push("mode $mode\n") }
-    data.push(keyed("elements", html.as_str()))
-    p.items.push(Patch { event: "datastar-patch-elements", data })
-}
-
-/// Takes what `selector` finds out of the page.
-pub fn Patches.remove(mut p: Patches, selector: str) {
-    p.items.push(Patch { event: "datastar-patch-elements", data: "selector ${one_line(selector)}\nmode remove" })
-}
-
-/// Sets the page's signals to the fields of `value`, or only those it does not have yet.
-pub fn Patches.signals<T: std.Json>(mut p: Patches, value: T, only_if_missing: bool = false) {
-    let data = if only_if_missing { "onlyIfMissing true\n" } else { "" }
-    data.push(keyed("signals", std.json.encode(value)))
-    p.items.push(Patch { event: "datastar-patch-signals", data })
-}
-
-/// Opens `path` on this site. Anything else goes to `/`.
-pub fn Patches.redirect(mut p: Patches, path: str) {
-    let target = std.json.encode(if is_local_path(path) { path.clone() } else { "/" })
-    let html = http.HtmlBuf.new()
-    html.raw("<span hidden data-init=\"")
-    html.text("window.location.assign($target); el.remove()")
-    html.raw("\"></span>")
-    p.html(html.finish(), "body", .Append)
-}
-
-/// The answer to a Datastar request.
-pub fn Patches.respond(p: Patches) -> http.Response {
-    let out = std.bytes.Bytes.new()
-    for item in p.items { http.sse_event(mut out, item.event, "", item.data) }
-    let text = std.bytes.to_str(out.view_of()) ?? ""
-    http.Response.text(200, text).with_content_type("text/event-stream; charset=utf-8").with_header("Cache-Control", "no-cache")
-}
-
 /// Sends the changes to every page listening on `channel` with `@get(...)` on a route that answers
 /// [[event_stream]].
-pub fn Patches.broadcast(p: Patches, channel: str) needs { sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
-    for item in p.items { broadcast_text(channel, item.event, item.data)? }
+pub fn broadcast_patches(channel: str, patches: datastar.Patches) needs { sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
+    for frame in patches.frames() { broadcast_text(channel, frame.event, frame.data)? }
 }
-
-/// Every line of `text` with `key` before it, so that no line of it reads as an instruction.
-priv fn keyed(key: str, text: str) -> str {
-    let out = ""
-    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n") {
-        if out.len() > 0 { out.push("\n") }
-        out.push("$key $line")
-    }
-    out
-}
-
-priv fn one_line(text: str) -> str { text.replace("\r", " ").replace("\n", " ") }

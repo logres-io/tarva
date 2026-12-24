@@ -80,8 +80,8 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 | File storage | `Storage.put`, `read`, `exists`, `remove` and `download`, over `Storage.Local` or `Storage.S3` |
 | Events | `tarva.emit(name, payload)` and an `Events` layer, before `emit` returns; use a job for later |
 | Broadcasting | `tarva.broadcast(channel, event, payload)`, and a route that answers `tarva.event_stream([channel])`, served with `serve_live` or `serve_live_worker` |
-| Datastar | `tarva.Patches`: `html`, `remove`, `signals` and `redirect`, then `respond()` or `broadcast(channel)` |
-| Inertia | `tarva.inertia_page(component)` with `prop`, `merge`, `optional` and `deferred`, then `render()`, under the `HandleInertia` layer |
+| Datastar | The separate [`blood-datastar`](https://github.com/logres-io/blood-datastar) package, and `tarva.broadcast_patches(channel, patches)` |
+| Inertia | The separate [`blood-inertia`](https://github.com/logres-io/blood-inertia) package, with `tarva.render_page(mut page)` and the `tarva.HandleInertia` layer for errors in the session |
 | Metrics | The `tarva.metrics.Measure(meters, token)` layer answers `GET /metrics` for Prometheus |
 | Workflows | An actor for each one, with the separate [`blood-actor`](https://github.com/logres-io/blood-actor) package |
 | Coding agents | `tarva skills:install`; the guide is `cli/internal/scaffold/skills/blood.md` |
