@@ -1,6 +1,6 @@
 import { readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
-import { serveBytesWithRange } from "./production.js";
+import { serveBytesWithRange, serveFileWithRange } from "./production.js";
 import type { Middleware, TarvaRequest } from "./types.js";
 import { TarvaResponse } from "./types.js";
 
@@ -19,7 +19,7 @@ export interface PublicFilesOptions {
   readonly immutableCacheControl?: string;
   /** Optional default `Cache-Control` for non-immutable assets. */
   readonly cacheControl?: string;
-  /** Maximum single-file size eligible for in-memory caching (default: 2 MiB). */
+  /** Largest file kept in memory (default: 2 MiB). Larger ones are sent from disk each time. */
   readonly maxCachedFileBytes?: number;
   /** Maximum total bytes kept in memory cache (default: 32 MiB). */
   readonly maxCachedTotalBytes?: number;
@@ -31,8 +31,6 @@ interface CachedFile {
   readonly content: Uint8Array;
   readonly mtimeMs: number;
   readonly size: number;
-  readonly etag: string;
-  readonly contentType: string;
 }
 
 const MIME_TYPES: Readonly<Record<string, string>> = {
@@ -208,16 +206,23 @@ export class PublicFiles {
         return undefined;
       }
 
-      const loaded = await this.loadFile(realCandidate, info.mtimeMs, info.size);
+      const mtimeMs = Math.floor(info.mtimeMs);
+      const etag = `W/"${info.size.toString(16)}-${mtimeMs.toString(16)}"`;
+      const lastModified = new Date(mtimeMs).toUTCString();
+      const contentType = detectContentType(realCandidate);
       let res: TarvaResponse;
-      if (matchesIfNoneMatch(request.header("if-none-match"), loaded.etag)) {
+      if (matchesIfNoneMatch(request.header("if-none-match"), etag)) {
         res = TarvaResponse.status(304);
+      } else if (info.size > this.maxCachedFileBytes) {
+        res = await serveFileWithRange(request, realCandidate, contentType, { lastModified });
       } else {
-        res = serveBytesWithRange(request, loaded.content, loaded.contentType);
+        const content = await this.loadFile(realCandidate, mtimeMs, info.size);
+        res = serveBytesWithRange(request, content, contentType, { lastModified });
       }
 
       res = res
-        .withHeader("ETag", loaded.etag)
+        .withHeader("ETag", etag)
+        .withHeader("Last-Modified", lastModified)
         .withHeader("X-Content-Type-Options", "nosniff");
 
       const isImmutable = this.immutablePrefixes.some(
@@ -245,23 +250,14 @@ export class PublicFiles {
     };
   }
 
-  private async loadFile(filePath: string, mtimeMs: number, size: number): Promise<CachedFile> {
-    const mtimeRounded = Math.floor(mtimeMs);
+  private async loadFile(filePath: string, mtimeMs: number, size: number): Promise<Uint8Array> {
     const cached = this.cache.get(filePath);
-    if (cached && cached.mtimeMs === mtimeRounded && cached.size === size) {
-      return cached;
+    if (cached && cached.mtimeMs === mtimeMs && cached.size === size) {
+      return cached.content;
     }
 
     const buf = await readFile(filePath);
     const content = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-    const etag = `W/"${size.toString(16)}-${mtimeRounded.toString(16)}"`;
-    const entry: CachedFile = {
-      content,
-      mtimeMs: mtimeRounded,
-      size,
-      etag,
-      contentType: detectContentType(filePath),
-    };
 
     if (cached) {
       this.cachedTotalBytes -= cached.content.byteLength;
@@ -272,11 +268,11 @@ export class PublicFiles {
       content.byteLength <= this.maxCachedFileBytes &&
       this.cachedTotalBytes + content.byteLength <= this.maxCachedTotalBytes
     ) {
-      this.cache.set(filePath, entry);
+      this.cache.set(filePath, { content, mtimeMs, size });
       this.cachedTotalBytes += content.byteLength;
     }
 
-    return entry;
+    return content;
   }
 }
 

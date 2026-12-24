@@ -12,6 +12,12 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 - `Mailer.Smtp` now encrypts with STARTTLS or TLS from the start, checks the server's certificate, and logs in with `AUTH PLAIN` or `AUTH LOGIN`, so it works with mail providers and not only with a private relay. Set `MAIL_ENCRYPTION`, `MAIL_USERNAME` and `MAIL_PASSWORD`. See [Blood](../blood/).
 - **Changed:** port 587 now uses STARTTLS and 465 uses TLS unless `MAIL_ENCRYPTION` is `none`. `SmtpConfig.from_env()` can fail with `MailFailed`, and `Mailer.Smtp` also needs `std.sys.Random` and `std.sys.TlsRoots`.
 
+### Large Public Files (TypeScript, next release)
+- Public files over 2 MiB are sent from disk at the client's pace, on Bun, Node.js and uWebSockets.js. Before, each request read the whole file into memory.
+- `serveFileWithRange(request, path, contentType)` does the same for your own files, with `Range` support.
+- Public files have a `Last-Modified` date, and `If-Range` works as in Java.
+- **Fixed:** uWebSockets.js sent `Content-Length` twice when a response set it, as every range did, and an error while sending could stop the process.
+
 ### Large Public Files (Java, next release)
 - **Fixed:** a `Range` of more than 2 MiB was sent with both a `Content-Length` and chunked encoding, which strict clients and proxies refuse. The part now goes out from disk with its length.
 - Public files over 2 MiB are no longer read into memory for each request.

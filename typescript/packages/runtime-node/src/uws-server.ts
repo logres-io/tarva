@@ -1,14 +1,17 @@
 import cluster from "node:cluster";
+import { open } from "node:fs/promises";
 import {
   TarvaRequest,
   getHttpWorkerInfo,
   resolveWorkerCount,
+  type FileResponseBody,
   type HttpMethod,
   type RequestDispatcher,
   type RunningServer,
   type ServeOptions,
   type ServerAdapter,
   type StreamWriter,
+  type TarvaResponse,
 } from "@tarvajs/core";
 import { notifyNodeWorkerReady, startNodeClusterPrimary } from "./cluster-coordinator.js";
 
@@ -24,6 +27,11 @@ interface UwsResponse {
   writeHeader(key: string, value: string): UwsResponse;
   write(chunk: string | Uint8Array): boolean;
   end(body?: string | Uint8Array): UwsResponse;
+  endWithoutBody(reportedContentLength?: number): UwsResponse;
+  tryEnd(chunk: Uint8Array, totalSize: number): [ok: boolean, done: boolean];
+  onWritable(handler: (offset: number) => boolean): UwsResponse;
+  getWriteOffset(): number;
+  close(): UwsResponse;
   cork(cb: () => void): UwsResponse;
   onData(cb: (chunk: ArrayBuffer, isLast: boolean) => void): void;
   onAborted(cb: () => void): void;
@@ -44,6 +52,85 @@ interface UwsModule {
 }
 
 const UTF8_DECODER = new TextDecoder();
+
+/** How much of a file is read, and held in memory, at a time. */
+const FILE_CHUNK_BYTES = 256 * 1024;
+
+/** Writes the status and headers. uWebSockets.js adds `Content-Length` itself, so ours is left out. */
+function writeHead(uwsRes: UwsResponse, res: TarvaResponse, client: ClientState): void {
+  client.started = true;
+  uwsRes.writeStatus(`${res.status}`);
+  for (const h of res.headers) {
+    if (h.name.toLowerCase() !== "content-length") uwsRes.writeHeader(h.name, h.value);
+  }
+}
+
+/** The state of a request whose client may leave at any time, after which its response is unusable. */
+interface ClientState {
+  aborted: boolean;
+  /** Whether the status has been sent, after which an error can only end the connection. */
+  started: boolean;
+  /** Called when the client leaves. */
+  onAbort?: () => void;
+}
+
+/** Sends part of a file, reading the next chunk once the client has taken the last one. */
+async function sendFile(
+  uwsRes: UwsResponse,
+  res: TarvaResponse,
+  body: FileResponseBody,
+  client: ClientState,
+): Promise<void> {
+  // Opened before the headers are sent, so a missing file can still answer 500.
+  const file = await open(body.path);
+  try {
+    let resume: ((offset: number) => boolean) | undefined;
+    if (client.aborted) return;
+    uwsRes.onWritable((offset) => (resume ? resume(offset) : true));
+    uwsRes.cork(() => writeHead(uwsRes, res, client));
+
+    let sent = 0;
+    while (sent < body.size) {
+      // A new buffer each time: uWebSockets.js may still be reading the last one.
+      const buffer = new Uint8Array(Math.min(FILE_CHUNK_BYTES, body.size - sent));
+      const { bytesRead } = await file.read(buffer, 0, buffer.byteLength, body.offset + sent);
+      if (client.aborted) return;
+      if (bytesRead === 0) {
+        // The file shrank while it was being sent: break the connection, or the client would wait.
+        uwsRes.close();
+        return;
+      }
+      const chunk = buffer.subarray(0, bytesRead);
+      const start = uwsRes.getWriteOffset();
+      const push = (from: number): boolean => {
+        let ok = false;
+        uwsRes.cork(() => {
+          const [accepted, done] = uwsRes.tryEnd(chunk.subarray(from), body.size);
+          ok = accepted || done;
+        });
+        return ok;
+      };
+      if (!push(0)) {
+        await new Promise<void>((resolve) => {
+          client.onAbort = resolve;
+          resume = (offset) => {
+            const ok = push(offset - start);
+            if (ok) {
+              resume = undefined;
+              resolve();
+            }
+            return ok;
+          };
+        });
+        client.onAbort = undefined;
+        if (client.aborted) return;
+      }
+      sent += bytesRead;
+    }
+  } finally {
+    await file.close();
+  }
+}
 
 export async function tryLoadUws(): Promise<UwsModule | undefined> {
   try {
@@ -81,9 +168,10 @@ export class UwsServerAdapter implements ServerAdapter {
     return new Promise((resolve, reject) => {
       const app = this.uws.App();
       app.any("/*", (uwsRes, uwsReq) => {
-        let aborted = false;
+        const client: ClientState = { aborted: false, started: false };
         uwsRes.onAborted(() => {
-          aborted = true;
+          client.aborted = true;
+          client.onAbort?.();
         });
 
         // uWebSockets invalidates req synchronously after the callback returns — copy immediately.
@@ -100,8 +188,15 @@ export class UwsServerAdapter implements ServerAdapter {
         const chunks: Uint8Array[] = [];
         let totalBytes = 0;
 
+        // Without this, an error would be an unhandled rejection, which stops the process.
+        const fail = (): void => {
+          if (client.aborted) return;
+          if (client.started) uwsRes.close();
+          else uwsRes.cork(() => uwsRes.writeStatus("500").end("Internal Server Error"));
+        };
+
         const finishRequest = async (): Promise<void> => {
-          if (aborted) return;
+          if (client.aborted) return;
           let body: Uint8Array;
           if (chunks.length === 0) {
             body = new Uint8Array(0);
@@ -118,36 +213,36 @@ export class UwsServerAdapter implements ServerAdapter {
 
           const req = new TarvaRequest({ method, target, headers, body, remoteAddress });
           const res = await dispatcher(req);
-          if (aborted) return;
+          if (client.aborted) return;
 
           if (res.body.kind === "empty") {
             uwsRes.cork(() => {
-              uwsRes.writeStatus(`${res.status}`);
-              for (const h of res.headers) uwsRes.writeHeader(h.name, h.value);
-              uwsRes.end();
+              writeHead(uwsRes, res, client);
+              // The answer to a HEAD request gives the length of the body it leaves out.
+              const length = res.header("content-length");
+              if (length === undefined) uwsRes.end();
+              else uwsRes.endWithoutBody(Number(length));
             });
           } else if (res.body.kind === "bytes") {
             const payload = res.body.bytes;
             uwsRes.cork(() => {
-              uwsRes.writeStatus(`${res.status}`);
-              for (const h of res.headers) uwsRes.writeHeader(h.name, h.value);
+              writeHead(uwsRes, res, client);
               uwsRes.end(payload);
             });
+          } else if (res.body.kind === "file") {
+            await sendFile(uwsRes, res, res.body, client);
           } else {
-            uwsRes.cork(() => {
-              uwsRes.writeStatus(`${res.status}`);
-              for (const h of res.headers) uwsRes.writeHeader(h.name, h.value);
-            });
+            uwsRes.cork(() => writeHead(uwsRes, res, client));
             let ended = false;
             const writer: StreamWriter = {
               write(chunk) {
-                if (aborted || ended) return;
+                if (client.aborted || ended) return;
                 uwsRes.cork(() => {
                   uwsRes.write(chunk);
                 });
               },
               close() {
-                if (aborted || ended) return;
+                if (client.aborted || ended) return;
                 ended = true;
                 uwsRes.cork(() => {
                   uwsRes.end();
@@ -160,7 +255,7 @@ export class UwsServerAdapter implements ServerAdapter {
         };
 
         if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
-          void finishRequest();
+          finishRequest().catch(fail);
         } else {
           uwsRes.onData((ab, isLast) => {
             if (ab.byteLength > 0) {
@@ -170,7 +265,7 @@ export class UwsServerAdapter implements ServerAdapter {
               totalBytes += copy.byteLength;
             }
             if (isLast) {
-              void finishRequest();
+              finishRequest().catch(fail);
             }
           });
         }
