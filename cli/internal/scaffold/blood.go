@@ -23,7 +23,7 @@ const (
 	bloodToolchain = "0.0.22"
 	tarvaGitURL    = "https://github.com/logres-io/tarva.git"
 	// bloodFrameworkRev is the commit whose blood/tarva new projects build against.
-	bloodFrameworkRev = "b58cf144244b21619209cbe8e898e95de3e7b29f"
+	bloodFrameworkRev = "488b9f8ee550a0aec97e60a757885a1a4f1ef961"
 )
 
 // CreateBlood scaffolds an experimental Tarva Blood application: pages, forms, a login and a
@@ -183,6 +183,7 @@ The built app takes the same commands: dist/%s queue:work.
 
 Settings come from the environment: DATABASE_PATH (storage/app.db), HTTP_HOST (127.0.0.1, or 0.0.0.0
 for every interface), HTTP_PORT (8000), SESSION_LIFETIME (minutes) and SESSION_SECURE_COOKIE (set it
-to false to serve plain HTTP from another machine).
+to false to serve plain HTTP from another machine). For mail: MAIL_HOST, MAIL_PORT (587 at most
+providers), MAIL_USERNAME, MAIL_PASSWORD and MAIL_FROM_ADDRESS.
 `, name, name, name)
 }

@@ -26,27 +26,54 @@ pub layer Mailer.Log: Mailer needs { std.sys.Stdio } {
     }
 }
 
-/// A mail relay on this machine or a private network. The connection is not encrypted and does not
-/// log in, because Blood's TLS is unaudited: let a relay such as Postfix do both.
+@derive(Copy, Eq, Show)
+pub enum MailEncryption {
+    /// Plain at first; refused when the server cannot turn on TLS. Port 587 at most providers.
+    StartTls,
+    /// From the first byte, on port 465.
+    Tls,
+    /// For a relay on this machine or a private network.
+    None,
+}
+
+/// A mail server, or a relay such as Postfix. Has no `Show`, so that the password cannot be logged.
 pub struct SmtpConfig {
+    /// With encryption, the name in the server's certificate and not an address.
     pub host: str = "127.0.0.1",
     pub port: u16 = 25,
     pub from: str = "hello@example.com",
     /// For the whole conversation, so that a stuck server cannot hold a worker.
     pub timeout_secs: u64 = 30,
+    pub encryption: MailEncryption = .None,
+    /// Empty when the server asks for no login.
+    pub username: str = "",
+    pub password: str = "",
 }
 
-/// `MAIL_HOST`, `MAIL_PORT` and `MAIL_FROM_ADDRESS`.
-pub fn SmtpConfig.from_env() -> SmtpConfig needs { std.sys.Env } {
+/// `MAIL_HOST`, `MAIL_PORT`, `MAIL_FROM_ADDRESS`, `MAIL_USERNAME`, `MAIL_PASSWORD` and
+/// `MAIL_ENCRYPTION`: `starttls` (or `tls`), `ssl` (or `smtps`) or `none`, with the names of the
+/// other ports. Without it, port 587 uses `starttls`, 465 uses `ssl` and any other port `none`.
+pub fn SmtpConfig.from_env() -> SmtpConfig needs { std.sys.Env } fails { MailFailed } {
     let port = env_u64("MAIL_PORT", 25)
+    if port > 65535 { port = 25 }
+    let usual = if port == 587 { "starttls" } else if port == 465 { "ssl" } else { "none" }
+    let encryption: MailEncryption = match std.text.lower(env("MAIL_ENCRYPTION", usual)) {
+        "starttls" | "tls" => .StartTls,
+        "ssl" | "smtps" => .Tls,
+        "none" => .None,
+        other => fail MailFailed { reason: "MAIL_ENCRYPTION is $other, and not starttls, ssl or none" },
+    }
     SmtpConfig {
         host: env("MAIL_HOST", "127.0.0.1"),
-        port: if port > 65535 { 25 } else { port.to_u16() },
+        port: port.to_u16(),
         from: env("MAIL_FROM_ADDRESS", "hello@example.com"),
+        encryption,
+        username: env("MAIL_USERNAME", ""),
+        password: env("MAIL_PASSWORD", ""),
     }
 }
 
-pub layer Mailer.Smtp(config: SmtpConfig): Mailer needs { std.sys.Net, std.sys.Dns, std.sys.Clock } {
+pub layer Mailer.Smtp(config: SmtpConfig): Mailer needs { std.sys.Net, std.sys.Dns, std.sys.Clock, std.sys.Random, std.sys.TlsRoots } {
     fn send(mail: Mail) fails { MailFailed } {
         check_mail(mail)?
         if !is_address(config.from) { fail MailFailed { reason: "MAIL_FROM_ADDRESS is not an email address" } }
@@ -128,20 +155,119 @@ priv fn mail_date(at: std.time.Timestamp) -> str {
     "${days[(secs / 86400 % 7).to_u64()]}, ${iso[8..10]} ${months[month - 1]} ${iso[0..4]} ${iso[11..19]} +0000"
 }
 
-priv fn deliver(config: SmtpConfig, mail: Mail) needs { std.sys.Net, std.sys.Dns, std.sys.Clock } fails { MailFailed, std.sys.IoError } {
+/// The connection: plain, or TLS over it.
+priv linear enum Pipe { Plain(std.os.Fd), Tls(tls.io.Stream) }
+
+priv fn Pipe.close(move pipe: Pipe) needs { std.sys.Net } {
+    match move pipe {
+        .Plain(fd) => std.sys.Net.close_quiet(move fd),
+        .Tls(stream) => stream.close(),
+    }
+}
+
+priv fn deliver(config: SmtpConfig, mail: Mail) needs { std.sys.Net, std.sys.Dns, std.sys.Clock, std.sys.Random, std.sys.TlsRoots } fails { MailFailed, std.sys.IoError } {
+    if config.username.len() > 0 && config.encryption == .None && !is_local(config.host) {
+        fail MailFailed { reason: "the mail password is not sent without encryption: set MAIL_ENCRYPTION" }
+    }
     let deadline = std.sys.Clock.now() + config.timeout_secs * 1_000_000_000
     let fd = dial(config, deadline)?
-    defer { std.sys.Net.close(move fd) ?? () }
-    std.sys.Net.set_nonblocking(fd, true)?
+    let ready = try std.sys.Net.set_nonblocking(fd, true)
+    let pipe = Pipe.Plain(fd)
+    if ready is .Err(e) { pipe.close(); fail e.clone() }
+    if config.encryption == .StartTls {
+        let begun = try start_tls(mut pipe, deadline)
+        if begun is .Err(e) { pipe.close(); fail e.clone() }
+    }
+    if config.encryption != .None { pipe = secure(move pipe, config.host, deadline)? }
+    let sent = try converse(mut pipe, config, mail, deadline)
+    pipe.close()
+    if sent is .Err(e) { fail e.clone() }
+}
+
+priv fn is_local(host: str) -> bool { host == "localhost" || host == "127.0.0.1" || host == "::1" }
+
+/// The part before TLS, which says nothing about the message.
+priv fn start_tls(mut pipe: Pipe, deadline: u64) needs { std.sys.Net, std.sys.Clock } fails { MailFailed } {
+    let _ = say(mut pipe, "", 220, deadline)?
+    if !offers(say(mut pipe, "EHLO localhost\r\n", 250, deadline)?, "STARTTLS") {
+        fail MailFailed { reason: "the mail server does not offer STARTTLS" }
+    }
+    // Anything after this answer could be from someone in between, so it must be the only one.
+    if say(mut pipe, "STARTTLS\r\n", 220, deadline)?.split("\n").len() != 2 {
+        fail MailFailed { reason: "the mail server spoke before encryption began" }
+    }
+}
+
+priv fn converse(mut pipe: Pipe, config: SmtpConfig, mail: Mail, deadline: u64) needs { std.sys.Net, std.sys.Clock } fails { MailFailed } {
     let source = mail_source(config.from, mail, mail_date(std.sys.Clock.wall()))
-    say(fd, "", 220, deadline)?
-    say(fd, "EHLO localhost\r\n", 250, deadline)?
-    say(fd, "MAIL FROM:<${config.from}>\r\n", 250, deadline)?
-    say(fd, "RCPT TO:<${mail.to}>\r\n", 250, deadline)?
-    say(fd, "DATA\r\n", 354, deadline)?
-    say(fd, "$source.\r\n", 250, deadline)?
+    // With STARTTLS the greeting came before encryption.
+    if config.encryption != .StartTls { let _ = say(mut pipe, "", 220, deadline)? }
+    let offered = say(mut pipe, "EHLO localhost\r\n", 250, deadline)?
+    if config.username.len() > 0 { log_in(mut pipe, config, offered, deadline)? }
+    let _ = say(mut pipe, "MAIL FROM:<${config.from}>\r\n", 250, deadline)?
+    let _ = say(mut pipe, "RCPT TO:<${mail.to}>\r\n", 250, deadline)?
+    let _ = say(mut pipe, "DATA\r\n", 354, deadline)?
+    let _ = say(mut pipe, "$source.\r\n", 250, deadline)?
     // The server has the message now, so a problem saying goodbye must not send it again.
-    let _: Option<()> = try say(fd, "QUIT\r\n", 221, deadline)
+    let _ = try say(mut pipe, "QUIT\r\n", 221, deadline)
+}
+
+/// `AUTH PLAIN`, or `AUTH LOGIN` for a server with only that.
+priv fn log_in(mut pipe: Pipe, config: SmtpConfig, offered: str, deadline: u64) needs { std.sys.Net, std.sys.Clock } fails { MailFailed } {
+    if offers(offered, "AUTH", "PLAIN") {
+        let _ = say(mut pipe, "AUTH PLAIN ${base64("\0${config.username}\0${config.password}")}\r\n", 235, deadline)?
+        return
+    }
+    if !offers(offered, "AUTH", "LOGIN") { fail MailFailed { reason: "the mail server offers neither AUTH PLAIN nor AUTH LOGIN" } }
+    let _ = say(mut pipe, "AUTH LOGIN\r\n", 334, deadline)?
+    let _ = say(mut pipe, "${base64(config.username)}\r\n", 334, deadline)?
+    let _ = say(mut pipe, "${base64(config.password)}\r\n", 235, deadline)?
+}
+
+priv fn base64(text: str) -> str {
+    let raw: [u8] = text
+    std.enc.base64_str(raw, .Standard)
+}
+
+/// Whether the answer to `EHLO` has a line for `feature`, with `value` among its words if given.
+priv fn offers(answer: str, feature: str, value: str = "") -> bool {
+    for line in answer.split("\r\n") {
+        if line.len() < 5 { continue }
+        let words = std.text.upper(line[4..]).split(" ")
+        if words[0] == feature && (value.len() == 0 || words.contains(value)) { return true }
+    }
+    false
+}
+
+/// TLS 1.3 over the connection, with the server's certificate checked against its name. Blood closes
+/// the connection when this fails.
+priv fn secure(move pipe: Pipe, host: str, deadline: u64) -> Pipe needs { std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.TlsRoots } fails { MailFailed } {
+    let seed: [u8; 32] = [0u8; 32]
+    defer std.mem.volatile_zero(mut seed)
+    let config = tls_config(host, mut seed) catch { e => { pipe.close(); fail e } }
+    match move pipe {
+        .Tls(stream) => .Tls(stream),
+        .Plain(fd) => {
+            loop (hs: tls.io.Handshake = tls.io.Handshake.client_manual(config, move fd, seed, std.sys.Clock.wall())) {
+                match hs.advance() catch { e => fail MailFailed { reason: "cannot encrypt the mail connection: $e" } } {
+                    .Open { stream } => { break Pipe.Tls(stream) }
+                    .Waiting { hs: next } => {
+                        let waited = try pause(deadline)
+                        if waited is .Err(e) { next.close(); fail e.clone() }
+                        continue(next)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn tls_config(host: str, mut seed: [u8; 32]) -> tls.ClientConfig needs { std.sys.Random, std.sys.TlsRoots } fails { MailFailed } {
+    let server_name = tls.ServerName.parse(host) catch { _ => fail MailFailed { reason: "MAIL_HOST is not a name to encrypt for" } }
+    let roots = tls.TrustStore.system() catch { _ => fail MailFailed { reason: "cannot read this machine's certificates" } }
+    let random = std.sys.Random.bytes(32) catch { _ => fail MailFailed { reason: "this machine gave no random numbers" } }
+    for i in 0..32 { seed[i] = random[i] }
+    tls.ClientConfig { server_name, roots }
 }
 
 /// Connects to the first of the server's addresses that answers: `localhost` is often two.
@@ -167,36 +293,86 @@ priv fn dial(config: SmtpConfig, deadline: u64) -> std.os.Fd needs { std.sys.Net
 }
 
 /// Sends `line` and waits for the reply, which must have `code`.
-priv fn say(fd: std.os.Fd, line: str, code: u64, deadline: u64) needs { std.sys.Net, std.sys.Clock } fails { MailFailed, std.sys.IoError } {
-    let out = std.bytes.Bytes.new()
-    out.push_str(line)
+priv fn say(mut pipe: Pipe, line: str, code: u64, deadline: u64) -> str needs { std.sys.Net, std.sys.Clock } fails { MailFailed } {
+    let raw: [u8] = line
     let sent: u64 = 0
-    while sent < out.len() {
-        let wrote: Result<u64, std.sys.IoError> = try std.sys.Net.send_from(fd, out, sent)
-        match move wrote {
-            .Ok(n) => sent += n,
-            .Err(e) => {
-                if !(e.kind is .WouldBlock) { fail e }
-                pause(deadline)?
-            }
-        }
+    // TLS may hold on to what it was given, so it is done only when nothing waits to go out.
+    while sent < raw.len || pipe.wants_write() {
+        let end = if sent + 16_384 > raw.len { raw.len } else { sent + 16_384 }
+        let moved = pipe.write(raw[sent..end])?
+        sent += moved
+        if moved == 0 { pause(deadline)? }
     }
     let reply = std.bytes.Bytes.new()
     while !reply_done(reply.view_of()) {
         if reply.len() > 16_384 { fail MailFailed { reason: "the mail server's reply is too long" } }
-        let read: Result<u64, std.sys.IoError> = try std.sys.Net.recv_upto(fd, mut reply, 4096)
-        match move read {
-            .Ok(n) => {
-                if n == 0 { fail MailFailed { reason: "the mail server hung up" } }
-            }
-            .Err(e) => {
-                if !(e.kind is .WouldBlock) { fail e }
-                pause(deadline)?
-            }
-        }
+        if !pipe.read(mut reply)? { pause(deadline)? }
     }
     let text = std.bytes.to_str(reply.view_of()) ?? ""
     if !text.starts_with("$code") { fail MailFailed { reason: "the mail server answered: ${text.trim()}" } }
+    text.clone()
+}
+
+priv fn Pipe.wants_write(pipe: Pipe) -> bool {
+    match pipe { .Plain(_) => false, .Tls(stream) => stream.wants_write() }
+}
+
+/// How many of `bytes` the connection took: 0 when it is full.
+priv fn Pipe.write(mut pipe: Pipe, bytes: [u8]) -> u64 needs { std.sys.Net } fails { MailFailed } {
+    let current = move pipe
+    match move current {
+        .Plain(fd) => {
+            let none: [u8; 0] = []
+            let wrote = try std.sys.Net.send_vectored2(fd, bytes, none)
+            pipe = .Plain(fd)
+            match wrote {
+                .Ok(n) => n,
+                .Err(e) => if e.kind is .WouldBlock { 0 } else { fail MailFailed { reason: "the mail server connection failed: ${e.kind}" } },
+            }
+        }
+        .Tls(stream) => {
+            if bytes.len == 0 {
+                let flushed = stream.flush()
+                pipe = .Tls(stream)
+                if flushed is .Failed { .. } { fail MailFailed { reason: "the mail server hung up" } }
+                return 0
+            }
+            let (next, flow) = stream.write(bytes)
+            pipe = .Tls(next)
+            match flow {
+                .Moved { n } => n,
+                .Blocked => 0,
+                _ => fail MailFailed { reason: "the mail server hung up" },
+            }
+        }
+    }
+}
+
+/// Adds what has arrived to `into`, and says whether anything had.
+priv fn Pipe.read(mut pipe: Pipe, mut into: std.bytes.Bytes) -> bool needs { std.sys.Net } fails { MailFailed } {
+    let current = move pipe
+    match move current {
+        .Plain(fd) => {
+            let read = try std.sys.Net.recv_upto(fd, mut into, 4096)
+            pipe = .Plain(fd)
+            match read {
+                .Ok(n) => {
+                    if n == 0 { fail MailFailed { reason: "the mail server hung up" } }
+                    true
+                }
+                .Err(e) => if e.kind is .WouldBlock { false } else { fail MailFailed { reason: "the mail server connection failed: ${e.kind}" } },
+            }
+        }
+        .Tls(stream) => {
+            let (next, flow) = stream.read(mut into)
+            pipe = .Tls(next)
+            match flow {
+                .Moved { .. } => true,
+                .Blocked => false,
+                _ => fail MailFailed { reason: "the mail server hung up" },
+            }
+        }
+    }
 }
 
 priv fn pause(deadline: u64) needs { std.sys.Clock } fails { MailFailed } {
