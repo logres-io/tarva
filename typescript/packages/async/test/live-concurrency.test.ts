@@ -25,7 +25,7 @@ for (const [name, url] of Object.entries(urls)) {
 
     before(async () => {
       for (let i = 0; i < SERVERS; i++) {
-        const db = await openDatabase(url!);
+        const db = await openDatabase(url!, { maxConnections: 2 });
         servers.push({
           db,
           cache: new DatabaseCacheStore(db, "conc_cache", "conc_locks", "conc_semaphores"),
