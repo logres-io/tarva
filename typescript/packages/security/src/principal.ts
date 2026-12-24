@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { Current, HttpException } from "@tarva/core";
-import { Schema, type Database } from "@tarva/database";
+import { fromSqlTimestamp, Schema, toSqlTimestamp, type Database } from "@tarva/database";
 import { Hasher } from "./crypto.js";
 
 /**
@@ -109,7 +109,7 @@ export class DatabaseApplicationIdentityStore implements ApplicationIdentityStor
       secondaryExpiresAt:
         row["secondary_expires_at"] === null ? null : Number(row["secondary_expires_at"]),
       revokedAt: row["revoked_at"] === null ? null : Number(row["revoked_at"]),
-      createdAt: String(row["created_at"]),
+      createdAt: fromSqlTimestamp(row["created_at"]),
     };
   }
 
@@ -126,7 +126,7 @@ export class DatabaseApplicationIdentityStore implements ApplicationIdentityStor
         secondary_secret_hash: record.secondarySecretHash,
         secondary_expires_at: record.secondaryExpiresAt,
         revoked_at: record.revokedAt,
-        created_at: record.createdAt,
+        created_at: toSqlTimestamp(record.createdAt),
       },
       ["client_id"],
     );

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Current } from "@tarva/core";
-import { Schema, type Blueprint, type Database, type SqlRow } from "@tarva/database";
+import { Schema, toSqlTimestamp, type Blueprint, type Database, type SqlRow } from "@tarva/database";
 import { resolveBackoffMs, type BackoffStrategy } from "./queue.js";
 
 export type WorkflowStatus =
@@ -136,11 +136,7 @@ export class DatabaseWorkflowStore implements WorkflowStore {
       name: state.name,
       status: state.status,
       state_json: JSON.stringify(state),
-      // MySQL refuses the "T" and "Z" of an ISO date. The state itself has the exact one.
-      updated_at:
-        this.db.dialect === "mysql"
-          ? state.updatedAt.replace("T", " ").replace("Z", "")
-          : state.updatedAt,
+      updated_at: toSqlTimestamp(state.updatedAt),
       version,
       lease_until_ms: state.leaseUntil ?? null,
     };

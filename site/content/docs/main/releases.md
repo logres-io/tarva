@@ -12,6 +12,11 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 - **Upgrade:** `DatabaseWorkflowStore.ensureTable()` adds the new columns. Stop servers with the older version first. A `WorkflowStore` of your own must implement the new `save`, which checks the version, and `findAbandoned`.
 - `Schema.hasColumn(table, column)` is new in TypeScript.
 
+### MySQL and PostgreSQL Fixes (TypeScript)
+- MySQL works: before, it refused the dates that migrations, models with timestamps or soft deletes, failed jobs, batches, notifications and feature flags wrote. `DATETIME` columns hold UTC. With `mysql2`, dates are now also read as UTC and not in the server's own time zone.
+- On PostgreSQL, feature flags can be stored, and the dates of failed jobs and batches come back as ISO strings.
+- CI now runs the database stores on SQLite, PostgreSQL and MySQL, on both Bun and Node.js.
+
 ### Faster `node:http` Requests Without a Body (TypeScript)
 - The `node:http` server no longer waits for a body on requests that have none. A plain-text `GET` handles about 18% more requests per second. `uWebSockets.js` and Bun are unaffected.
 

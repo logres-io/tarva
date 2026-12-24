@@ -1,6 +1,6 @@
 import { Current, SystemClock, type Clock } from "@tarva/core";
 import type { Database } from "./database.js";
-import { quoteIdent, type SqlDialect, type SqlRow, type SqlValue } from "./driver.js";
+import { normalizeSqlParam, quoteIdent, type SqlDialect, type SqlRow, type SqlValue } from "./driver.js";
 
 export interface ColumnBuilder {
   nullable(): this;
@@ -291,7 +291,7 @@ function formatDefault(dialect: SqlDialect, value: SqlValue): string {
   if (typeof value === "boolean") {
     return dialect === "sqlite" ? (value ? "1" : "0") : value ? "TRUE" : "FALSE";
   }
-  if (value instanceof Date) return `'${value.toISOString().replace(/'/g, "''")}'`;
+  if (value instanceof Date) return `'${String(normalizeSqlParam(dialect, value))}'`;
   return `'${String(value).replace(/'/g, "''")}'`;
 }
 
@@ -729,7 +729,7 @@ export class Migrator {
         await this.db.table(this.tableName).insert({
           id: m.id,
           batch,
-          applied_at: activeClock.now().toISOString(),
+          applied_at: activeClock.now(),
         });
       });
       ran.push(m.id);

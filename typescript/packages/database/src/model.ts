@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Current, HttpException } from "@tarva/core";
 import { DB, Database } from "./database.js";
-import { quoteIdent, type SqlDialect, type SqlRow, type SqlValue } from "./driver.js";
+import { quoteIdent, toSqlTimestamp, type SqlDialect, type SqlRow, type SqlValue } from "./driver.js";
 import { OptimisticLockException } from "./optimistic-lock.js";
 import { QueryBuilder, type ComparisonOp } from "./query-builder.js";
 
@@ -582,6 +582,10 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
   const castEntries = Object.entries(config.casts ?? {}).filter(
     (entry): entry is [string, ColumnCastSpec] => entry[1] !== undefined,
   );
+  const timestampColumns = [
+    ...(config.timestamps ? ["created_at", "updated_at"] : []),
+    ...(softDelCol ? [softDelCol] : []),
+  ];
   const castOpts = config.castOptions;
   const cipherObj = castOpts?.cipher ?? config.cipher;
   const encryptFn =
@@ -616,7 +620,6 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
   }
 
   const applyWriteCasts = async (payload: Record<string, SqlValue>): Promise<void> => {
-    if (castEntries.length === 0) return;
     for (const [col, spec] of castEntries) {
       if (!(col in payload)) continue;
       const raw = payload[col] as unknown;
@@ -644,8 +647,11 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
       } else if (spec === "number") {
         payload[col] = Number(raw);
       } else if (spec === "date") {
-        payload[col] = raw instanceof Date ? raw.toISOString() : String(raw);
+        payload[col] = raw instanceof Date ? raw : toSqlTimestamp(String(raw));
       }
+    }
+    for (const col of timestampColumns) {
+      if (payload[col] !== undefined) payload[col] = toSqlTimestamp(payload[col]);
     }
   };
 
@@ -955,8 +961,8 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
 
       let affected: number;
       if (softDelCol) {
-        const patch: Record<string, SqlValue> = { [softDelCol]: nowIso() };
-        if (timestamps) patch["updated_at"] = nowIso();
+        const patch: Record<string, SqlValue> = { [softDelCol]: toSqlTimestamp(nowIso()) };
+        if (timestamps) patch["updated_at"] = toSqlTimestamp(nowIso());
         affected = await database
           .table(config.table)
           .where(pk, id)
@@ -989,7 +995,7 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
       if (!softDelCol) return false;
       const database = resolveDb(db);
       const patch: Record<string, SqlValue> = { [softDelCol]: null };
-      if (timestamps) patch["updated_at"] = nowIso();
+      if (timestamps) patch["updated_at"] = toSqlTimestamp(nowIso());
       const affected = await database
         .table(config.table)
         .where(pk, id)

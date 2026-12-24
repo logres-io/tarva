@@ -10,7 +10,7 @@ Tarva faithfully mirrors **Laravel Go's directory structure**, **Laravel Rust's 
 ## Stack Parity Status
 
 - **Tarva Java 27 (`java/`):** **100% complete** across Core, Database (including declarative `@MorphOne`/`@MorphMany`/`@MorphToMany`/`@HasOneThrough`/`@HasManyThrough`), Security, Async, Reverb WebSockets, Inertia v3, Datastar 1.0.5 + 118-component `tarva-ui` kit, Shared-Store Maintenance Mode (`down`/`up`), and Console CLI.
-- **Tarva TypeScript (`typescript/` — Bun & Node.js):** Feature-complete across `@tarva/core`, `@tarva/security`, `@tarva/database`, `@tarva/async`, `@tarva/ui` (full Inertia v3, `Head`, `Vite`), `@tarva/runtime-bun` & `@tarva/runtime-node` (zero-dep Reverb/Pusher v7 WebSockets), `@tarva/console` (18 operational CLI commands + `TestConsole`), and `@tarva/testing` (**356 passing tests** on both Bun and Node.js). Only remaining minor items are the additional ~89 `@tarva/ui` kit components and TypeScript `make:*` code generators.
+- **Tarva TypeScript (`typescript/` — Bun & Node.js):** Feature-complete across `@tarva/core`, `@tarva/security`, `@tarva/database`, `@tarva/async`, `@tarva/ui` (full Inertia v3, `Head`, `Vite`), `@tarva/runtime-bun` & `@tarva/runtime-node` (zero-dep Reverb/Pusher v7 WebSockets), `@tarva/console` (18 operational CLI commands + `TestConsole`), and `@tarva/testing` (**360 passing tests** on both Bun and Node.js). Only remaining minor items are the additional ~89 `@tarva/ui` kit components and TypeScript `make:*` code generators.
 - **Tarva Blood (`blood/`):** An experimental preview on a pre-alpha language, covering the core of the framework. See [Tarva Blood](../blood/).
 
 ## Deliberate Improvements Over Laravel
