@@ -92,6 +92,10 @@ pub service Api {
     @http.raw_body(body)
     fn disable_two_factor(body: [u8]) -> Done fails { http.Answered }
 
+    /// What happens to the account, as it happens: `new EventSource("/events")`.
+    @http.get(path: "/events")
+    fn events() -> http.Response fails { http.Answered }
+
     @http.get(path: "/tokens")
     fn tokens() -> Vec<tarva.ApiToken> fails { http.Answered }
 
@@ -206,6 +210,7 @@ pub layer ApiLive: Api needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, t
         if account.email_verified_at is .Some(_) && tarva.user_id() == .Some(id) { return verified }
         if !tarva.use_verification_token(id, account.email, token)? { fail bad_link() }
         let _ = tarva.update<Account>(id, ["email_verified_at"], [sql.text(tarva.Timestamp.now().to_iso())])?
+        tarva.broadcast<Done>("accounts.$id", "EmailVerified", verified)?
         verified
     }
 
@@ -241,6 +246,8 @@ pub layer ApiLive: Api needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, t
         tarva.disable_two_factor(account.id)?
         Done { message: "Two-factor login is off." }
     }
+
+    fn events() -> http.Response fails { http.Answered } { tarva.event_stream(["accounts.${tarva.require_user_id()?}"]) }
 
     fn tokens() -> Vec<tarva.ApiToken> fails { http.Answered } { tarva.api_tokens(tarva.require_user_id()?)? }
 
@@ -325,6 +332,7 @@ pub layer AccountJobs(url: str): tarva.Jobs needs { sql.Db, std.Log, std.sys.Clo
             "prune" => {
                 let _ = tarva.prune_sessions() catch { e => fail tarva.JobFailed { reason: "$e" } }
                 let _ = tarva.prune_tokens() catch { e => fail tarva.JobFailed { reason: "$e" } }
+                let _ = tarva.prune_broadcasts() catch { e => fail tarva.JobFailed { reason: "$e" } }
                 let _ = tarva.prune_rate_limits() catch { e => fail tarva.JobFailed { reason: "$e" } }
             },
             _ => fail tarva.JobFailed { reason: "no such job: $name" },

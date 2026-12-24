@@ -148,6 +148,59 @@ Choose where they live once, where the app starts:
 
 `tarva.lock(name, seconds)` returns a token when the lock is free, and `tarva.unlock(name, token)` releases only your own.
 
+## Live Updates
+
+`tarva.broadcast` saves an event in the database, and every server that uses the database sends it to the browsers listening on its channel. Inside `tarva.transaction`, the event goes out only if the transaction commits. No other server is needed.
+
+A stream is an ordinary route, so it checks access like any other:
+
+```blood
+fn order_events(order: str) -> http.Response fails { http.Answered } {
+    let found = tarva.find_or_fail<Order>(tarva.route_id(order)?)?
+    tarva.authorize(owns(tarva.require_user_id()?, found))?
+    tarva.event_stream(["orders.${found.id}"])
+}
+
+// Elsewhere, such as in a job:
+tarva.broadcast<Order>("orders.${order.id}", "OrderShipped", order)?
+```
+
+```js
+const source = new EventSource("/orders/1/events");
+source.addEventListener("OrderShipped", (e) => show(JSON.parse(e.data)));
+```
+
+Serve the app with `tarva.serve_live` or `serve_live_worker` instead of `serve` or `serve_worker`, and run `tarva.prune_broadcasts()` on a schedule. A browser that loses its connection catches up on what it missed. These are server-sent events, not the Pusher protocol of the other ports.
+
+## Datastar and Inertia
+
+For [Datastar](https://data-star.dev), collect changes to the page and answer with them, or send them to everyone on a channel:
+
+```blood
+let patches = tarva.Patches.new()
+patches.html(row_of(order), "#orders", .Prepend)
+patches.signals<Totals>(totals)
+patches.broadcast("orders")?
+patches.respond()
+```
+
+For [Inertia](https://inertiajs.com), build a page and render it. List the layers `tarva.VisitState`, your app, `tarva.HandleInertia(config)`, `tarva.VerifyCsrf`, then `tarva.StartSession`:
+
+```blood
+fn index() -> http.Response fails { http.Answered } {
+    let page = tarva.inertia_page("Orders/Index")
+    page.prop<Vec<Order>>("orders", recent_orders()?)
+    if page.deferred("stats") { page.prop<Stats>("stats", slow_stats()?) }
+    page.render()
+}
+```
+
+`deferred` props load after the page shows, `optional` ones only when a partial reload asks, and `merge` adds to a list the browser has. Errors from `input.validate_or_back(path)` arrive as `errors`. `tarva.vite_tags` reads the script and style tags from Vite's manifest.
+
+## Metrics
+
+The separate `tarva.metrics` package counts and times requests by route. Make one `Meters` before the workers start, list `tarva.metrics.Measure(meters, token)` last in each worker, and point Prometheus at `GET /metrics` with the token as its bearer token. Without a token, the route does not exist. It also reports how many jobs wait and how many have failed.
+
 ## Actors and Workflows
 
 The separate [`blood-actor`](https://github.com/logres-io/blood-actor) package keeps small pieces of state, such as one order, in your database. An actor handles one message at a time, however many servers run, and its state, messages, timers and outside calls are saved together:
@@ -195,7 +248,7 @@ test "a guest is sent to the login page" {
 
 ## What Is Missing
 
-Compared with the Java and TypeScript ports, there is no Inertia, Datastar, broadcasting, feature flags, localization or tracing dashboard. Mail is plain text through a relay on a trusted network.
+Compared with the Java and TypeScript ports, there are no feature flags, localization or tracing dashboard, and Inertia has no server-side rendering. Mail is plain text through a relay on a trusted network.
 
 Three differences matter when you run it:
 

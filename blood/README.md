@@ -8,8 +8,9 @@ compatibility promise, and its cryptography and TLS are unaudited. **Do not use 
 |---|---|
 | `tarva/` | The framework package, over Blood's own `http` and `sql` packages |
 | `tarva_redis/` | `tarva.redis`: the cache in Redis, apart so that other apps do not build its client |
+| `tarva_metrics/` | `tarva.metrics`: request counts and times for Prometheus |
 | `apps/posts/` | The posts API that [`bench/`](../bench/README.md) measures on every port |
-| `apps/accounts/` | Accounts as JSON on PostgreSQL: sessions, CSRF, reset and verification links, remember-me, two-factor login, API tokens, with queued and scheduled jobs |
+| `apps/accounts/` | Accounts as JSON on PostgreSQL: sessions, CSRF, reset and verification links, remember-me, two-factor login, API tokens, live events and metrics, with queued and scheduled jobs |
 | `apps/notes/` | Pages, forms, a login and migrations on SQLite, so it needs no other server |
 
 ## Run it
@@ -78,6 +79,10 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 | Cache and locks | `cache_get`, `cache_put`, `remember`, `lock`, `unlock`, over `Cache.Database`, `Cache.Memory` or `RedisCache` |
 | File storage | `Storage.put`, `read`, `exists`, `remove` and `download`, over `Storage.Local` or `Storage.S3` |
 | Events | `tarva.emit(name, payload)` and an `Events` layer, before `emit` returns; use a job for later |
+| Broadcasting | `tarva.broadcast(channel, event, payload)`, and a route that answers `tarva.event_stream([channel])`, served with `serve_live` or `serve_live_worker` |
+| Datastar | `tarva.Patches`: `html`, `remove`, `signals` and `redirect`, then `respond()` or `broadcast(channel)` |
+| Inertia | `tarva.inertia_page(component)` with `prop`, `merge`, `optional` and `deferred`, then `render()`, under the `HandleInertia` layer |
+| Metrics | The `tarva.metrics.Measure(meters, token)` layer answers `GET /metrics` for Prometheus |
 | Workflows | An actor for each one, with the separate [`blood-actor`](https://github.com/logres-io/blood-actor) package |
 | Coding agents | `tarva skills:install`; the guide is `cli/internal/scaffold/skills/blood.md` |
 | Console | `tarva.command()`, `run_command` and `print_routes`; `tarva make:model` and `make:migration` in the CLI |
@@ -115,4 +120,11 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 - **S3 and Redis hold the worker** until they answer. S3 opens a connection for each call and reads
   the whole file into memory.
 - **A lock ends after its seconds**, even if its holder is still working, so give it enough.
-- Not started: broadcasting, Inertia, Datastar and metrics.
+- **Broadcasts are server-sent events, not the Pusher protocol** of the other ports, so there are no
+  presence channels or messages from the browser. Every server reads every event from the database
+  ten times a second while anyone listens. An event from a transaction open for over 30 seconds can
+  be lost, and a browser can catch up on the last hour, 500 events at most.
+- **A stream stays open after a logout**, until the page closes: access is checked when it starts.
+- **Inertia has no server-side rendering**, and nothing here serves the built scripts: put them
+  behind a web server or CDN. Metrics are counted for each process.
+- Not started: feature flags, localization and a tracing dashboard.

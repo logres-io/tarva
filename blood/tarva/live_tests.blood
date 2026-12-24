@@ -1,0 +1,192 @@
+namespace tarva
+
+@derive(std.Json)
+priv struct Shipped { order: i64 }
+
+priv fn delivered() -> str needs { http.SseHub } {
+    let out = ""
+    for d in http.SseHub.drain_pending() { out.push("${d.conn.slot}:${d.frame.event}:${d.frame.id}:${d.frame.data} ") }
+    out
+}
+
+priv fn ship_and_fail() needs { sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
+    broadcast<Shipped>("orders.1", "Shipped", Shipped { order: 5 })?
+    fail abort(500, "no")
+}
+
+test "a broadcast reaches the browsers on its channel, and one that was away catches up" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, http.SseHub.Memory(HUB), DatabaseFeed } {
+        migrate([])?
+        let ann = http.ConnId { slot: 1, gen: 1 }
+        let bob = http.ConnId { slot: 2, gen: 1 }
+        broadcast<Shipped>("orders.1", "Shipped", Shipped { order: 1 })?
+        assert Feed.open(ann, [topic_of("orders.1")], .None)?
+        assert Feed.open(bob, [topic_of("orders.2"), topic_of("a b")], .None)?
+        Feed.relay()
+        // What was sent before they came is not for them.
+        assert delivered() == ""
+
+        broadcast<Shipped>("orders.1", "Shipped", Shipped { order: 2 })?
+        broadcast<Shipped>("a b", "Shipped", Shipped { order: 3 })?
+        broadcast<Shipped>("nobody", "Shipped", Shipped { order: 4 })?
+        let undone = try transaction<()>(|tx: u64| -> () { provide { sql.InTx(tx) } { ship_and_fail()? } })
+        assert undone is .Err(_)
+        Feed.relay()
+        assert delivered() == "1:Shipped:2:{\"order\":2} 2:Shipped:3:{\"order\":3} "
+        Feed.relay()
+        assert delivered() == ""
+
+        // Back after event 1, on the same channel only.
+        http.SseHub.unsubscribe_all(ann)
+        Feed.close(ann)
+        let again = http.ConnId { slot: 3, gen: 1 }
+        assert Feed.open(again, [topic_of("orders.1")], .Some(1))?
+        assert delivered() == "3:Shipped:2:{\"order\":2} "
+        let many: Vec<str> = []
+        for i in 0u64..65 { many.push("c$i") }
+        assert !Feed.open(ann, many, .None)?
+        assert prune_broadcasts()? == 0
+        sql"UPDATE tarva_blood_broadcasts SET created_at_ms = 1".exec()?
+        assert prune_broadcasts()? == 4
+    }
+}
+
+test "an event that commits after a later one is still sent, once" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, http.SseHub.Memory(HUB), DatabaseFeed } {
+        migrate([])?
+        let add = "INSERT INTO tarva_blood_broadcasts (id, channel, event, data, created_at_ms) VALUES "
+        let ann = http.ConnId { slot: 1, gen: 1 }
+        sql.exec_script("$add (10, 'c', 'e', 'a', 1), (12, 'c', 'e', 'b', 1)")?
+        assert Feed.open(ann, ["c"], .None)?
+        // 11 was being saved when the browser came.
+        sql.exec_script("$add (11, 'c', 'e', 'late', 1), (15, 'c', 'e', 'c', 1)")?
+        Feed.relay()
+        assert delivered() == "1:e:11:late 1:e:15:c "
+        sql.exec_script("$add (14, 'c', 'e', 'later', 1)")?
+        Feed.relay()
+        assert delivered() == "1:e:14:later "
+        Feed.relay()
+        assert delivered() == ""
+    }
+}
+
+@derive(http.Api)
+priv service Screens {
+    @http.get(path: "/events")
+    fn events() -> http.Response fails { http.Answered }
+
+    @http.get(path: "/refused")
+    fn refused() -> http.Response fails { http.Answered }
+
+    @http.get(path: "/users")
+    fn users() -> http.Response
+
+    @http.post(path: "/users")
+    @http.raw_body(body)
+    fn store(body: [u8]) -> http.Response fails { http.Answered }
+}
+
+priv layer ScreensLive: Screens needs { Session, Visits } {
+    fn events() -> http.Response fails { http.Answered } { event_stream(["a\r\nb", "c"]) }
+    fn refused() -> http.Response fails { http.Answered } { fail forbidden() }
+
+    fn users() -> http.Response {
+        let page = inertia_page("Users")
+        page.merge<Vec<str>>("users", ["Ada </script>"])
+        if page.deferred("stats") { page.prop<i64>("stats", 7) }
+        if page.optional("export") { page.prop("export", "all") }
+        page.prop("filter", "on")
+        page.render()
+    }
+
+    fn store(body: [u8]) -> http.Response fails { http.Answered } {
+        let input = Input.json(body)?
+        let _ = input.required_str("name", 5)
+        input.validate_or_back("/users")?
+        redirect("/users")
+    }
+}
+
+test "a stream names its channels to the server only, and a refused one stays closed" {
+    let config = SessionConfig {}
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, http.SseHub.Memory(HUB), DatabaseFeed, DatabaseSession(config), VisitState, ScreensLive, Screens.App, VerifyCsrf(config), StartSession(config), LiveApp } {
+        migrate([])?
+        let res = http.call_exchange(http.TestReq.get("/events"))
+        assert res.status == 200
+        assert (res.header("content-type") ?? "").starts_with("text/event-stream")
+        assert res.header(CHANNELS_HEADER) is .None
+        assert res.headers_all("set-cookie").len() == 2
+        assert res.headers_all("cache-control").len() == 1
+        assert http.call_exchange(http.TestReq.get("/refused")).status == 403
+        assert http.call_exchange(http.TestReq.head("/events")).header(CHANNELS_HEADER) is .None
+    }
+}
+
+test "Datastar patches are frames that text cannot break out of" {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory } {
+        create_broadcast_table()?
+        let html = http.HtmlBuf.new()
+        html.elem("p", [("id", "x")], "a\nmode remove")
+        let p = Patches.new()
+        p.html(html.finish(), "#list", .Append)
+        p.signals(Shipped { order: 1 }, true)
+        p.remove("#old\nmode inner")
+        p.redirect("//evil.example")
+        let text = body_text(p.respond())
+        assert text.starts_with("event: datastar-patch-elements\ndata: selector #list\ndata: mode append\ndata: elements <p id=\"x\">a\ndata: elements mode remove</p>\n\nevent: datastar-patch-signals\ndata: onlyIfMissing true\ndata: signals {\"order\":1}\n\nevent: datastar-patch-elements\ndata: selector #old mode inner\ndata: mode remove\n\n")
+        assert text.contains("window.location.assign(&quot;/&quot;)")
+        p.broadcast("room")?
+        assert sql"SELECT count(*) FROM tarva_blood_broadcasts WHERE channel = 'room'".scalar<i64>()? == 4
+    }
+}
+
+test "Inertia sends HTML first, then the props a visit asks for" {
+    let config = SessionConfig {}
+    let inertia = InertiaConfig { version: "v1", head: "<script src=\"/a.js\"></script>" }
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), VisitState, ScreensLive, Screens.App, HandleInertia(inertia), VerifyCsrf(config), StartSession(config) } {
+        migrate([])?
+        let first = http.call(.Get, "/users?q=1")
+        assert first.content_type.starts_with("text/html") && first.header("Vary") == .Some("X-Inertia") && first.header("X-Inertia") is .None
+        assert body_text(first).contains("<script src=\"/a.js\"></script></head><body><script data-page=\"app\" type=\"application/json\">{\"component\":\"Users\"")
+        assert body_text(first).contains("Ada \\u003c/script\\u003e")
+        assert body_text(first).contains("\"url\":\"/users?q=1\"")
+
+        let visit = "X-Inertia: true\r\nX-Inertia-Version: v1\r\n"
+        let next = http.call(.Get, "/users", visit)
+        assert next.header("X-Inertia") == .Some("true") && next.content_type == "application/json"
+        assert body_text(next) == "{\"component\":\"Users\",\"props\":{\"errors\":{},\"users\":[\"Ada </script>\"],\"filter\":\"on\"},\"url\":\"/users\",\"mergeProps\":[\"users\"],\"deferredProps\":{\"default\":[\"stats\"]},\"version\":\"v1\"}"
+
+        let some = http.call(.Get, "/users", "${visit}X-Inertia-Partial-Component: Users\r\nX-Inertia-Partial-Data: stats, export\r\n")
+        assert body_text(some).contains("\"props\":{\"errors\":{},\"stats\":7,\"export\":\"all\"}")
+        let rest = http.call(.Get, "/users", "${visit}X-Inertia-Partial-Component: Users\r\nX-Inertia-Partial-Except: filter\r\nX-Inertia-Reset: users\r\n")
+        assert body_text(rest).contains("\"props\":{\"errors\":{},\"users\":[\"Ada </script>\"]}") && !body_text(rest).contains("mergeProps")
+        // Asked of another page, a partial visit is a whole one.
+        assert body_text(http.call(.Get, "/users", "${visit}X-Inertia-Partial-Component: Other\r\nX-Inertia-Partial-Data: stats\r\n")).contains("\"filter\":\"on\"")
+
+        let old = http.call(.Get, "/users?q=1", "X-Inertia: true\r\nX-Inertia-Version: v0\r\n")
+        assert old.status == 409 && old.header("X-Inertia-Location") == .Some("/users?q=1")
+    }
+}
+
+test "a refused form shows its errors once, also after a new version" {
+    let config = SessionConfig {}
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), VisitState, ScreensLive, Screens.App, HandleInertia(InertiaConfig {}), VerifyCsrf(config), StartSession(config) } {
+        migrate([])?
+        let b = Browser.new()
+        let _ = b.get("/users")
+        assert b.send(.Post, "/users", "application/json", r#"{"name":"far too long"}"#).status == 303
+        let cookies = "Cookie: tarva_session=${b.cookies.get_cloned("tarva_session") ?? ""}\r\nX-Inertia: true\r\n"
+        assert http.call(.Get, "/users", "${cookies}X-Inertia-Version: 0\r\n").status == 409
+        let shown = body_text(http.call(.Get, "/users", "${cookies}X-Inertia-Version: 1\r\nX-Inertia-Error-Bag: create\r\n"))
+        assert shown.contains("\"errors\":{\"create\":{\"name\":")
+        assert body_text(b.get("/users")).contains("\"errors\":{}")
+    }
+}
+
+test "Vite's manifest gives the tags of an entry and what it imports" {
+    let manifest = r#"{"src/main.tsx":{"file":"assets/main-1.js","src":"src/main.tsx","isEntry":true,"imports":["_v.js"],"css":["assets/main.css"]},"_v.js":{"file":"assets/v.js","css":["assets/v.css"],"imports":["_v.js"]}}"#
+    let tags = vite_tags(manifest, "src/main.tsx") ?? ""
+    assert tags.contains("href=\"/build/assets/main.css\"") && tags.contains("href=\"/build/assets/v.css\"")
+    assert tags.contains("<script type=\"module\" src=\"/build/assets/main-1.js\"></script>")
+    assert vite_tags(manifest, "src/other.tsx") is .None
+}

@@ -1,0 +1,228 @@
+/// Inertia: pages written in React, Vue or Svelte, with their data from ordinary routes. A handler
+/// builds a [[InertiaPage]] and answers with `render`. A browser's first visit gets an HTML page
+/// that starts the app, and the visits after it get only the data.
+///
+/// List the layers `VisitState`, the app, [[HandleInertia]], `VerifyCsrf`, then `StartSession`.
+namespace tarva
+
+pub struct InertiaConfig {
+    /// Changes when the scripts do. A browser with another version loads the page again.
+    pub version: str = "1",
+    /// Markup for the page's `<head>`: scripts and styles. See [[vite_tags]]. It is not escaped.
+    pub head: str = "",
+    /// The id of the element the app mounts on.
+    pub root: str = "app",
+}
+
+/// What the current request asked of Inertia.
+pub struct Visit {
+    priv inertia: bool = false,
+    priv url: str = "/",
+    priv component: str = "",
+    priv only: Vec<str> = [],
+    priv except: Vec<str> = [],
+    priv reset: Vec<str> = [],
+    priv bag: str = "",
+}
+
+pub service Visits {
+    fn current() -> Visit
+    /// [[HandleInertia]] calls it.
+    fn begin(visit: Visit)
+}
+
+/// Holds the current request's [[Visit]]. Each server thread has its own.
+pub layer VisitState: Visits {
+    let state: std.sync.Mutex<Visit> = std.sync.Mutex.new(Visit {})
+
+    fn current() -> Visit {
+        let out = Visit {}
+        state.with { mut s => out = s.clone() }
+        out
+    }
+
+    fn begin(visit: Visit) { state.with { mut s => s = visit.clone() } }
+}
+
+/// A page being built: the component to show and its props.
+pub struct InertiaPage {
+    priv component: str,
+    priv visit: Visit,
+    /// This visit asks for some of the props of the page it already shows.
+    priv partial: bool,
+    priv props: Vec<(str, str)>,
+    priv deferred: Vec<(str, str)>,
+    priv merged: Vec<str>,
+    /// Keeps the page's data encrypted in the browser's history. Clear it at logout with [[clear_history]].
+    pub encrypt_history: bool = false,
+}
+
+priv const CLEAR_HISTORY_KEY: str = "_clear_history"
+
+pub fn inertia_page(component: str) -> InertiaPage needs { Visits } {
+    let visit = Visits.current()
+    let partial = visit.inertia && visit.component == component && (visit.only.len() > 0 || visit.except.len() > 0)
+    InertiaPage { component: component.clone(), visit, partial, props: [], deferred: [], merged: [] }
+}
+
+/// Whether this visit takes the prop `name`. Ask before work that a partial reload can skip:
+/// `if page.wants("stats") { page.prop("stats", stats()?) }`.
+pub fn InertiaPage.wants(page: InertiaPage, name: str) -> bool {
+    if !page.partial { return true }
+    if page.visit.only.len() > 0 && !mentions(page.visit.only, name) { return false }
+    !mentions(page.visit.except, name)
+}
+
+/// Adds a prop, unless this visit does not take it.
+pub fn InertiaPage.prop<T: std.Json>(mut page: InertiaPage, name: str, value: T) {
+    if page.wants(name) { page.props.push((name.clone(), std.json.encode(value))) }
+}
+
+/// Like `prop`, and the browser adds a list to the one it has instead of replacing it.
+pub fn InertiaPage.merge<T: std.Json>(mut page: InertiaPage, name: str, value: T) {
+    if !page.wants(name) { return }
+    if !mentions(page.visit.reset, name) { page.merged.push(name.clone()) }
+    page.prop(name, value)
+}
+
+/// True only when a partial reload asks for `name`: a prop most visits do without.
+pub fn InertiaPage.optional(page: InertiaPage, name: str) -> bool {
+    page.partial && mentions(page.visit.only, name) && page.wants(name)
+}
+
+/// For a slow prop. The page shows without it, and the browser then asks for it, together with the
+/// others of its `group`: `if page.deferred("stats") { page.prop("stats", stats()?) }`.
+pub fn InertiaPage.deferred(mut page: InertiaPage, name: str, group: str = "default") -> bool {
+    if page.partial { return page.optional(name) }
+    page.deferred.push((group.clone(), name.clone()))
+    false
+}
+
+/// The answer. It adds the prop `errors`, with the first message for each field that
+/// [[Input.validate_or_back]] refused.
+pub fn InertiaPage.render(page: InertiaPage) -> http.Response needs { Session } {
+    let errors: Map<str, str> = match Session.get(ERRORS_KEY) { .Some(text) => std.json.decode<Map<str, str>>(text) ?? Map.new(), .None => Map.new() }
+    let shown = std.json.encode(errors)
+    if errors.len() > 0 && page.visit.bag.len() > 0 { shown = "{${std.json.encode(page.visit.bag)}:$shown}" }
+    let props = "\"errors\":$shown"
+    for (name, json): (str, str) in page.props { if name != "errors" { props.push(",${std.json.encode(name)}:$json") } }
+    let body = "{\"component\":${std.json.encode(page.component)},\"props\":{$props},\"url\":${std.json.encode(page.visit.url)}"
+    if page.merged.len() > 0 { body.push(",\"mergeProps\":${std.json.encode(page.merged)}") }
+    if page.deferred.len() > 0 {
+        let groups: Map<str, Vec<str>> = Map.new()
+        for (group, name): (str, str) in page.deferred {
+            let list = groups.get_cloned(group) ?? []
+            list.push(name.clone())
+            groups.insert(group.clone(), list)
+        }
+        body.push(",\"deferredProps\":${std.json.encode(groups)}")
+    }
+    if page.encrypt_history { body.push(",\"encryptHistory\":true") }
+    if Session.get(CLEAR_HISTORY_KEY) is .Some(_) { body.push(",\"clearHistory\":true"); Session.forget(CLEAR_HISTORY_KEY) }
+    // `HandleInertia` adds the version and the end, and the HTML around it on a first visit.
+    http.Response.text(200, body).with_content_type("application/json").with_header("X-Inertia", "true")
+}
+
+/// Makes the browser forget the encrypted pages in its history. Call it after [[logout]].
+pub fn clear_history() needs { Session } { Session.put(CLEAR_HISTORY_KEY, "1") }
+
+/// Sends the browser to `url`, on this site or another, with a full page load.
+pub fn inertia_location(url: str) -> http.Response needs { Visits } {
+    if Visits.current().inertia { http.Response.empty(409).with_header("X-Inertia-Location", url) } else { http.Response.empty(303).with_header("Location", url) }
+}
+
+priv fn mentions(list: [str], name: str) -> bool {
+    for item in list {
+        // `only: ["user.email"]` asks for a part of `user`, and gets all of it.
+        if item == name || item.starts_with("$name.") { return true }
+    }
+    false
+}
+
+/// Middleware for [[InertiaPage]] answers, inside `StartSession`.
+pub layer HandleInertia(config: InertiaConfig): http.App needs { http.App, Session, Visits } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        let visit = visit_of(req)
+        if visit.inertia && req.method() is .Get && (req.header("X-Inertia-Version") ?? "") != config.version {
+            // The next request shows these instead.
+            for key in [ERRORS_KEY, OLD_KEY] { if Session.get(key) is .Some(kept) { Session.flash(key, kept) } }
+            return http.Response.empty(409).with_header("X-Inertia-Location", visit.url).with_header("Vary", "X-Inertia")
+        }
+        Visits.begin(visit)
+        let res = http.App.handle(mut req).with_added_header("Vary", "X-Inertia")
+        if res.header("X-Inertia") is .None { return res }
+        let page = "${body_text(res)},\"version\":${std.json.encode(config.version)}}"
+        if visit.inertia { return http.Response { status: res.status, content_type: res.content_type.clone(), headers: res.headers.clone(), body: .Text(page) } }
+        let html = first_page(config, page)
+        let cookies = http.Response.html(res.status, http.SafeHtml.raw_trusted(html)).with_header("Vary", "X-Inertia")
+        for line in res.headers.split("\r\n") {
+            let .Some((name, value)) = header_pair(line) else { continue }
+            if !name.eq_ignore_ascii_case("vary") && !name.eq_ignore_ascii_case("x-inertia") { cookies = cookies.with_added_header(name, value) }
+        }
+        cookies
+    }
+}
+
+priv fn visit_of(req: http.Request) -> Visit {
+    let path = std.bytes.to_str(req.path()) ?? "/"
+    let query = std.bytes.to_str(req.query()) ?? ""
+    Visit {
+        inertia: (req.header("X-Inertia") ?? "").eq_ignore_ascii_case("true"),
+        url: if query.len() == 0 { path } else { "$path?$query" },
+        component: req.header("X-Inertia-Partial-Component") ?? "",
+        only: name_list(req.header("X-Inertia-Partial-Data") ?? ""),
+        except: name_list(req.header("X-Inertia-Partial-Except") ?? ""),
+        reset: name_list(req.header("X-Inertia-Reset") ?? ""),
+        bag: req.header("X-Inertia-Error-Bag") ?? "",
+    }
+}
+
+priv fn name_list(header: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in header.split(",") {
+        let name = std.text.trim(part)
+        if name.len() > 0 { out.push(name) }
+    }
+    out
+}
+
+priv fn first_page(config: InertiaConfig, page: str) -> str {
+    // Escaped, so no text in the props can end the script.
+    let json = page.replace("&", "\\u0026").replace("<", "\\u003c").replace(">", "\\u003e")
+    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">${config.head}</head><body><script data-page=\"${config.root}\" type=\"application/json\">$json</script><div id=\"${config.root}\"></div></body></html>"
+}
+
+@derive(std.Json)
+priv struct ViteChunk {
+    file: str,
+    css: Vec<str> = [],
+    imports: Vec<str> = [],
+}
+
+/// The tags for `entry`, such as `"src/main.tsx"`, from the text of the `manifest.json` that
+/// `vite build` writes with `build.manifest` on. `base` is where the built files are served.
+pub fn vite_tags(manifest: str, entry: str, base: str = "/build/") -> Option<str> {
+    let chunks = std.json.decode<Map<str, ViteChunk>>(manifest) catch { _ => return .None }
+    let .Some(start) = chunks.get_cloned(entry) else { return .None }
+    let html = http.HtmlBuf.new()
+    let queue: Vec<str> = [entry.clone()]
+    let at: u64 = 0
+    while at < queue.len() {
+        if chunks.get_cloned(queue[at]) is .Some(chunk) {
+            for css in chunk.css { html.void_elem("link", [("rel", "stylesheet"), ("href", "$base$css")]) }
+            for name in chunk.imports {
+                let seen = false
+                for q in queue { if q == name { seen = true } }
+                if !seen { queue.push(name.clone()) }
+            }
+        }
+        at += 1
+    }
+    // `elem` leaves scripts out.
+    html.raw("<script type=\"module\"")
+    let _ = html.attr_url("src", "$base${start.file}")
+    html.raw("></script>")
+    .Some(html.finish().into_str())
+}
