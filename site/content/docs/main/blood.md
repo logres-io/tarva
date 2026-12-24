@@ -54,6 +54,19 @@ pub layer ApiLive: Api needs { sql.Db, std.Log } {
 
 `fail tarva.abort(status, message)` stops a request, as `abort()` does in the other ports. Middleware is a layer around the app, and the last one listed is the outermost.
 
+List `tarva.JsonErrors, tarva.ErrorPage.Plain, tarva.HtmlErrors` after the app, as new projects do. A browser then gets a page for an error, and other clients and paths under `/api` get `{"message": "..."}`. Clients see the message you pass to `abort`, so put no secrets in it. For pages in your own style, write a layer and list it in place of `ErrorPage.Plain`:
+
+```blood
+layer ShopErrors: tarva.ErrorPage {
+    fn render(status: u16, message: str) -> http.SafeHtml {
+        let html = http.HtmlBuf.new()
+        html.elem("h1", [], if status == 404 { "We cannot find that page" } else { "Something went wrong" })
+        html.elem("p", [], message)
+        html.finish()
+    }
+}
+```
+
 ## Models and Relations
 
 ```blood

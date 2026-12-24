@@ -16,6 +16,64 @@ pub layer JsonErrors: http.App needs { http.App } {
     }
 }
 
+/// The page a browser gets for an error. `message` is what a JSON client would see, so it is safe to
+/// show; `HtmlBuf.text` escapes it.
+pub service ErrorPage {
+    fn render(status: u16, message: str) -> http.SafeHtml
+}
+
+/// The status and the message on a plain page. Write a layer of your own for pages in your style.
+pub layer ErrorPage.Plain: ErrorPage {
+    fn render(status: u16, message: str) -> http.SafeHtml {
+        let html = http.HtmlBuf.new()
+        html.raw("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>")
+        html.text("$status ${http.reason(status)}")
+        html.raw("</title><style>body{font:16px/1.5 system-ui;max-width:36rem;margin:20vh auto;padding:0 1rem;text-align:center}</style></head><body>")
+        html.elem("h1", [], "$status")
+        html.elem("p", [], message)
+        html.raw("</body></html>")
+        html.finish()
+    }
+}
+
+/// Answers errors with an [[ErrorPage]] when the browser asked for a page, and leaves them as JSON for
+/// other clients and for paths under `/api`. List it after [[JsonErrors]].
+pub layer HtmlErrors: http.App needs { http.App, ErrorPage } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        let wanted = wants_page(req)
+        let res = http.App.handle(mut req)
+        if res.status < 400 || !res.content_type.starts_with("application/json") { return res }
+        // The same address can answer either way, so a cache must not mix them up.
+        res = res.with_added_header("Vary", "Accept")
+        if !wanted { return res }
+        let message = match res.body {
+            .Text(text) => error_message(text) ?? http.reason(res.status),
+            _ => http.reason(res.status),
+        }
+        // Only the body changes: a cookie, `Allow` or `Retry-After` stays.
+        let page = http.Response.html(res.status, ErrorPage.render(res.status, message))
+        res.content_type = page.content_type.clone()
+        res.body = page.body
+        res
+    }
+}
+
+priv fn wants_page(req: http.Request) -> bool {
+    let path = std.bytes.to_str(req.path()) ?? "/"
+    if path == "/api" || path.starts_with("/api/") { return false }
+    match req.header("Accept") { .Some(accept) => accept.contains("text/html"), .None => false }
+}
+
+priv fn error_message(body: str) -> Option<str> {
+    let cursor = std.json.Cursor.new(body)
+    let field = cursor.get_field("message") catch { _ => return .None }
+    let .Some(value) = field else { return .None }
+    let text: Option<str> = try value.as_str()
+    text
+}
+
 /// Writes `GET /api/posts 200 3ms` to standard error for each request.
 pub layer RequestLog: http.App needs { http.App, std.sys.Clock, std.sys.Stdio } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }

@@ -5,6 +5,9 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
+### Error Pages for Browsers (Blood)
+- The new `HtmlErrors` layer answers a browser's error with a page, and leaves JSON for other clients and paths under `/api`. Use `ErrorPage.Plain` or a layer of your own for the page. New projects have it; in an older one, add `tarva.ErrorPage.Plain, tarva.HtmlErrors` after `tarva.JsonErrors`. See [Blood](../blood/).
+
 ### Encrypted Mail with a Login (Blood)
 - `Mailer.Smtp` now encrypts with STARTTLS or TLS from the start, checks the server's certificate, and logs in with `AUTH PLAIN` or `AUTH LOGIN`, so it works with mail providers and not only with a private relay. Set `MAIL_ENCRYPTION`, `MAIL_USERNAME` and `MAIL_PASSWORD`. See [Blood](../blood/).
 - **Changed:** port 587 now uses STARTTLS and 465 uses TLS unless `MAIL_ENCRYPTION` is `none`. `SmtpConfig.from_env()` can fail with `MailFailed`, and `Mailer.Smtp` also needs `std.sys.Random` and `std.sys.TlsRoots`.

@@ -52,6 +52,7 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 | Routes and controllers | A `service` with `@derive(http.Api)`, and a `layer` that implements it |
 | Middleware | A layer that wraps `http.App`. The last one listed is the outermost |
 | `abort(404)`, exceptions | `fail tarva.not_found()`, `fail tarva.abort(status, message)` |
+| Error pages | The `JsonErrors`, `ErrorPage.Plain` and `HtmlErrors` layers: a page for browsers, JSON for others |
 | Models | `@derive(sql.Table)`, plus `find_or_fail`, `get`, `first`, `count`, `paginate`, `create`, `update`, `delete` |
 | Timestamps, soft deletes | Filled and followed when the model has `created_at`, `updated_at` or `deleted_at` |
 | Optimistic locking | `update_if_version` (409) |
@@ -121,8 +122,7 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
   Blood's cryptography is unaudited.
 - **A signed webhook can be sent again** by someone who saw it, for five minutes. Only the shared-secret signatures of
   the other ports are here, not the public-key ones.
-- **Middleware wraps a whole app**; a group adds its own checks where it is mounted. Error pages are
-  JSON, for browsers too.
+- **Middleware wraps a whole app**; a group adds its own checks where it is mounted.
 - Session cookies are `Secure`. Over plain HTTP, other than `localhost`, set
   `SESSION_SECURE_COOKIE=false`.
 - Building on Linux needs Clang 19 or later, though Blood asks for 16: 0.0.20 emitted an LLVM

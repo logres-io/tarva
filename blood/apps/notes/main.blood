@@ -42,7 +42,7 @@ priv fn serve() needs {
 } fails { Stopped } {
     let config = tarva.ServerConfig.from_env()
     let session = tarva.SessionConfig.from_env()
-    provide { tarva.DatabaseSession(session), WebLive, Web.App, tarva.VerifyCsrf(session), tarva.StartSession(session), tarva.JsonErrors, tarva.RequestLog } {
+    provide { tarva.DatabaseSession(session), WebLive, Web.App, tarva.VerifyCsrf(session), tarva.StartSession(session), tarva.JsonErrors, tarva.ErrorPage.Plain, tarva.HtmlErrors, tarva.RequestLog } {
         std.sys.Stdio.eprintln("Listening on http://localhost:${config.port}")
         try { tarva.serve(config)? } catch {
             std.sys.IoError { kind, .. } => fail Stopped { reason: "cannot serve on port ${config.port}: $kind" },

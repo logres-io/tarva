@@ -32,7 +32,8 @@ memory: `blood` prints a fix for most errors, and Blood changes between versions
 ## Conventions
 
 - A function lists what it `needs { ... }` and how it `fails { ... }`. Handlers fail with
-  `http.Answered`: `fail tarva.not_found()`, `fail tarva.abort(403, "Forbidden")`. Do not add result
+  `http.Answered`: `fail tarva.not_found()`, `fail tarva.abort(403, "Forbidden")`. Browsers get a page from the
+  `tarva.ErrorPage` layer in `main.blood`, and clients see the message. Do not add result
   wrappers.
 - Read input with `tarva.Input.json(body)?` or `.form(body)?`, read every field, then call
   `input.validate()?` (422) or `input.validate_or_back("/path")?`. A `tarva.FormRequest` also decides
