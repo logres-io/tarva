@@ -1,5 +1,6 @@
 /// The app and its console commands. Settings: `DATABASE_PATH`, `HTTP_HOST`, `HTTP_PORT`,
-/// `LOG_REQUESTS`, `SESSION_*`, and `MAIL_HOST`, `MAIL_PORT` and `MAIL_FROM_ADDRESS`. SQLite allows
+/// `LOG_REQUESTS`, `SESSION_*`, and `MAIL_HOST`, `MAIL_PORT`,
+/// `MAIL_ENCRYPTION`, `MAIL_USERNAME`, `MAIL_PASSWORD` and `MAIL_FROM_ADDRESS`. SQLite allows
 /// one writer, so there is one worker.
 namespace notes
 
@@ -19,7 +20,7 @@ pub fn main() -> u8 {
 priv struct Stopped { reason: str }
 
 priv fn run(path: str) needs {
-    std.Log, std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.sys.Stdio,
+    std.Log, std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.sys.Stdio, std.sys.TlsRoots,
 } fails { sql.Error, Stopped } {
     provide { sql.sqlite.Open(path, sql.sqlite.OpenOptions {}) } {
         migrate() catch { e => fail Stopped { reason: "cannot update the database: $e" } }
@@ -56,12 +57,13 @@ priv fn list_routes() needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, st
 
 /// The queue and schedule commands. Without `MAIL_HOST`, mail is printed instead of sent.
 priv fn work(name: str) needs {
-    sql.Db, std.Log, std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Net, std.sys.Signals, std.sys.Stdio,
+    sql.Db, std.Log, std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Net, std.sys.Random, std.sys.Signals, std.sys.Stdio, std.sys.TlsRoots,
 } fails { sql.Error, Stopped } {
     let known = if tarva.env("MAIL_HOST", "") == "" {
         provide { tarva.Mailer.Log, AppJobs } { console(name)? }
     } else {
-        provide { tarva.Mailer.Smtp(tarva.SmtpConfig.from_env()), AppJobs } { console(name)? }
+        let server = tarva.SmtpConfig.from_env() catch { e => fail Stopped { reason: e.reason.clone() } }
+        provide { tarva.Mailer.Smtp(server), AppJobs } { console(name)? }
     }
     if !known { fail Stopped { reason: "no such command: $name\n$USAGE" } }
 }

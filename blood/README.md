@@ -68,7 +68,7 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 | Forms | `tarva.Input.form`, `validate_or_back(path)`, `old(field)`, `field_error(field)`, `csrf_field` |
 | Views | Blood's `http.HtmlBuf`, which escapes text and attributes |
 | Migrations | `tarva.migrate` with a list of `sql.Migration`; it also creates this package's tables |
-| Mail | `tarva.Mailer.send`, text with an optional HTML part, with a `Mailer.Ses`, `Mailer.Smtp` or `Mailer.Log` layer |
+| Mail | `tarva.Mailer.send`, text with an optional HTML part, with a `Mailer.Ses`, `Mailer.Smtp` (STARTTLS or TLS, with a login) or `Mailer.Log` layer |
 | Password resets | `create_reset_token(email)`, `use_reset_token(email, token)`, `logout_everywhere(user_id)` |
 | Remember me | `tarva.remember_me()` after `login`, with the `tarva.RememberLogin` layer after `VerifyCsrf` |
 | Email verification | `create_verification_token(id, email)`, `use_verification_token(id, email, token)`, `require_verified(...)` (403) |
@@ -114,9 +114,8 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
   per email also lets anyone who knows an address hold up its logins for a minute at a time.
 - **A job may run twice**, after its worker dies or when it takes over 90 seconds. Run workers in
   their own process, since a trap in a job ends it.
-- **`Mailer.Smtp` needs a relay you trust the network to.** It is sent without encryption or a login, so point
-  `MAIL_HOST` at Postfix or similar on the same machine or private network. A job that is tried again
-  can send a message twice.
+- **`Mailer.Smtp` needs TLS 1.3**, on Blood's unaudited implementation. On ports other than 587 and 465 it does
+  not encrypt unless `MAIL_ENCRYPTION` says so. A job that is tried again can send a message twice.
 - **Encryption needs `APP_KEY`.** Lose it and what it encrypted is gone, two-factor secrets included, though
   recovery codes still work. Two-factor secrets from before encryption stay as they were until the user sets it up again.
   Blood's cryptography is unaudited.

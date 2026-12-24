@@ -70,7 +70,8 @@ memory: `blood` prints a fix for most errors, and Blood changes between versions
 - Receive webhooks with `tarva.check_webhook(r.req, [secret])` in a mounted route, and list its path in
   `SessionConfig.csrf_except`. Send with `http.Client.execute(tarva.webhook(url, secret, body)?)`, from a job.
 - Mail: `tarva.Mailer.send(tarva.Mail { to, subject, text, html })?` from a job, under `Mailer.Ses`,
-  `Mailer.Smtp` or `Mailer.Log`. Escape what users typed in `html`.
+  `Mailer.Smtp` or `Mailer.Log`. Escape what users typed in `html`. `SmtpConfig.from_env()?` reads `MAIL_HOST`,
+  `MAIL_PORT` (587 encrypts with STARTTLS, 465 from the start), `MAIL_ENCRYPTION`, `MAIL_USERNAME` and `MAIL_PASSWORD`.
 - Cache with `tarva.remember<T>(key, seconds, || ...)`, files with `tarva.Storage.put(path, bytes)`,
   `tarva.Storage.files(folder)` for the paths below a folder, and a link to one in a bucket with
   `config.temporary_url(path, seconds)?` on the `tarva.S3Config`.

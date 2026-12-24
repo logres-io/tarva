@@ -5,6 +5,10 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
+### Encrypted Mail with a Login (Blood)
+- `Mailer.Smtp` now encrypts with STARTTLS or TLS from the start, checks the server's certificate, and logs in with `AUTH PLAIN` or `AUTH LOGIN`, so it works with mail providers and not only with a private relay. Set `MAIL_ENCRYPTION`, `MAIL_USERNAME` and `MAIL_PASSWORD`. See [Blood](../blood/).
+- **Changed:** port 587 now uses STARTTLS and 465 uses TLS unless `MAIL_ENCRYPTION` is `none`. `SmtpConfig.from_env()` can fail with `MailFailed`, and `Mailer.Smtp` also needs `std.sys.Random` and `std.sys.TlsRoots`.
+
 ### Packages Are Now `@tarvajs/*` (TypeScript, v0.8.1)
 - The TypeScript packages have a new npm scope: `@tarva/core` is now `@tarvajs/core`, and so on for all ten. The old scope belongs to someone else, and Tarva was never published there.
 - **Upgrade:** replace `@tarva/` with `@tarvajs/` in your imports and `package.json`, then install again. `tarva` still recognizes projects that use the old names.

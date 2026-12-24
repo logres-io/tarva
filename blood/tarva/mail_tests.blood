@@ -37,6 +37,25 @@ test "SES says why it refused a message" {
     }
 }
 
+test "the answer to EHLO says what a server offers" {
+    let answer = "250-mail.example.com\r\n250-STARTTLS\r\n250-auth login PLAIN\r\n250 SIZE 1000\r\n"
+    assert offers(answer, "STARTTLS") && offers(answer, "AUTH", "PLAIN") && offers(answer, "AUTH", "LOGIN")
+    assert !offers(answer, "AUTH", "XOAUTH2") && !offers(answer, "PLAIN") && !offers("250 STARTTLSX\r\n", "STARTTLS")
+}
+
+test "a mail password is never sent without encryption, except to this machine" {
+    provide { std.sys.Host } {
+        for config in [
+            SmtpConfig { host: "192.0.2.1", username: "ada", password: "secret" },
+            SmtpConfig { host: "localhost.example.com", username: "ada", password: "secret" },
+        ] {
+            provide { Mailer.Smtp(config) } {
+                assert refused(try Mailer.send(mail("ada@example.com", "Hi"))) == "the mail password is not sent without encryption: set MAIL_ENCRYPTION"
+            }
+        }
+    }
+}
+
 test "replies end at the last line" {
     assert reply_done(b"250 OK\r\n") && reply_done(b"250-one\r\n250 two\r\n")
     for part in ["", "250 OK", "250-one\r\n", "250-one\r\n25"] {

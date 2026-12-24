@@ -2,7 +2,7 @@
 /// jobs, in a process of its own because a job that traps ends the process. Settings: `DATABASE_URL`, `DB_MAX_CONNECTIONS`,
 /// `HTTP_HOST`, `HTTP_PORT`, `HTTP_WORKERS`, `LOG_REQUESTS`, `SESSION_*`, `REMEMBER_LIFETIME`, `METRICS_TOKEN`, `APP_URL`, `APP_KEY`
 /// (needed; also `APP_PREVIOUS_KEYS`), and `MAIL_FROM_ADDRESS` with `MAIL_MAILER`: `ses` with the `AWS_*` variables, `smtp`
-/// with `MAIL_HOST` and `MAIL_PORT`, or `log`, which prints mail and is used when nothing is set. A worker waits while its query
+/// with `MAIL_HOST`, `MAIL_PORT`, `MAIL_ENCRYPTION`, `MAIL_USERNAME` and `MAIL_PASSWORD`, or `log`, which prints mail and is used when nothing is set. A worker waits while its query
 /// runs, so there is one for each database connection unless `HTTP_WORKERS` says otherwise.
 namespace accounts
 
@@ -99,7 +99,7 @@ priv fn work(pool: sql.pg.Pool, signals: std.sys.SignalWatcher, stop: std.sync.A
     let url = tarva.env("APP_URL", "http://localhost:8000")
     let mail: MailBy = match tarva.env("MAIL_MAILER", if tarva.env("MAIL_HOST", "") == "" { "log" } else { "smtp" }) {
         "ses" => .Ses(tarva.SesConfig.from_env()),
-        "smtp" => .Smtp(tarva.SmtpConfig.from_env()),
+        "smtp" => .Smtp(tarva.SmtpConfig.from_env() catch { e => fail Stopped { reason: e.reason.clone() } }),
         "log" => .Log,
         other => fail Stopped { reason: "MAIL_MAILER is $other, and not ses, smtp or log" },
     }

@@ -183,6 +183,16 @@ Choose where they live once, where the app starts:
 | `tarva.Events` | A layer you write, with a `handle` function. It runs before `emit` returns |
 | `tarva.Mailer` | `Mailer.Ses(config)` for Amazon SES, `Mailer.Smtp(config)`, or `Mailer.Log` to print mail |
 
+`SmtpConfig.from_env()` reads `MAIL_HOST`, `MAIL_PORT`, `MAIL_FROM_ADDRESS`, `MAIL_USERNAME`, `MAIL_PASSWORD` and `MAIL_ENCRYPTION`:
+
+| `MAIL_ENCRYPTION` | Meaning | Used when it is not set |
+|---|---|---|
+| `starttls` (or `tls`) | Encrypts after connecting, and refuses a server that cannot | On port 587 |
+| `ssl` (or `smtps`) | Encrypted from the start | On port 465 |
+| `none` | Not encrypted: for a relay on this machine or a private network | On any other port |
+
+The server needs TLS 1.3 and a certificate for the name in `MAIL_HOST` that this machine trusts. A password is never sent without encryption, except to the machine itself. `Mailer.Ses` uses HTTPS and the `AWS_*` variables. A `tarva.Mail` takes an `html` part beside its `text`.
+
 `tarva.lock(name, seconds)` returns a token when the lock is free, and `tarva.unlock(name, token)` releases only your own.
 
 `Storage.files("invoices")?` returns the path of every file in a folder and the folders below it. It reads them all into memory, with one request for each 1,000 files in a bucket, so keep a table of files that you search or show in pages.
@@ -355,8 +365,6 @@ test "a guest is sent to the login page" {
 ```
 
 ## What Is Missing
-
-`Mailer.Smtp` does not encrypt or log in, so it needs a relay on a trusted network. `Mailer.Ses` uses HTTPS and the `AWS_*` variables. A `tarva.Mail` takes an `html` part beside its `text`.
 
 Three differences matter when you run it:
 
