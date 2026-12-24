@@ -355,7 +355,7 @@ public final class VertxHttpServer implements HttpServer {
         if (out.header("Content-Length") == null) {
           resp.putHeader("Content-Length", Long.toString(f.size()));
         }
-        finishWrite(resp.sendFile(f.path().toAbsolutePath().toString()), terminator);
+        finishWrite(resp.sendFile(f.path().toAbsolutePath().toString(), f.offset(), f.size()), terminator);
       }
       case StreamBody s -> {
         resp.setChunked(true);
