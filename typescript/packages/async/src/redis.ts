@@ -11,7 +11,12 @@ import {
   type SemaphorePermit,
 } from "./cache.js";
 import type { BroadcastEvent, BroadcastManager } from "./events.js";
-import type { FailedJobRecord, QueueDriver, QueuedJobEnvelope } from "./queue.js";
+import {
+  retryEnvelope,
+  type FailedJobRecord,
+  type QueueDriver,
+  type QueuedJobEnvelope,
+} from "./queue.js";
 
 export type RedisReply = string | number | null | RedisReply[];
 
@@ -813,25 +818,17 @@ export class RedisQueueDriver implements QueueDriver {
     const raw = await this.redis.eval(REDIS_QUEUE_TAKE_FAILED_LUA, [this.failedKey()], [id]);
     if (raw === null) return false;
     const rawStr = String(raw);
-    const f = JSON.parse(rawStr) as FailedJobRecord;
-    const now = Current.hasApp() ? Current.app().clock.now().getTime() : Date.now();
     try {
-      await this.push({
-        id: randomUUID(),
-        queue: f.queue,
-        jobName: f.jobName,
-        payload: f.payload,
-        context: { visible: {}, hidden: {} },
-        attempts: 0,
-        maxAttempts: 3,
-        backoffSeconds: 0,
-        availableAt: now,
-      });
+      await this.push(retryEnvelope(JSON.parse(rawStr) as FailedJobRecord));
       return true;
     } catch (err) {
       await this.redis.hset(this.failedKey(), id, rawStr);
       throw err;
     }
+  }
+
+  async forgetFailed(id: string): Promise<boolean> {
+    return (await this.redis.eval(REDIS_QUEUE_TAKE_FAILED_LUA, [this.failedKey()], [id])) !== null;
   }
 
   async flushFailed(): Promise<number> {

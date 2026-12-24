@@ -2,6 +2,7 @@ import { getHttpWorkerInfo, splitPoolSize } from "@tarvajs/core";
 import {
   Database,
   normalizeSqlParam,
+  TransactionGate,
   translatePlaceholders,
   type SqlDialect,
   type SqlDriver,
@@ -26,7 +27,10 @@ class BunSqliteTx implements SqlTransaction {
   readonly dialect: SqlDialect = "sqlite";
   private closed = false;
 
-  constructor(private readonly sqlite: BunSqliteDb) {}
+  constructor(
+    private readonly sqlite: BunSqliteDb,
+    private readonly leave: () => void,
+  ) {}
 
   async query(sql: string, params: readonly SqlValue[] = []): Promise<readonly SqlRow[]> {
     const stmt = this.sqlite.query(sql);
@@ -46,15 +50,20 @@ class BunSqliteTx implements SqlTransaction {
 
   async commit(): Promise<void> {
     if (!this.closed) {
-      this.closed = true;
       this.sqlite.exec("COMMIT");
+      this.closed = true;
+      this.leave();
     }
   }
 
   async rollback(): Promise<void> {
     if (!this.closed) {
       this.closed = true;
-      this.sqlite.exec("ROLLBACK");
+      try {
+        this.sqlite.exec("ROLLBACK");
+      } finally {
+        this.leave();
+      }
     }
   }
 
@@ -75,6 +84,8 @@ class BunSqliteDriver implements SqlDriver {
   readonly dialect: SqlDialect = "sqlite";
   readonly engine = "bun:sqlite";
 
+  private readonly gate = new TransactionGate();
+
   constructor(private readonly sqlite: BunSqliteDb) {}
 
   async query(sql: string, params: readonly SqlValue[] = []): Promise<readonly SqlRow[]> {
@@ -84,6 +95,7 @@ class BunSqliteDriver implements SqlDriver {
   }
 
   async execute(sql: string, params: readonly SqlValue[] = []): Promise<SqlExecResult> {
+    while (this.gate.busy) await this.gate.busy;
     const stmt = this.sqlite.query(sql);
     const bound = params.map((p) => normalizeSqlParam("sqlite", p));
     const res = stmt.run(...bound);
@@ -94,8 +106,14 @@ class BunSqliteDriver implements SqlDriver {
   }
 
   async beginTransaction(): Promise<SqlTransaction> {
-    this.sqlite.exec("BEGIN IMMEDIATE");
-    return new BunSqliteTx(this.sqlite);
+    const leave = await this.gate.enter();
+    try {
+      this.sqlite.exec("BEGIN IMMEDIATE");
+      return new BunSqliteTx(this.sqlite, leave);
+    } catch (err) {
+      leave();
+      throw err;
+    }
   }
 
   async close(): Promise<void> {

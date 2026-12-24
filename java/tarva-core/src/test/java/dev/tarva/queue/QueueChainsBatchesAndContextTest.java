@@ -10,9 +10,18 @@ import dev.tarva.telemetry.SpanData;
 import dev.tarva.telemetry.SpanKind;
 import dev.tarva.telemetry.TraceContext;
 import dev.tarva.telemetry.Tracer;
+import dev.tarva.testing.MutableClock;
+import java.lang.reflect.Proxy;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.InstantSource;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
@@ -29,14 +38,14 @@ final class QueueChainsBatchesAndContextTest {
             .withServices(
                 QueueManager.KEY,
                 QueueManager.builder()
-                    .handle(
+                    .<SendEmailJob>job(
                         SendEmailJob.class,
-                        job -> {
+                        j -> j.tries(1).handle(job -> {
                           executed.add("email:" + job.email());
                           if ("boom@example.com".equals(job.email())) {
                             throw new IllegalStateException("smtp failed");
                           }
-                        })
+                        }))
                     .handle(AuditLogJob.class, job -> executed.add("audit:" + job.action()))
                     .boot())
             .build()) {
@@ -76,14 +85,14 @@ final class QueueChainsBatchesAndContextTest {
             .withServices(
                 QueueManager.KEY,
                 QueueManager.builder()
-                    .handle(
+                    .<SendEmailJob>job(
                         SendEmailJob.class,
-                        job -> {
+                        j -> j.tries(1).handle(job -> {
                           events.add("run:" + job.email());
                           if ("bad@example.com".equals(job.email())) {
                             throw new IllegalStateException("bounced");
                           }
-                        })
+                        }))
                     .boot())
             .build()) {
       AtomicReference<String> batchId = new AtomicReference<>();
@@ -274,5 +283,180 @@ final class QueueChainsBatchesAndContextTest {
     JobEnvelope plain = JobEnvelope.decode("{\"action\":\"raw\"}");
     assertThat(plain.payloadJson()).isEqualTo("{\"action\":\"raw\"}");
     assertThat(plain.traceparent()).isNull();
+  }
+
+  @Test
+  void jobsInChainsAndBatchesKeepTheirTriesBackoffAndQueue() {
+    List<String> runs = new CopyOnWriteArrayList<>();
+    MutableClock clock = new MutableClock(Instant.parse("2026-12-24T10:00:00Z"));
+    try (Application app =
+        Application.configure(Env.of(Map.of("APP_ENV", "testing", "QUEUE_CONNECTION", "memory")))
+            .withClock(clock)
+            .withServices(
+                QueueManager.KEY,
+                QueueManager.builder()
+                    .<SendEmailJob>job(
+                        SendEmailJob.class,
+                        j ->
+                            j.tries(2)
+                                .backoff(Duration.ofSeconds(30))
+                                .queue("mail")
+                                .handle(
+                                    job -> {
+                                      runs.add(job.email());
+                                      if (runs.size() == 1) {
+                                        throw new IllegalStateException("try again");
+                                      }
+                                    }))
+                    .handle(AuditLogJob.class, job -> runs.add(job.action()))
+                    .boot())
+            .build()) {
+      QueueWorker worker =
+          QueueWorker.of(app, WorkerOptions.defaults().withQueues("mail", "default"));
+
+      app.run(() -> Queue.chain(new SendEmailJob(1, "a@b.c"), new AuditLogJob("sent")).dispatch());
+      app.run(() -> assertThat(Queue.driver("memory").size("mail")).isEqualTo(1));
+      assertThat(worker.drain()).isEqualTo(1);
+      clock.advance(Duration.ofSeconds(30));
+      worker.drain();
+      assertThat(runs).containsExactly("a@b.c", "a@b.c", "sent");
+
+      runs.clear();
+      List<String> done = new CopyOnWriteArrayList<>();
+      app.run(
+          () ->
+              Queue.batch(new SendEmailJob(2, "d@e.f"))
+                  .then(batch -> done.add("then"))
+                  .dispatch());
+      assertThat(worker.drain()).isEqualTo(1);
+      assertThat(done).isEmpty();
+      clock.advance(Duration.ofSeconds(30));
+      worker.drain();
+      assertThat(runs).containsExactly("d@e.f", "d@e.f");
+      assertThat(done).containsExactly("then");
+    }
+  }
+
+  @Test
+  void aFailedJobOfABatchCanBeRetriedOnItsOwn() {
+    AtomicBoolean broken = new AtomicBoolean(true);
+    List<String> runs = new CopyOnWriteArrayList<>();
+    try (Application app =
+        Application.configure(Env.of(Map.of("APP_ENV", "testing", "QUEUE_CONNECTION", "memory")))
+            .withServices(
+                QueueManager.KEY,
+                QueueManager.builder()
+                    .<SendEmailJob>job(
+                        SendEmailJob.class,
+                        j ->
+                            j.tries(1)
+                                .handle(
+                                    job -> {
+                                      if (broken.get()) {
+                                        throw new IllegalStateException("down");
+                                      }
+                                      runs.add(job.email() + " " + Context.get("tenant"));
+                                    }))
+                    .boot())
+            .build()) {
+      app.run(
+          () ->
+              Context.scope(
+                  () -> {
+                    Context.add("tenant", "acme");
+                    Queue.batch(new SendEmailJob(1, "a@b.c")).dispatch();
+                  }));
+      QueueWorker.of(app).drain();
+      broken.set(false);
+      app.run(
+          () -> {
+            QueueDriver driver = Queue.driver("memory");
+            assertThat(driver.failedJobs()).hasSize(1);
+            assertThat(driver.failedJobs().getFirst().name()).doesNotContain("batch");
+            driver.retryFailed(driver.failedJobs().getFirst().uuid());
+          });
+      QueueWorker.of(app).drain();
+      assertThat(runs).containsExactly("a@b.c acme");
+    }
+  }
+
+  @Test
+  void aJobThatStopsItsWorkerIsNotRunMoreOftenThanItsTries() {
+    MutableClock clock = new MutableClock(Instant.parse("2026-12-24T10:00:00Z"));
+    AtomicInteger runs = new AtomicInteger();
+    try (Application app =
+        Application.configure(Env.of(Map.of("APP_ENV", "testing", "QUEUE_CONNECTION", "memory")))
+            .withClock(clock)
+            .withServices(
+                QueueManager.KEY,
+                QueueManager.builder()
+                    .<AuditLogJob>job(
+                        AuditLogJob.class, j -> j.tries(2).handle(job -> runs.incrementAndGet()))
+                    .boot())
+            .build()) {
+      app.run(
+          () -> {
+            Queue.dispatch(new AuditLogJob("crash"));
+            // Two workers claimed the job and stopped before they finished it.
+            assertThat(Queue.driver("memory").pop("default", Duration.ofSeconds(90))).isNotNull();
+            clock.advance(Duration.ofSeconds(91));
+            assertThat(Queue.driver("memory").pop("default", Duration.ofSeconds(90))).isNotNull();
+            clock.advance(Duration.ofSeconds(91));
+          });
+      QueueWorker.of(app).drain();
+      assertThat(runs).hasValue(0);
+      app.run(
+          () ->
+              assertThat(Queue.driver("memory").failedJobs().getFirst().exception())
+                  .contains("attempted too many times (2)"));
+    }
+  }
+
+  @Test
+  void aWorkerOutlivesErrorsOfJobsAndOfTheQueue() throws Exception {
+    AtomicInteger polls = new AtomicInteger();
+    CountDownLatch done = new CountDownLatch(1);
+    MemoryQueueDriver memory = new MemoryQueueDriver(InstantSource.system());
+    QueueDriver flaky =
+        (QueueDriver)
+            Proxy.newProxyInstance(
+                QueueDriver.class.getClassLoader(),
+                new Class<?>[] {QueueDriver.class},
+                (proxy, method, args) -> {
+                  if (method.getName().equals("pop") && polls.incrementAndGet() == 1) {
+                    throw new IllegalStateException("connection lost");
+                  }
+                  return method.invoke(memory, args);
+                });
+    try (Application app =
+        Application.configure(Env.of(Map.of("APP_ENV", "testing", "QUEUE_CONNECTION", "flaky")))
+            .withServices(
+                QueueManager.KEY,
+                QueueManager.builder()
+                    .driver("flaky", ctx -> flaky)
+                    .<SendEmailJob>job(
+                        SendEmailJob.class,
+                        j ->
+                            j.tries(1)
+                                .handle(
+                                    job -> {
+                                      throw new StackOverflowError();
+                                    }))
+                    .handle(AuditLogJob.class, job -> done.countDown())
+                    .boot())
+            .build()) {
+      app.run(
+          () -> {
+            Queue.dispatch(new SendEmailJob(1, "a@b.c"));
+            Queue.dispatch(new AuditLogJob("after"));
+          });
+      QueueWorker worker =
+          QueueWorker.of(app, WorkerOptions.defaults().withSleep(Duration.ofMillis(5)));
+      Thread thread = Thread.ofVirtual().start(worker::run);
+      assertThat(done.await(10, TimeUnit.SECONDS)).isTrue();
+      worker.stop();
+      thread.join();
+      assertThat(memory.failedJobs()).hasSize(1);
+    }
   }
 }

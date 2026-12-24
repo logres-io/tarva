@@ -1,11 +1,13 @@
 package dev.tarva.database.query;
 
 import dev.tarva.database.Database;
+import dev.tarva.database.DatabaseFailure;
 import dev.tarva.database.Dialect;
 import dev.tarva.database.ExecResult;
 import dev.tarva.database.Identifiers;
 import dev.tarva.database.MultipleRowsException;
 import dev.tarva.database.NotFoundException;
+import dev.tarva.database.QueryException;
 import dev.tarva.database.Raw;
 import dev.tarva.database.Row;
 import dev.tarva.database.RowMapper;
@@ -1268,6 +1270,24 @@ public final class Query {
       return 0;
     }
     return exec(grammar.insert(this, Arrays.asList(rows), true)).rowsAffected();
+  }
+
+  /// Inserts one row unless its key is taken, and returns whether it did: of several callers at
+  /// the same moment, one gets `true`. Unlike [#insertOrIgnore(Values...)] on MySQL, any other
+  /// problem, such as a value that is too long, still throws.
+  public boolean insertIfAbsent(Values row) {
+    if (grammar.dialect() != Dialect.MYSQL && grammar.dialect() != Dialect.MARIADB) {
+      return insertOrIgnore(row) > 0;
+    }
+    try {
+      insert(row);
+      return true;
+    } catch (QueryException e) {
+      if (e.failure() == DatabaseFailure.UNIQUE_VIOLATION) {
+        return false;
+      }
+      throw e;
+    }
   }
 
   /// Inserts rows, or updates `updateColumns` of rows whose `uniqueBy` columns already exist

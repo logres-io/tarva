@@ -183,6 +183,19 @@ public final class QueueManager {
     return jobsByType.get(payloadType);
   }
 
+  /// The registration whose queue, connection, tries and backoff apply to `payload`: for a step of
+  /// a chain or a job of a batch, that of the job inside.
+  JobRegistration<?> policyOf(JobRegistration<?> reg, Object payload) {
+    String inner =
+        switch (payload) {
+          case ChainPayload chain -> chain.steps().get(chain.index()).jobName();
+          case BatchJobPayload batch -> batch.jobName();
+          default -> null;
+        };
+    JobRegistration<?> found = inner != null ? findJob(inner) : null;
+    return found != null ? found : reg;
+  }
+
   public PendingDispatch of(Object payload) {
     return new PendingDispatch(this, payload);
   }
@@ -201,7 +214,8 @@ public final class QueueManager {
   /// Executes `payload` synchronously right now in the caller's scope, bypassing async drivers.
   public void dispatchSync(Object payload) {
     JobRegistration<?> reg = requireRegistration(payload);
-    String targetQueue = reg.queue() != null ? reg.queue() : defaultQueue;
+    JobRegistration<?> policy = policyOf(reg, payload);
+    String targetQueue = policy.queue() != null ? policy.queue() : defaultQueue;
     executeSync(reg, payload, targetQueue);
   }
 
@@ -212,15 +226,13 @@ public final class QueueManager {
       Duration delay,
       @Nullable Boolean afterCommitOverride) {
     JobRegistration<?> reg = jobsByType.get(payload.getClass());
+    JobRegistration<?> policy = reg != null ? policyOf(reg, payload) : null;
     String targetQueue =
         queueOverride != null
             ? queueOverride
-            : (reg != null && reg.queue() != null ? reg.queue() : defaultQueue);
-    String targetConnection =
-        connectionOverride != null
-            ? connectionOverride
-            : (reg != null && reg.connection() != null ? reg.connection() : defaultConnection);
-    boolean deferAfterCommit = resolveAfterCommit(payload, reg, afterCommitOverride);
+            : (policy != null && policy.queue() != null ? policy.queue() : defaultQueue);
+    String targetConnection = connectionFor(policy, connectionOverride);
+    boolean deferAfterCommit = resolveAfterCommit(payload, policy, afterCommitOverride);
     String jobName = reg != null ? reg.name() : payload.getClass().getName();
 
     QueueFake activeFake = fake;
@@ -254,7 +266,7 @@ public final class QueueManager {
     Runnable pushAction = () -> {
       Instant now = clock.instant();
       Instant availableAt = delay.isZero() ? now : now.plus(delay);
-      Instant retryUntil = reg.retryUntil() != null ? now.plus(reg.retryUntil()) : null;
+      Instant retryUntil = policy.retryUntil() != null ? now.plus(policy.retryUntil()) : null;
       String id = targetDriver.push(targetQueue, reg.name(), payloadJson, availableAt, retryUntil);
       LOG.atDebug()
           .setMessage("job dispatched")
@@ -272,9 +284,18 @@ public final class QueueManager {
     }
   }
 
+  private String connectionFor(
+      @Nullable JobRegistration<?> policy, @Nullable String connectionOverride) {
+    if (connectionOverride != null) {
+      return connectionOverride;
+    }
+    return policy != null && policy.connection() != null ? policy.connection() : defaultConnection;
+  }
+
   private void executeSync(JobRegistration<?> reg, Object payload, String queue) {
     Instant now = clock.instant();
-    Instant retryUntil = reg.retryUntil() != null ? now.plus(reg.retryUntil()) : null;
+    JobRegistration<?> policy = policyOf(reg, payload);
+    Instant retryUntil = policy.retryUntil() != null ? now.plus(policy.retryUntil()) : null;
     JobContext ctx =
         new JobContext(
             UUID.randomUUID().toString(),
@@ -282,7 +303,7 @@ public final class QueueManager {
             queue,
             1,
             0,
-            reg.maxAttempts(),
+            policy.maxAttempts(),
             now,
             retryUntil);
     try {
@@ -485,7 +506,9 @@ public final class QueueManager {
       callbacks.fireFinishedIfFirst(batch);
       return batch;
     }
-    batchCallbacks.put(batchId, callbacks);
+    if (!callbacks.isEmpty()) {
+      batchCallbacks.put(batchId, callbacks);
+    }
     dispatchBatchPayloads(payloads, queueOverride, connectionOverride);
     Batch latest = batchRepository.find(batchId);
     return latest != null ? latest : batch;
@@ -504,10 +527,9 @@ public final class QueueManager {
       List<BatchJobPayload> payloads,
       @Nullable String queueOverride,
       @Nullable String connectionOverride) {
-    String targetConnection = connectionOverride != null ? connectionOverride : defaultConnection;
-    boolean isSync = driver(targetConnection) instanceof SyncQueueDriver;
     for (BatchJobPayload payload : payloads) {
-      if (isSync) {
+      String connection = connectionFor(findJob(payload.jobName()), connectionOverride);
+      if (driver(connection) instanceof SyncQueueDriver) {
         try {
           dispatch(payload, queueOverride, connectionOverride, Duration.ZERO, null);
         } catch (RuntimeException ignored) {

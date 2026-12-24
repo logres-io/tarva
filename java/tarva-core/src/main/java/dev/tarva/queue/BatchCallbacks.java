@@ -25,6 +25,13 @@ final class BatchCallbacks {
     this.progressCallbacks = List.copyOf(progressCallbacks);
   }
 
+  boolean isEmpty() {
+    return thenCallbacks.isEmpty()
+        && failureCallbacks.isEmpty()
+        && finallyCallbacks.isEmpty()
+        && progressCallbacks.isEmpty();
+  }
+
   void fireProgress(Batch batch) {
     for (Consumer<Batch> cb : progressCallbacks) {
       cb.accept(batch);

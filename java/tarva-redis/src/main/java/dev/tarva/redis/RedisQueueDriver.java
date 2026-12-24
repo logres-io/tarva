@@ -279,21 +279,32 @@ public final class RedisQueueDriver implements QueueDriver {
     if (RedisClient.asLong(removed) == 0L) {
       return;
     }
-    long failedAtMs = clock.instant().toEpochMilli();
-    String uuid = UUID.randomUUID().toString();
-    RedisFailedEnvelope failed =
-        new RedisFailedEnvelope(
-            uuid,
+    recordFailed(
+        new FailedJob(
+            UUID.randomUUID().toString(),
             driverName(),
             job.queue(),
             job.name(),
             job.payloadJson(),
             FailedJob.formatException(error),
-            failedAtMs);
+            clock.instant()));
+  }
+
+  @Override
+  public void recordFailed(FailedJob job) {
+    RedisFailedEnvelope failed =
+        new RedisFailedEnvelope(
+            job.uuid(),
+            job.connection(),
+            job.queue(),
+            job.name(),
+            job.payloadJson(),
+            job.exception(),
+            job.failedAt().toEpochMilli());
     client.eval(
         LUA_RECORD_FAILED,
         List.of(failedDataKey(), failedIdsKey()),
-        List.of(uuid, Json.string(failed)));
+        List.of(job.uuid(), Json.string(failed)));
   }
 
   @Override

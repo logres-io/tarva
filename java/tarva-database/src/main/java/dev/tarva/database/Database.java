@@ -11,7 +11,10 @@ import dev.tarva.json.Json;
 import java.time.InstantSource;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,6 +38,9 @@ public final class Database implements AutoCloseable {
 
   /// The service key `DB` reads.
   public static final ServiceKey<Database> KEY = ServiceKey.create("database");
+
+  private static final Pattern SINGLE_CHANGE =
+      Pattern.compile("\\s*(insert|update|delete|replace)\\b", Pattern.CASE_INSENSITIVE);
 
   private static final Logger LOG = LoggerFactory.getLogger(Database.class);
 
@@ -184,12 +190,30 @@ public final class Database implements AutoCloseable {
     });
   }
 
-  /// Runs an insert, update, delete or DDL statement.
+  /// Runs an insert, update, delete or DDL statement. An insert, update or delete outside a
+  /// transaction that the database undoes to end a deadlock runs again, up to 5 times.
   public ExecResult exec(String sql, @Nullable Object... args) {
-    if (Placeholders.hasIn(args)) {
-      return runner().update(Placeholders.expand(sql, args), Placeholders.flatten(args));
+    String expanded = Placeholders.hasIn(args) ? Placeholders.expand(sql, args) : sql;
+    @Nullable Object[] values = Placeholders.hasIn(args) ? Placeholders.flatten(args) : args;
+    for (int attempt = 1; ; attempt++) {
+      try {
+        return runner().update(expanded, values);
+      } catch (QueryException e) {
+        if (e.failure() != DatabaseFailure.DEADLOCK
+            || attempt == 5
+            || current() != null
+            || !SINGLE_CHANGE.matcher(sql).lookingAt()) {
+          throw e;
+        }
+        pauseBeforeRetry(attempt);
+      }
     }
-    return runner().update(sql, args);
+  }
+
+  /// Waits for a random moment, so that callers that got in each other's way do not meet again.
+  private static void pauseBeforeRetry(int attempt) {
+    long most = 5L << Math.min(attempt, 6);
+    LockSupport.parkNanos(ThreadLocalRandom.current().nextLong(1, most + 1) * 1_000_000);
   }
 
   /// Runs SQL as written, with nothing bound; on SQLite and PostgreSQL it may hold several
@@ -272,17 +296,24 @@ public final class Database implements AutoCloseable {
   /// reports a deadlock or lock timeout. Inside another transaction it runs once, since only
   /// the outermost transaction can be retried.
   public void transactionWithAttempts(int attempts, TransactionBody body) throws Exception {
+    transactionValueWithAttempts(attempts, () -> {
+      body.run();
+      return null;
+    });
+  }
+
+  /// [#transactionWithAttempts(int, TransactionBody)] for a body with a result.
+  public <T extends @Nullable Object> T transactionValueWithAttempts(int attempts, Callable<T> body)
+      throws Exception {
     if (attempts < 1) {
       throw new IllegalArgumentException("attempts must be at least 1, not " + attempts);
     }
     if (current() != null) {
-      transaction(body);
-      return;
+      return transactionValue(body);
     }
     for (int attempt = 1; ; attempt++) {
       try {
-        transaction(body);
-        return;
+        return transactionValue(body);
       } catch (QueryException e) {
         if (!e.failure().isRetryable() || attempt >= attempts) {
           throw e;
@@ -292,6 +323,7 @@ public final class Database implements AutoCloseable {
             .addKeyValue("failure", e.failure())
             .addKeyValue("attempt", attempt + 1)
             .log();
+        pauseBeforeRetry(attempt);
       }
     }
   }

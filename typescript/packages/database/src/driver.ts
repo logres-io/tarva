@@ -29,6 +29,28 @@ export interface SqlDriver extends SqlExecutor {
 }
 
 /**
+ * Lets one transaction at a time use a driver's only connection (SQLite). Transactions and writes
+ * of other requests wait for `busy`, so they neither fail nor become part of that transaction.
+ */
+export class TransactionGate {
+  /** Settles when the open transaction ends; `undefined` when there is none. */
+  busy: Promise<void> | undefined;
+
+  /** Waits for its turn and returns the function that ends it. */
+  async enter(): Promise<() => void> {
+    while (this.busy) await this.busy;
+    let leave!: () => void;
+    this.busy = new Promise((resolve) => {
+      leave = () => {
+        this.busy = undefined;
+        resolve();
+      };
+    });
+    return leave;
+  }
+}
+
+/**
  * Safely quotes a SQL identifier (`table` or `table.column`) for the target dialect.
  * Rejects empty segments or embedded NUL bytes.
  */

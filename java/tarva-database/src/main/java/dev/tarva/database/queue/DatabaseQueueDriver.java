@@ -131,9 +131,15 @@ public final class DatabaseQueueDriver implements QueueDriver {
 
   @Override
   public void fail(QueuedJob job, Throwable error) {
-    long failedAtMs = clock.instant().toEpochMilli();
-    String uuid = UUID.randomUUID().toString();
-    String trace = FailedJob.formatException(error);
+    FailedJob failure =
+        new FailedJob(
+            UUID.randomUUID().toString(),
+            driverName(),
+            job.queue(),
+            job.name(),
+            job.payloadJson(),
+            FailedJob.formatException(error),
+            clock.instant());
     inTx(() -> {
       long deleted =
           db.table(jobsTable)
@@ -144,18 +150,23 @@ public final class DatabaseQueueDriver implements QueueDriver {
       if (deleted == 0) {
         return null;
       }
-      db.table(failedTable)
-          .insert(
-              Values.of(
-                      "uuid", uuid,
-                      "connection", driverName(),
-                      "queue", job.queue(),
-                      "name", job.name(),
-                      "payload", job.payloadJson())
-                  .with("exception", trace)
-                  .with("failed_at_ms", failedAtMs));
+      recordFailed(failure);
       return null;
     });
+  }
+
+  @Override
+  public void recordFailed(FailedJob job) {
+    db.table(failedTable)
+        .insert(
+            Values.of(
+                    "uuid", job.uuid(),
+                    "connection", job.connection(),
+                    "queue", job.queue(),
+                    "name", job.name(),
+                    "payload", job.payloadJson())
+                .with("exception", job.exception())
+                .with("failed_at_ms", job.failedAt().toEpochMilli()));
   }
 
   @Override
@@ -190,11 +201,10 @@ public final class DatabaseQueueDriver implements QueueDriver {
   public boolean retryFailed(String uuid) {
     return inTx(() -> {
       FailedJob failed = findFailed(uuid);
-      if (failed == null) {
-        return false;
+      if (failed == null || !forgetFailed(uuid)) {
+        return false; // unknown, or another call is retrying it
       }
       push(failed.queue(), failed.name(), failed.payloadJson(), clock.instant(), null);
-      db.table(failedTable).whereEq("uuid", uuid).delete();
       return true;
     });
   }
@@ -211,7 +221,7 @@ public final class DatabaseQueueDriver implements QueueDriver {
 
   private <T> T inTx(Callable<T> work) {
     try {
-      return db.transactionValue(work);
+      return db.transactionValueWithAttempts(5, work);
     } catch (RuntimeException e) {
       throw e;
     } catch (Exception e) {

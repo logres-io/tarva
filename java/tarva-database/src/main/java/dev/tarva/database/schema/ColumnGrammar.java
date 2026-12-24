@@ -82,7 +82,7 @@ final class ColumnGrammar {
       case TIME -> "time";
       case DATE_TIME -> pick("timestamp", "datetime(6)", "datetime");
       case TIMESTAMP -> pick("timestamp", "datetime(6)", "datetime");
-      case BINARY -> pick("bytea", "blob", "blob");
+      case BINARY -> pick("bytea", "longblob", "blob"); // MySQL's blob holds 64 KB
       case UUID -> pick("uuid", "char(36)", "char(36)");
       case ULID -> "char(26)";
       case VECTOR -> pick("vector(" + c.vectorDimensions() + ")", "json", "text");

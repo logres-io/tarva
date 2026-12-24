@@ -35,6 +35,12 @@ public interface QueueDriver {
   /// [FailedJob] record.
   void fail(QueuedJob job, Throwable error);
 
+  /// Stores a failed job of another connection, so that this driver can keep the failures of one that
+  /// has no place for them: see [SqsQueueDriver#failedJobsIn(QueueDriver)].
+  default void recordFailed(FailedJob job) {
+    throw new UnsupportedOperationException(driverName() + " cannot store failed jobs");
+  }
+
   /// Returns the number of pending, delayed, and reserved jobs currently on `queue`.
   long size(String queue);
 

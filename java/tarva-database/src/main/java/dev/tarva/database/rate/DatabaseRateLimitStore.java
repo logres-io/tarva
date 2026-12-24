@@ -12,6 +12,7 @@ import dev.tarva.foundation.Lottery;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /// Database-backed [RateLimitStore] sharing token-bucket state across application servers.
 public final class DatabaseRateLimitStore implements RateLimitStore {
@@ -75,15 +76,40 @@ public final class DatabaseRateLimitStore implements RateLimitStore {
     if (GC.wins()) {
       db.table(table).whereLe("expires_at_nanos", nowNanos).delete();
     }
+    // A missing row is added outside the transaction: on MySQL the lock on a missing row makes
+    // concurrent inserts deadlock.
+    for (int attempt = 0; attempt < 100; attempt++) {
+      Quota quota = take(bucketKey, limit, now, rejectWhenEmpty);
+      if (quota != null) {
+        return quota;
+      }
+      db.table(table).insertIfAbsent(Values.of(
+          "bucket_key", bucketKey,
+          "base_key", key,
+          "tokens", (double) limit.maxAttempts(),
+          "updated_at_nanos", nowNanos,
+          "expires_at_nanos", expires));
+    }
+    throw new IllegalStateException("the rate-limit row kept disappearing");
+  }
+
+  /// Takes one token while no other server can, or returns null when the bucket has no row yet.
+  private @Nullable Quota take(
+      String bucketKey, Limit limit, Instant now, boolean rejectWhenEmpty) {
+    long nowNanos = TokenBucket.toNanos(now);
+    long expires = nowNanos + limit.decay().toNanos();
     try {
-      return db.transactionValue(() -> {
+      return db.transactionValueWithAttempts(5, () -> {
         List<RateLimitRow> rows = db.table(table)
             .select("tokens", "updated_at_nanos", "expires_at_nanos")
             .whereEq("bucket_key", bucketKey)
             .lockForUpdate()
             .get(DatabaseRateLimitStore::mapRow);
+        if (rows.isEmpty()) {
+          return null;
+        }
         double current;
-        if (rows.isEmpty() || rows.getFirst().expiresAtNanos() <= nowNanos) {
+        if (rows.getFirst().expiresAtNanos() <= nowNanos) {
           current = limit.maxAttempts();
         } else {
           RateLimitRow r = rows.getFirst();
@@ -94,19 +120,10 @@ public final class DatabaseRateLimitStore implements RateLimitStore {
               limit.maxAttempts(), TokenBucket.retryAfter(current, limit));
         }
         double next = Math.max(0.0, current - 1.0);
-        if (rows.isEmpty()) {
-          db.table(table).insert(Values.of(
-              "bucket_key", bucketKey,
-              "base_key", key,
-              "tokens", next,
-              "updated_at_nanos", nowNanos,
-              "expires_at_nanos", expires));
-        } else {
-          db.table(table).whereEq("bucket_key", bucketKey).update(Values.of(
-              "tokens", next,
-              "updated_at_nanos", nowNanos,
-              "expires_at_nanos", expires));
-        }
+        db.table(table).whereEq("bucket_key", bucketKey).update(Values.of(
+            "tokens", next,
+            "updated_at_nanos", nowNanos,
+            "expires_at_nanos", expires));
         return new Quota(
             limit.maxAttempts(),
             (int) Math.floor(next),

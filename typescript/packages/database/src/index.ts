@@ -11,6 +11,7 @@ export {
   type SqlRow,
   type SqlTransaction,
   type SqlValue,
+  TransactionGate,
 } from "./driver.js";
 
 export {

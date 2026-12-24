@@ -52,8 +52,14 @@ jobs:
             java/**/*.gradle.kts
             java/gradle/libs.versions.toml
             java/gradle/wrapper/gradle-wrapper.properties
+      - name: Start MySQL
+        run: |
+          docker run -d --name my -e MYSQL_ROOT_PASSWORD=pw -e MYSQL_DATABASE=t -p 3306:3306 mysql:8.4
+          timeout 90 sh -c 'until docker exec my mysql -h127.0.0.1 -uroot -ppw -e "select 1" t; do sleep 1; done'
       - name: Test
         working-directory: java
+        env:
+          TARVA_TEST_MYSQL_URL: mysql://root:pw@127.0.0.1:3306/t
         run: ./gradlew test --console=plain
 
   typescript:

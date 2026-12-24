@@ -29,7 +29,10 @@ export interface TransactionRetryOptions {
 interface TxScope {
   readonly db: Database;
   readonly tx: SqlTransaction;
-  depth: number;
+  /** Names the savepoints of one transaction, at every depth. */
+  readonly savepoints: { count: number };
+  /** The nested transaction running in this scope; the next one waits for it. */
+  nested: Promise<unknown>;
   readonly afterCommitCallbacks: AfterCommitCallback[];
 }
 
@@ -96,6 +99,16 @@ const TRANSIENT_SQLITE_ERRCODES = new Set<number>([
 
 const TRANSIENT_MESSAGE_RE =
   /SQLITE_BUSY|SQLITE_LOCKED|database is locked|database table is locked|deadlock detected|deadlock found|could not serialize access|serialization failure|lock wait timeout|\b40001\b|\b40P01\b/i;
+
+/** Whether the database undid this statement to end a deadlock. */
+function isDeadlock(error: unknown): boolean {
+  for (let e = error, depth = 0; e && typeof e === "object" && depth < 6; depth++) {
+    const { code, errno, cause } = e as Record<string, unknown>;
+    if ([code, errno].some((c) => c === "40P01" || c === "ER_LOCK_DEADLOCK" || Number(c) === 1213)) return true;
+    e = cause;
+  }
+  return false;
+}
 
 /**
  * Returns `true` when `error` (or its `.cause` chain) represents a transient serialization,
@@ -228,11 +241,28 @@ export class Database {
     return rows;
   }
 
+  /**
+   * Runs an insert, update or delete outside a transaction again when the database undid it to end
+   * a deadlock, up to 5 times.
+   */
+  private async withoutDeadlock<T>(sql: string, run: () => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await run();
+      } catch (error) {
+        if (attempt === 5 || this.inTransaction() || !isDeadlock(error)) throw error;
+        if (!/^\s*(insert|update|delete|replace)\b/i.test(sql)) throw error;
+        const wait = 1 + Math.random() * 5 * 2 ** attempt;
+        await new Promise<void>((resolve) => setTimeout(resolve, wait));
+      }
+    }
+  }
+
   async execute(sql: string, params: readonly SqlValue[] = []): Promise<SqlExecResult> {
     this.markStickyWritten();
     const executor = this.pickExecutor(true);
     const start = performance.now();
-    const res = await executor.execute(sql, params);
+    const res = await this.withoutDeadlock(sql, () => executor.execute(sql, params));
     this.queryListener?.({
       sql,
       params,
@@ -251,23 +281,18 @@ export class Database {
     this.markStickyWritten();
     const existing = this.activeTx();
     if (existing) {
-      const spName = `tarva_sp_${++existing.depth}`;
-      await existing.tx.savepoint(spName);
-      try {
-        const result = await fn();
-        await existing.tx.releaseSavepoint(spName);
-        return result;
-      } catch (err) {
-        await existing.tx.rollbackToSavepoint(spName);
-        throw err;
-      }
+      // Savepoints nest: releasing one ends those made after it, so side by side they would clash.
+      const run = existing.nested.then(() => this.savepoint(existing, fn));
+      existing.nested = run.catch(() => {});
+      return run;
     }
 
     const tx = await this.primary.beginTransaction();
     const scope: TxScope = {
       db: this,
       tx,
-      depth: 0,
+      savepoints: { count: 0 },
+      nested: Promise.resolve(),
       afterCommitCallbacks: [],
     };
 
@@ -290,17 +315,32 @@ export class Database {
     return result;
   }
 
+  private async savepoint<T>(outer: TxScope, fn: () => Promise<T>): Promise<T> {
+    const { tx } = outer;
+    const name = `tarva_sp_${++outer.savepoints.count}`;
+    await tx.savepoint(name);
+    try {
+      const result = await TX_STORAGE.run({ ...outer, nested: Promise.resolve() }, fn);
+      await tx.releaseSavepoint(name);
+      return result;
+    } catch (err) {
+      await tx.rollbackToSavepoint(name);
+      throw err;
+    }
+  }
+
   /**
    * Executes `fn` inside a transaction, retrying up to `maxAttempts` times when a
    * transient serialization failure, deadlock, or SQLite busy error occurs
-   * (`40001`, `40P01`, `SQLITE_BUSY`, MySQL `1213`).
+   * (`40001`, `40P01`, `SQLITE_BUSY`, MySQL `1213`). Inside another transaction it runs once,
+   * since only the outermost transaction can be retried.
    */
   async transactionWithAttempts<T>(
     maxAttempts: number,
     fn: () => Promise<T>,
     opts?: TransactionRetryOptions,
   ): Promise<T> {
-    const attempts = Math.max(1, Math.floor(maxAttempts));
+    const attempts = this.inTransaction() ? 1 : Math.max(1, Math.floor(maxAttempts));
     const baseDelayMs = Math.max(0, opts?.baseDelayMs ?? 25);
     const maxDelayMs = Math.max(baseDelayMs, opts?.maxDelayMs ?? 500);
     const jitter = Math.min(1, Math.max(0, opts?.jitter ?? 0.25));

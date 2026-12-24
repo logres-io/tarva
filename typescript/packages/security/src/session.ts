@@ -126,7 +126,7 @@ export class DatabaseSessionStore implements SessionStore {
     if (await schema.hasTable(this.tableName)) return;
     await schema.create(this.tableName, (t) => {
       t.string("id", 128).primary();
-      t.text("payload");
+      t.longText("payload");
       t.bigInteger("expires_at").index();
     });
   }

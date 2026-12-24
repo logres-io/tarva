@@ -101,7 +101,7 @@ export class DatabaseWorkflowStore implements WorkflowStore {
       t.string("id", 64).primary();
       t.string("name", 191);
       t.string("status", 32).index();
-      t.text("state_json");
+      t.longText("state_json");
       t.timestamp("updated_at");
       t.bigInteger("version").default(1);
       t.bigInteger("lease_until_ms").nullable();
@@ -533,7 +533,8 @@ export class WorkflowEngine {
    * Resumes all workflows whose durable `ctx.sleep()` timers are due at `now` (defaulting to the
    * injected Clock / `Date.now()`), and those whose server stopped while running them. Returns those
    * that this call resumed: servers can call it at the same time, and each workflow is resumed by
-   * one of them. Workflows that are not registered here are left.
+   * one of them. Workflows that are not registered here are left. If some fail, the others still run
+   * before this throws.
    */
   async resumeDueTimers(now?: Date | number): Promise<readonly WorkflowResult[]> {
     const nowTimestamp =
@@ -542,16 +543,21 @@ export class WorkflowEngine {
       throw new Error("WorkflowStore does not implement findDueTimers().");
     }
     const resumed: WorkflowResult[] = [];
+    const failures: unknown[] = [];
     const resume = async (
       found: WorkflowState,
       claim: (latest: WorkflowState) => WorkflowState | undefined,
     ) => {
       const def = this.definitions.get(found.name);
       if (!def) return;
-      const claimed = await this.change(found.id, (latest) =>
-        latest && !isLeased(latest, this.nowMs()) ? claim(latest) : undefined,
-      );
-      if (claimed) resumed.push(await this.execute(claimed, def));
+      try {
+        const claimed = await this.change(found.id, (latest) =>
+          latest && !isLeased(latest, this.nowMs()) ? claim(latest) : undefined,
+        );
+        if (claimed) resumed.push(await this.execute(claimed, def));
+      } catch (error) {
+        failures.push(error); // the others are due too
+      }
     };
 
     for (const wf of await this.store.findDueTimers(nowTimestamp)) {
@@ -574,6 +580,8 @@ export class WorkflowEngine {
         latest.runner !== undefined ? { ...latest, ...this.newLease() } : undefined,
       );
     }
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) throw new AggregateError(failures, `${failures.length} workflows failed.`);
     return resumed;
   }
 

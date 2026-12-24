@@ -10,6 +10,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.InstantSource;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /// Database-backed [CacheStore] persisting cache entries and atomic locks in `cache` and
@@ -73,14 +75,11 @@ public final class DatabaseCacheStore implements CacheStore {
       return;
     }
     long expires = now + ttl.toMillis();
-    inTx(() -> {
-      long updated = db.table(table).whereEq("key", key)
-          .update(Values.of("value", value, "expires_at_ms", expires));
-      if (updated == 0) {
-        db.table(table).insert(Values.of("key", key, "value", value, "expires_at_ms", expires));
-      }
-      return null;
-    });
+    inTx(() -> db.table(table)
+        .upsert(
+            List.of(Values.of("key", key, "value", value, "expires_at_ms", expires)),
+            List.of("key"),
+            null));
   }
 
   @Override
@@ -91,23 +90,15 @@ public final class DatabaseCacheStore implements CacheStore {
       return false;
     }
     long expires = now + ttl.toMillis();
-    return inTx(() -> {
-      List<CacheDbRow> rows = db.table(table)
-          .select("value", "expires_at_ms")
-          .whereEq("key", key)
-          .lockForUpdate()
-          .get(DatabaseCacheStore::mapCacheRow);
-      if (rows.isEmpty()) {
-        db.table(table).insert(Values.of("key", key, "value", value, "expires_at_ms", expires));
-        return true;
-      }
-      if (rows.getFirst().expiresAtMs() <= now) {
-        db.table(table).whereEq("key", key)
-            .update(Values.of("value", value, "expires_at_ms", expires));
-        return true;
-      }
-      return false;
-    });
+    if (db.table(table)
+        .insertIfAbsent(Values.of("key", key, "value", value, "expires_at_ms", expires))) {
+      return true;
+    }
+    // Take over an expired entry; the condition lets only one caller do so.
+    return inTx(() -> db.table(table)
+        .whereEq("key", key)
+        .whereLe("expires_at_ms", now)
+        .update(Values.of("value", value, "expires_at_ms", expires))) > 0;
   }
 
   @Override
@@ -144,28 +135,31 @@ public final class DatabaseCacheStore implements CacheStore {
     long now = nowMs();
     maybePrune(now);
     long expires = now + ttl.toMillis();
-    return inTx(() -> {
-      List<CacheDbRow> rows = db.table(table)
-          .select("value", "expires_at_ms")
-          .whereEq("key", key)
-          .lockForUpdate()
-          .get(DatabaseCacheStore::mapCacheRow);
-      if (rows.isEmpty()) {
-        byte[] encoded = Long.toString(by).getBytes(StandardCharsets.UTF_8);
-        db.table(table).insert(Values.of("key", key, "value", encoded, "expires_at_ms", expires));
-        return by;
-      }
-      if (rows.getFirst().expiresAtMs() <= now) {
-        byte[] encoded = Long.toString(by).getBytes(StandardCharsets.UTF_8);
-        db.table(table).whereEq("key", key)
-            .update(Values.of("value", encoded, "expires_at_ms", expires));
-        return by;
-      }
-      long next = parseLong(rows.getFirst().value(), key) + by;
-      byte[] encoded = Long.toString(next).getBytes(StandardCharsets.UTF_8);
-      db.table(table).whereEq("key", key).update(Values.of("value", encoded));
-      return next;
-    });
+    byte[] first = Long.toString(by).getBytes(StandardCharsets.UTF_8);
+    return changeRow(
+        () -> {
+          List<CacheDbRow> rows = db.table(table)
+              .select("value", "expires_at_ms")
+              .whereEq("key", key)
+              .lockForUpdate()
+              .get(DatabaseCacheStore::mapCacheRow);
+          if (rows.isEmpty()) {
+            return null;
+          }
+          if (rows.getFirst().expiresAtMs() <= now) {
+            db.table(table).whereEq("key", key)
+                .update(Values.of("value", first, "expires_at_ms", expires));
+            return by;
+          }
+          long next = parseLong(rows.getFirst().value(), key) + by;
+          byte[] encoded = Long.toString(next).getBytes(StandardCharsets.UTF_8);
+          db.table(table).whereEq("key", key).update(Values.of("value", encoded));
+          return next;
+        },
+        () -> db.table(table)
+                .insertIfAbsent(Values.of("key", key, "value", first, "expires_at_ms", expires))
+            ? by
+            : null);
   }
 
   @Override
@@ -191,23 +185,13 @@ public final class DatabaseCacheStore implements CacheStore {
   public boolean acquireLock(String name, String owner, Duration ttl) {
     long now = nowMs();
     long expires = now + ttl.toMillis();
-    return inTx(() -> {
-      List<LockDbRow> rows = db.table(lockTable)
-          .select("owner", "expires_at_ms")
-          .whereEq("name", name)
-          .lockForUpdate()
-          .get(DatabaseCacheStore::mapLockRow);
-      if (rows.isEmpty()) {
-        db.table(lockTable).insert(Values.of("name", name, "owner", owner, "expires_at_ms", expires));
-        return true;
-      }
-      if (rows.getFirst().expiresAtMs() <= now) {
-        db.table(lockTable).whereEq("name", name)
-            .update(Values.of("owner", owner, "expires_at_ms", expires));
-        return true;
-      }
-      return false;
-    });
+    // Each statement lets one caller through: for a free lock, then for an expired one.
+    return db.table(lockTable)
+            .insertIfAbsent(Values.of("name", name, "owner", owner, "expires_at_ms", expires))
+        || inTx(() -> db.table(lockTable)
+            .whereEq("name", name)
+            .whereLe("expires_at_ms", now)
+            .update(Values.of("owner", owner, "expires_at_ms", expires))) > 0;
   }
 
   @Override
@@ -222,24 +206,12 @@ public final class DatabaseCacheStore implements CacheStore {
   public boolean refreshLock(String name, String owner, Duration ttl) {
     long now = nowMs();
     long expires = now + ttl.toMillis();
-    return inTx(() -> {
-      List<LockDbRow> rows = db.table(lockTable)
-          .select("owner", "expires_at_ms")
-          .whereEq("name", name)
-          .lockForUpdate()
-          .get(DatabaseCacheStore::mapLockRow);
-      if (rows.isEmpty()) {
-        db.table(lockTable).insert(Values.of("name", name, "owner", owner, "expires_at_ms", expires));
-        return true;
-      }
-      LockDbRow row = rows.getFirst();
-      if (row.expiresAtMs() <= now || row.owner().equals(owner)) {
-        db.table(lockTable).whereEq("name", name)
-            .update(Values.of("owner", owner, "expires_at_ms", expires));
-        return true;
-      }
-      return false;
-    });
+    return inTx(() -> db.table(lockTable)
+            .whereEq("name", name)
+            .whereGroup(q -> q.whereEq("owner", owner).orWhereLe("expires_at_ms", now))
+            .update(Values.of("owner", owner, "expires_at_ms", expires))) > 0
+        || db.table(lockTable)
+            .insertIfAbsent(Values.of("name", name, "owner", owner, "expires_at_ms", expires));
   }
 
   @Override
@@ -267,26 +239,44 @@ public final class DatabaseCacheStore implements CacheStore {
     }
     long now = nowMs();
     long expires = now + ttl.toMillis();
-    return inTx(() -> {
-      db.table(semaphoreTable).whereEq("name", name).whereLe("expires_at_ms", now).delete();
-      long updated = db.table(semaphoreTable)
-          .whereEq("name", name)
-          .whereEq("owner", owner)
-          .update(Values.of("expires_at_ms", expires));
-      if (updated > 0) {
-        return true;
-      }
-      long active = db.table(semaphoreTable)
-          .whereEq("name", name)
-          .whereGt("expires_at_ms", now)
-          .count();
-      if (active >= maxPermits) {
-        return false;
-      }
-      db.table(semaphoreTable)
-          .insert(Values.of("name", name, "owner", owner, "expires_at_ms", expires));
+    // A row without an owner stands for the semaphore. Callers lock it to count one after another.
+    return changeRow(
+        () -> {
+          boolean found = !db.table(semaphoreTable)
+              .select("id")
+              .whereEq("name", name)
+              .whereEq("owner", "")
+              .lockForUpdate()
+              .get(row -> row.longValue("id"))
+              .isEmpty();
+          return found ? addPermit(name, owner, maxPermits, now, expires) : null;
+        },
+        () -> {
+          db.table(semaphoreTable)
+              .insertIfAbsent(Values.of("name", name, "owner", "", "expires_at_ms", 0L));
+          return null;
+        });
+  }
+
+  private boolean addPermit(String name, String owner, int maxPermits, long now, long expires) {
+    db.table(semaphoreTable)
+        .whereEq("name", name)
+        .whereNe("owner", "")
+        .whereLe("expires_at_ms", now)
+        .delete();
+    long updated = db.table(semaphoreTable)
+        .whereEq("name", name)
+        .whereEq("owner", owner)
+        .update(Values.of("expires_at_ms", expires));
+    if (updated > 0) {
       return true;
-    });
+    }
+    if (activePermits(name) >= maxPermits) {
+      return false;
+    }
+    db.table(semaphoreTable)
+        .insert(Values.of("name", name, "owner", owner, "expires_at_ms", expires));
+    return true;
   }
 
   @Override
@@ -335,9 +325,26 @@ public final class DatabaseCacheStore implements CacheStore {
     return clock.instant().toEpochMilli();
   }
 
-  private <T> T inTx(java.util.concurrent.Callable<T> work) {
+  /// Runs `change`, which locks a row and uses it, until it gives a result. When it finds no row
+  /// it returns null and `create` may add one, or return null to look again. That happens outside
+  /// the transaction: on MySQL the lock on a missing row makes concurrent inserts deadlock.
+  private <T> T changeRow(
+      Callable<@Nullable T> change, Supplier<@Nullable T> create) {
+    for (int attempt = 0; attempt < 100; attempt++) {
+      T done = inTx(change);
+      if (done == null) {
+        done = create.get();
+      }
+      if (done != null) {
+        return done;
+      }
+    }
+    throw new CacheException("the database row kept disappearing while it was being changed");
+  }
+
+  private <T extends @Nullable Object> T inTx(Callable<T> work) {
     try {
-      return db.transactionValue(work);
+      return db.transactionValueWithAttempts(5, work);
     } catch (RuntimeException e) {
       throw e;
     } catch (Exception e) {

@@ -1117,6 +1117,29 @@ export class QueryBuilder<T extends SqlRow = SqlRow> {
     return this.db.execute(sql, params);
   }
 
+  /**
+   * Inserts a row unless its key is taken, and returns whether it did. Of several callers at the
+   * same moment, one gets `true`.
+   */
+  async insertOrIgnore(values: Record<string, SqlValue>): Promise<boolean> {
+    if (this.db.dialect === "mysql") {
+      // INSERT IGNORE would also hide other errors, such as a value that is too long.
+      try {
+        await this.insert(values);
+        return true;
+      } catch (error) {
+        if (isDuplicateKey(error)) return false;
+        throw error;
+      }
+    }
+    const keys = Object.keys(values);
+    if (keys.length === 0) throw new Error("Cannot insert an empty row.");
+    const cols = keys.map((k) => this.q(k)).join(", ");
+    const placeholders = keys.map(() => "?").join(", ");
+    const sql = `INSERT INTO ${this.q(this.tableName)} (${cols}) VALUES (${placeholders}) ON CONFLICT DO NOTHING`;
+    return (await this.db.execute(sql, keys.map((k) => values[k]!))).affectedRows > 0;
+  }
+
   /** Compiles `INSERT INTO <table> (<columns>) <subquery>` SQL and parameters. */
   toInsertUsingSql(
     columns: readonly string[],
@@ -1207,6 +1230,9 @@ export class QueryBuilder<T extends SqlRow = SqlRow> {
     const toUpdate = updateColumns ?? keys.filter((k) => !uniqueBy.includes(k));
 
     if (this.db.dialect === "mysql") {
+      if (toUpdate.length === 0) {
+        return { affectedRows: (await this.insertOrIgnore(values)) ? 1 : 0 };
+      }
       const updates = toUpdate.map((k) => `${this.q(k)} = VALUES(${this.q(k)})`).join(", ");
       const sql = `INSERT INTO ${this.q(this.tableName)} (${cols}) VALUES (${placeholders}) ON DUPLICATE KEY UPDATE ${updates}`;
       return this.db.execute(sql, params);
@@ -1219,6 +1245,14 @@ export class QueryBuilder<T extends SqlRow = SqlRow> {
     const sql = `INSERT INTO ${this.q(this.tableName)} (${cols}) VALUES (${placeholders}) ON CONFLICT (${conflictTarget}) ${action}`;
     return this.db.execute(sql, params);
   }
+}
+
+function isDuplicateKey(error: unknown): boolean {
+  for (let e = error; typeof e === "object" && e !== null; e = (e as { cause?: unknown }).cause) {
+    const { code, errno } = e as { code?: unknown; errno?: unknown };
+    if (code === "ER_DUP_ENTRY" || errno === 1062) return true;
+  }
+  return false;
 }
 
 function encodeCursor({ value, exact }: PagePosition): string {
