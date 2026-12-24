@@ -33,6 +33,9 @@ public final class DatabaseWorkflowStore implements WorkflowStore {
   /// with an older Tarva before they share an upgraded table: they save without checking `version`.
   public DatabaseWorkflowStore ensureTable() {
     char q = db.dialect().identifierQuote();
+    // MySQL's TEXT holds 64 KB, which the results of a few steps can exceed.
+    boolean mysql = db.dialect() == Dialect.MYSQL || db.dialect() == Dialect.MARIADB;
+    String text = mysql ? "LONGTEXT" : "TEXT";
     db.unprepared(
         "CREATE TABLE IF NOT EXISTS "
             + q
@@ -42,13 +45,13 @@ public final class DatabaseWorkflowStore implements WorkflowStore {
             + "id VARCHAR(64) NOT NULL PRIMARY KEY, "
             + "name VARCHAR(255) NOT NULL, "
             + "status VARCHAR(32) NOT NULL, "
-            + "input_json TEXT NOT NULL, "
-            + "output_json TEXT NULL, "
-            + "error TEXT NULL, "
+            + "input_json " + text + " NOT NULL, "
+            + "output_json " + text + " NULL, "
+            + "error " + text + " NULL, "
             + "wake_at VARCHAR(64) NULL, "
             + "waiting_for_signal VARCHAR(255) NULL, "
-            + "completed_steps TEXT NOT NULL, "
-            + "signals TEXT NOT NULL, "
+            + "completed_steps " + text + " NOT NULL, "
+            + "signals " + text + " NOT NULL, "
             + "created_at VARCHAR(64) NOT NULL, "
             + "updated_at VARCHAR(64) NOT NULL, "
             + "version BIGINT NOT NULL DEFAULT 1, "
@@ -110,8 +113,9 @@ public final class DatabaseWorkflowStore implements WorkflowStore {
 
   @Override
   public @Nullable WorkflowInstance find(String id) {
-    Row row = db.table(table).where("id", "=", id).first(Row.class);
-    return row == null ? null : mapRow(row);
+    List<WorkflowInstance> found =
+        mapRows(db.table(table).where("id", "=", id).limit(1).get(Row.class));
+    return found.isEmpty() ? null : found.getFirst();
   }
 
   @Override

@@ -14,6 +14,20 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 - **Password hashes:** Node.js 24.7 and later verify the `argon2id` hashes that Bun makes, so an app can move from Bun to Node.js.
 - `encryptCookies` (TypeScript) leaves `XSRF-TOKEN` readable, as clients such as Axios need.
 
+### Several Servers on One Database (Java & TypeScript, next release)
+- **Locks, counters and limits:** on PostgreSQL and MySQL, servers that asked at the same moment could get duplicate-key or deadlock errors from cache locks, `add`, counters and rate limits. A semaphore could give out more permits than it has. In TypeScript, a rate limit could let too many requests through, counters and batches could lose updates, and a batch could then never finish.
+- **SQLite (TypeScript):** two transactions at the same moment failed with "cannot start a transaction within a transaction", and a write by another request could be undone with a transaction it was not part of. Transactions now take turns, and other writes wait for them.
+- **New:** `insertOrIgnore` in the TypeScript query builder and `Query.insertIfAbsent` in Java insert a row unless its key is taken.
+
+### Queue Reliability (Java & TypeScript, next release)
+- **Changed (Java):** jobs in chains and batches use their own tries, backoff, queue and connection. Before, they ran once, on the default queue. A job without `tries` is now tried three times there too, as everywhere else.
+- **Workers:** a Java worker keeps running when the database or Redis is away for a moment, or when a job throws an `Error`. A job that stops its worker is not started again after its last try.
+- **Retrying failed jobs:** TypeScript keeps the context, the tries and the rest of the chain. A failed job of a Java batch now runs again; before, nothing happened if the batch was cancelled.
+- **Chains and batches (TypeScript):** a chain is not lost when its worker stops between two steps. An error in a batch callback is logged, and no longer counts as a failed job.
+- **SQS:** delays of more than 15 minutes work, failed jobs can be kept in a database, and TypeScript can use a queue per name (`queueUrls`). See [Queues](../queues/).
+- **Workflows:** `resumeDueTimers()` in TypeScript resumes the others when one fails. Java's `Workflows.find` returns null for an unknown id with the database store, as documented; before, it threw.
+- **MySQL:** new queue, workflow, cache and TypeScript session tables hold more than 64 KB per value, and `binary()` in Java creates a `longblob`. TypeScript migrations have `longText()`. Change existing tables yourself if you need it, for example `ALTER TABLE jobs MODIFY payload LONGTEXT NOT NULL` (`tarva_jobs` and `envelope` in TypeScript).
+
 ### Error Pages for Browsers (Blood)
 - The new `HtmlErrors` layer answers a browser's error with a page, and leaves JSON for other clients and paths under `/api`. Use `ErrorPage.Plain` or a layer of your own for the page. New projects have it; in an older one, add `tarva.ErrorPage.Plain, tarva.HtmlErrors` after `tarva.JsonErrors`. See [Blood](../blood/).
 

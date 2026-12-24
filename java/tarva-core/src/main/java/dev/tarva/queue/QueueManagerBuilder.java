@@ -17,6 +17,7 @@ public final class QueueManagerBuilder {
   private final List<JobRegistration<?>> jobs = new ArrayList<>();
   private final Map<String, Function<BootContext, QueueDriver>> drivers = new LinkedHashMap<>();
   private @Nullable Function<BootContext, BatchRepository> batchRepositoryFactory;
+  private @Nullable Function<BootContext, QueueDriver> sqsFailedJobs;
   private @Nullable String defaultConnection;
   private @Nullable String defaultQueue;
   private @Nullable Boolean afterCommit;
@@ -38,6 +39,13 @@ public final class QueueManagerBuilder {
   /// Configures a fixed [BatchRepository] instance.
   public QueueManagerBuilder batchRepository(BatchRepository repository) {
     this.batchRepositoryFactory = ctx -> repository;
+    return this;
+  }
+
+  /// Keeps the failed jobs of the `sqs` connection with this driver: see
+  /// [SqsQueueDriver#failedJobsIn(QueueDriver)].
+  public QueueManagerBuilder sqsFailedJobs(Function<BootContext, QueueDriver> factory) {
+    this.sqsFailedJobs = factory;
     return this;
   }
 
@@ -81,6 +89,7 @@ public final class QueueManagerBuilder {
     List<JobRegistration<?>> snapshotJobs = List.copyOf(jobs);
     Map<String, Function<BootContext, QueueDriver>> snapshotDrivers = Map.copyOf(drivers);
     Function<BootContext, BatchRepository> snapshotBatchRepo = batchRepositoryFactory;
+    Function<BootContext, QueueDriver> snapshotSqsFailedJobs = sqsFailedJobs;
     String connOverride = defaultConnection;
     String queueOverride = defaultQueue;
     Boolean afterCommitOverride = afterCommit;
@@ -111,6 +120,9 @@ public final class QueueManagerBuilder {
                     ctx.clock(),
                     waitTime)
                 : new SqsQueueDriver(aws, sqsEndpoint, sqsPrefix, ctx.clock(), waitTime);
+        if (snapshotSqsFailedJobs != null) {
+          sqs.failedJobsIn(snapshotSqsFailedJobs.apply(ctx));
+        }
         manager.registerDriver("sqs", sqs);
       }
       for (Map.Entry<String, Function<BootContext, QueueDriver>> entry : snapshotDrivers.entrySet()) {

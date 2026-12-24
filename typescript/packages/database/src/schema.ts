@@ -114,6 +114,11 @@ export class Blueprint {
     return this.add(name, "TEXT");
   }
 
+  /** Text of any length. MySQL's TEXT, which `text()` uses, holds 64 KB. */
+  longText(name: string): ColumnBuilder {
+    return this.add(name, this.dialect === "mysql" ? "LONGTEXT" : "TEXT");
+  }
+
   integer(name: string): ColumnBuilder {
     return this.add(name, "INTEGER");
   }

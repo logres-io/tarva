@@ -130,7 +130,17 @@ public final class QueueWorker {
       if (options.maxJobs() > 0 && processed.get() >= options.maxJobs()) {
         return;
       }
-      boolean didWork = processNext();
+      boolean didWork;
+      try {
+        didWork = processNext();
+      } catch (RuntimeException e) {
+        if (options.stopWhenEmpty()) {
+          throw e;
+        }
+        // The queue's database or server may be back soon.
+        LOG.atError().setMessage("queue worker could not reach the queue").setCause(e).log();
+        didWork = false;
+      }
       if (didWork) {
         int total = processed.incrementAndGet();
         if (options.maxJobs() > 0 && total >= options.maxJobs()) {
@@ -199,6 +209,7 @@ public final class QueueWorker {
       return;
     }
 
+    JobRegistration<?> policy = manager.policyOf(reg, payload);
     JobContext ctx =
         new JobContext(
             job.id(),
@@ -206,19 +217,34 @@ public final class QueueWorker {
             job.queue(),
             job.attempts(),
             job.exceptions(),
-            reg.maxAttempts(),
+            policy.maxAttempts(),
             job.createdAt(),
             job.retryUntil());
+    JobRun run = new JobRun(driver, reg, policy, job, envelope, payload, ctx);
+
+    if (isPastItsAttempts(manager.clock().instant(), policy, job)) {
+      // Earlier attempts ended without a result, for example because the job stopped the worker.
+      failJob(run, new MaxAttemptsExceededException(job.name(), job.attempts() - 1));
+      return;
+    }
 
     TraceContext parentTrace = TraceContext.parseTraceparent(envelope.traceparent());
     try {
       invokeWithContextAndTrace(reg, job, payload, ctx, envelope, parentTrace);
-      handleReturn(manager, driver, reg, job, payload, ctx);
+      handleReturn(manager, run);
     } catch (TooManyAttemptsException throttled) {
-      handleRateLimited(manager, driver, reg, job, payload, throttled);
-    } catch (Exception error) {
-      handleFailure(manager, driver, reg, job, payload, error);
+      handleRateLimited(manager, run, throttled);
+    } catch (Throwable error) {
+      handleFailure(manager, run, error);
     }
+  }
+
+  private static boolean isPastItsAttempts(
+      Instant now, JobRegistration<?> policy, QueuedJob job) {
+    Instant retryUntil = job.retryUntil();
+    return retryUntil != null
+        ? job.attempts() > 1 && now.isAfter(retryUntil)
+        : job.attempts() > policy.maxAttempts();
   }
 
   private static void invokeWithContextAndTrace(
@@ -290,21 +316,19 @@ public final class QueueWorker {
   }
 
   private void handleReturn(
-      QueueManager manager,
-      QueueDriver driver,
-      JobRegistration<?> reg,
-      QueuedJob job,
-      Object payload,
-      JobContext ctx) {
+      QueueManager manager, JobRun run) {
+    QueueDriver driver = run.driver();
+    QueuedJob job = run.job();
+    JobContext ctx = run.context();
     if (ctx.isFailed()) {
       Throwable err = ctx.failure() != null ? ctx.failure() : new QueueException("job failed");
-      failJob(driver, reg, job, payload, err);
+      failJob(run, err);
       return;
     }
     if (ctx.isReleased()) {
       Duration delay = ctx.releaseDelay();
-      if (isReleaseExhausted(manager.clock().instant(), reg, job, delay)) {
-        failJob(driver, reg, job, payload, new MaxAttemptsExceededException(job.name(), job.attempts()));
+      if (isReleaseExhausted(manager.clock().instant(), run.policy(), job, delay)) {
+        failJob(run, new MaxAttemptsExceededException(job.name(), job.attempts()));
         return;
       }
       driver.release(job, delay, job.exceptions());
@@ -329,18 +353,14 @@ public final class QueueWorker {
   }
 
   private void handleRateLimited(
-      QueueManager manager,
-      QueueDriver driver,
-      JobRegistration<?> reg,
-      QueuedJob job,
-      Object payload,
-      TooManyAttemptsException throttled) {
+      QueueManager manager, JobRun run, TooManyAttemptsException throttled) {
+    QueuedJob job = run.job();
     Duration delay = throttled.retryAfter();
-    if (isReleaseExhausted(manager.clock().instant(), reg, job, delay)) {
-      failJob(driver, reg, job, payload, throttled);
+    if (isReleaseExhausted(manager.clock().instant(), run.policy(), job, delay)) {
+      failJob(run, throttled);
       return;
     }
-    driver.release(job, delay, job.exceptions());
+    run.driver().release(job, delay, job.exceptions());
     LOG.atInfo()
         .setMessage("job released due to rate limit")
         .addKeyValue("job", job.name())
@@ -352,22 +372,19 @@ public final class QueueWorker {
   }
 
   private void handleFailure(
-      QueueManager manager,
-      QueueDriver driver,
-      JobRegistration<?> reg,
-      QueuedJob job,
-      Object payload,
-      Exception error) {
+      QueueManager manager, JobRun run, Throwable error) {
+    QueuedJob job = run.job();
+    JobRegistration<?> policy = run.policy();
     int nextExceptions = job.exceptions() + 1;
-    Duration delay = reg.backoff().delayForAttempt(job.attempts());
+    Duration delay = policy.backoff().delayForAttempt(job.attempts());
     Instant now = manager.clock().instant();
-    boolean maxExReached = reg.maxExceptions() > 0 && nextExceptions >= reg.maxExceptions();
-    boolean exhausted = maxExReached || isReleaseExhausted(now, reg, job, delay);
+    boolean maxExReached = policy.maxExceptions() > 0 && nextExceptions >= policy.maxExceptions();
+    boolean exhausted = maxExReached || isReleaseExhausted(now, policy, job, delay);
     if (exhausted) {
-      failJob(driver, reg, job, payload, error);
+      failJob(run, error);
       return;
     }
-    driver.release(job, delay, nextExceptions);
+    run.driver().release(job, delay, nextExceptions);
     LOG.atWarn()
         .setMessage("job failed and scheduled for retry")
         .addKeyValue("job", job.name())
@@ -389,15 +406,16 @@ public final class QueueWorker {
     return job.attempts() >= reg.maxAttempts();
   }
 
-  private static void failJob(
-      QueueDriver driver,
-      JobRegistration<?> reg,
-      QueuedJob job,
-      Object payload,
-      Throwable error) {
-    driver.fail(job, error);
+  private static void failJob(JobRun run, Throwable error) {
+    QueuedJob job = run.job();
+    run.driver().fail(run.asFailed(), error);
     try {
-      reg.invokeFailed(payload, error);
+      ScopedValue.where(JobContext.CURRENT, run.context())
+          .call(
+              () -> {
+                run.registration().invokeFailed(run.payload(), error);
+                return null;
+              });
     } catch (Exception hookError) {
       LOG.atError()
           .setMessage("job failure handler threw")

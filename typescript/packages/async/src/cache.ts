@@ -246,7 +246,7 @@ export class DatabaseCacheStore implements CacheStore {
     if (!(await schema.hasTable(this.tableName))) {
       await schema.create(this.tableName, (t) => {
         t.string("key", 255).primary();
-        t.text("value");
+        t.longText("value");
         t.bigInteger("expires_at").nullable().index();
       });
     }

@@ -9,7 +9,14 @@ import {
   type QueueWorkerHandle,
   type StartQueueWorkerOptions,
 } from "@tarvajs/core";
-import { DB, fromSqlTimestamp, Schema, toSqlTimestamp, type Database } from "@tarvajs/database";
+import {
+  DB,
+  fromSqlTimestamp,
+  Schema,
+  toSqlTimestamp,
+  type Database,
+  type SqlRow,
+} from "@tarvajs/database";
 import { TooManyAttemptsException } from "./cache.js";
 
 export type BackoffStrategy = number | readonly number[] | ((attempt: number) => number);
@@ -80,6 +87,29 @@ export interface FailedJobRecord {
   readonly payload: unknown;
   readonly error: string;
   readonly failedAt: string;
+  /** The job as it was queued, so that a retry keeps its context, attempts and the rest of its chain. */
+  readonly job?: QueuedJobEnvelope;
+}
+
+/**
+ * The job to queue when `record` is retried. It leaves its batch, which has counted the failure.
+ * @internal
+ */
+export function retryEnvelope(record: FailedJobRecord): QueuedJobEnvelope {
+  const { batchId: _batch, ...job } = record.job ?? {
+    context: { visible: {}, hidden: {} },
+    maxAttempts: 3,
+    backoffSeconds: 0,
+  };
+  return {
+    ...job,
+    id: randomUUID(),
+    queue: record.queue,
+    jobName: record.jobName,
+    payload: record.payload,
+    attempts: 0,
+    availableAt: nowMs(),
+  };
 }
 
 export interface JobHandler<P = unknown> {
@@ -102,6 +132,8 @@ export interface QueueDriver {
   recordFailure(record: FailedJobRecord): Promise<void>;
   failedJobs(): Promise<readonly FailedJobRecord[]>;
   retryFailed(id: string): Promise<boolean>;
+  /** Deletes one failed job; `false` if there is none with this id. */
+  forgetFailed?(id: string): Promise<boolean>;
   flushFailed(): Promise<number>;
   size(queue?: string): Promise<number>;
 }
@@ -110,6 +142,24 @@ const DEFAULT_RETRY_AFTER_MS = 90_000;
 
 function nowMs(): number {
   return Current.hasApp() ? Current.app().clock.now().getTime() : Date.now();
+}
+
+function failureOf(job: QueuedJobEnvelope, error: Error): FailedJobRecord {
+  return {
+    id: job.id,
+    queue: job.queue,
+    jobName: job.jobName,
+    payload: job.payload,
+    error: error.message,
+    failedAt: new Date(nowMs()).toISOString(),
+    job,
+  };
+}
+
+function reportError(message: string, error: unknown): void {
+  const text = error instanceof Error ? error.message : String(error);
+  if (Current.hasApp()) Current.app().logger.error(message, { error: text });
+  else console.error(`${message}: ${text}`);
 }
 
 function captureContext(): JobContextSnapshot {
@@ -215,18 +265,14 @@ export class MemoryQueueDriver implements QueueDriver {
     const idx = this.failed.findIndex((f) => f.id === id);
     if (idx < 0) return false;
     const [f] = this.failed.splice(idx, 1);
-    await this.push({
-      id: randomUUID(),
-      queue: f!.queue,
-      jobName: f!.jobName,
-      payload: f!.payload,
-      context: { visible: {}, hidden: {} },
-      attempts: 0,
-      maxAttempts: 3,
-      backoffSeconds: 0,
-      availableAt: nowMs(),
-    });
+    await this.push(retryEnvelope(f!));
     return true;
+  }
+
+  async forgetFailed(id: string): Promise<boolean> {
+    const idx = this.failed.findIndex((f) => f.id === id);
+    if (idx >= 0) this.failed.splice(idx, 1);
+    return idx >= 0;
   }
 
   async flushFailed(): Promise<number> {
@@ -290,18 +336,14 @@ export class SyncQueueDriver implements QueueDriver {
     const idx = this.failed.findIndex((f) => f.id === id);
     if (idx < 0) return false;
     const [f] = this.failed.splice(idx, 1);
-    await this.push({
-      id: randomUUID(),
-      queue: f!.queue,
-      jobName: f!.jobName,
-      payload: f!.payload,
-      context: { visible: {}, hidden: {} },
-      attempts: 0,
-      maxAttempts: 3,
-      backoffSeconds: 0,
-      availableAt: nowMs(),
-    });
+    await this.push(retryEnvelope(f!));
     return true;
+  }
+
+  async forgetFailed(id: string): Promise<boolean> {
+    const idx = this.failed.findIndex((f) => f.id === id);
+    if (idx >= 0) this.failed.splice(idx, 1);
+    return idx >= 0;
   }
 
   async flushFailed(): Promise<number> {
@@ -333,6 +375,9 @@ export class DiscardQueueDriver implements QueueDriver {
   async retryFailed(): Promise<boolean> {
     return false;
   }
+  async forgetFailed(): Promise<boolean> {
+    return false;
+  }
   async flushFailed(): Promise<number> {
     return 0;
   }
@@ -340,6 +385,9 @@ export class DiscardQueueDriver implements QueueDriver {
     return 0;
   }
 }
+
+/** Marks a stored payload that holds the whole job; older rows hold the payload alone. */
+const STORED_JOB = "__tarva_job";
 
 export class DatabaseQueueDriver implements QueueDriver {
   constructor(
@@ -354,7 +402,7 @@ export class DatabaseQueueDriver implements QueueDriver {
       await schema.create(this.jobsTable, (t) => {
         t.string("id", 64).primary();
         t.string("queue", 64).index();
-        t.text("envelope");
+        t.longText("envelope");
         t.integer("attempts").default(0);
         t.bigInteger("available_at").index();
         t.bigInteger("reserved_at").nullable();
@@ -365,8 +413,8 @@ export class DatabaseQueueDriver implements QueueDriver {
         t.string("id", 64).primary();
         t.string("queue", 64);
         t.string("job_name", 191);
-        t.text("payload");
-        t.text("error");
+        t.longText("payload");
+        t.longText("error");
         t.timestamp("failed_at");
       });
     }
@@ -446,14 +494,7 @@ export class DatabaseQueueDriver implements QueueDriver {
         .whereNotNull("reserved_at")
         .delete();
       if (deleted === 0) return;
-      await this.db.table(this.failedTable).insert({
-        id: record.id,
-        queue: record.queue,
-        job_name: record.jobName,
-        payload: JSON.stringify(record.payload),
-        error: record.error,
-        failed_at: toSqlTimestamp(record.failedAt),
-      });
+      await this.recordFailure(record);
     });
   }
 
@@ -462,7 +503,7 @@ export class DatabaseQueueDriver implements QueueDriver {
       id: record.id,
       queue: record.queue,
       job_name: record.jobName,
-      payload: JSON.stringify(record.payload),
+      payload: JSON.stringify(record.job ? { [STORED_JOB]: record.job } : record.payload),
       error: record.error,
       failed_at: toSqlTimestamp(record.failedAt),
     });
@@ -470,35 +511,38 @@ export class DatabaseQueueDriver implements QueueDriver {
 
   async failedJobs(): Promise<readonly FailedJobRecord[]> {
     const rows = await this.db.table(this.failedTable).orderBy("failed_at", "desc").get();
-    return rows.map((r) => ({
-      id: String(r["id"]),
-      queue: String(r["queue"]),
-      jobName: String(r["job_name"]),
-      payload: JSON.parse(String(r["payload"])),
-      error: String(r["error"]),
-      failedAt: fromSqlTimestamp(r["failed_at"]),
-    }));
+    return rows.map((row) => this.failedRecord(row));
+  }
+
+  private failedRecord(row: SqlRow): FailedJobRecord {
+    const stored = JSON.parse(String(row["payload"])) as unknown;
+    const job =
+      typeof stored === "object" && stored !== null && STORED_JOB in stored
+        ? (stored[STORED_JOB] as QueuedJobEnvelope)
+        : undefined;
+    return {
+      id: String(row["id"]),
+      queue: String(row["queue"]),
+      jobName: String(row["job_name"]),
+      payload: job ? job.payload : stored,
+      error: String(row["error"]),
+      failedAt: fromSqlTimestamp(row["failed_at"]),
+      ...(job ? { job } : {}),
+    };
   }
 
   async retryFailed(id: string): Promise<boolean> {
     return this.db.transaction(async () => {
       const row = await this.db.table(this.failedTable).where("id", id).first();
       if (!row) return false;
-      const deleted = await this.db.table(this.failedTable).where("id", id).delete();
-      if (deleted === 0) return false;
-      await this.push({
-        id: randomUUID(),
-        queue: String(row["queue"]),
-        jobName: String(row["job_name"]),
-        payload: JSON.parse(String(row["payload"])),
-        context: { visible: {}, hidden: {} },
-        attempts: 0,
-        maxAttempts: 3,
-        backoffSeconds: 0,
-        availableAt: nowMs(),
-      });
+      if (!(await this.forgetFailed(id))) return false; // another call is retrying it
+      await this.push(retryEnvelope(this.failedRecord(row)));
       return true;
     });
+  }
+
+  async forgetFailed(id: string): Promise<boolean> {
+    return (await this.db.table(this.failedTable).where("id", id).delete()) > 0;
   }
 
   async flushFailed(): Promise<number> {
@@ -657,7 +701,7 @@ export class DatabaseBatchRepository implements BatchRepository {
       t.integer("total_jobs");
       t.integer("pending_jobs");
       t.integer("failed_jobs");
-      t.text("failed_job_ids");
+      t.longText("failed_job_ids");
       t.integer("allow_failures").default(0);
       t.timestamp("created_at");
       t.timestamp("cancelled_at").nullable();
@@ -944,7 +988,10 @@ export class QueueManager {
       finishedAt: config.jobs.length === 0 ? nowIso : undefined,
     };
     await this.batchRepo.store(batchData);
-    this.batchCallbacks.set(batchId, config.callbacks);
+    const { thenCbs, failureCbs, finallyCbs } = config.callbacks;
+    if (config.jobs.length > 0 && thenCbs.length + failureCbs.length + finallyCbs.length > 0) {
+      this.batchCallbacks.set(batchId, config.callbacks);
+    }
 
     if (config.jobs.length === 0) {
       const emptyBatch = new JobBatch(batchData);
@@ -1024,14 +1071,7 @@ export class QueueManager {
     const handler = this.handlers.get(job.jobName);
     if (!handler) {
       const error = new Error(`No handler registered for job "${job.jobName}"`);
-      await this.driver.recordFailure({
-        id: job.id,
-        queue: job.queue,
-        jobName: job.jobName,
-        payload: job.payload,
-        error: error.message,
-        failedAt: new Date(nowMs()).toISOString(),
-      });
+      await this.driver.recordFailure(failureOf(job, error));
       await this.handleBatchFailure(job, error);
       throw error;
     }
@@ -1042,14 +1082,7 @@ export class QueueManager {
       await this.advanceChain(job);
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
-      await this.driver.recordFailure({
-        id: job.id,
-        queue: job.queue,
-        jobName: job.jobName,
-        payload: job.payload,
-        error: error.message,
-        failedAt: new Date(nowMs()).toISOString(),
-      });
+      await this.driver.recordFailure(failureOf(job, error));
       await this.handleBatchFailure(job, error);
       throw err;
     }
@@ -1093,18 +1126,7 @@ export class QueueManager {
   private async handleBatchSuccess(job: QueuedJobEnvelope): Promise<void> {
     if (!job.batchId) return;
     const updated = await this.batchRepo.decrementPending(job.batchId, new Date(nowMs()).toISOString());
-    if (!updated) return;
-    const cbs = this.batchCallbacks.get(job.batchId);
-    if (!cbs) return;
-    if (updated.finished()) {
-      if (!updated.cancelled() && !updated.hasFailures()) {
-        for (const cb of cbs.thenCbs) await cb(updated);
-      }
-      if (!cbs.finallyInvoked) {
-        cbs.finallyInvoked = true;
-        for (const cb of cbs.finallyCbs) await cb(updated);
-      }
-    }
+    if (updated?.finished()) await this.finishBatch(updated);
   }
 
   private async handleBatchFailure(job: QueuedJobEnvelope, error: Error): Promise<void> {
@@ -1115,12 +1137,30 @@ export class QueueManager {
       new Date(nowMs()).toISOString(),
     );
     if (!updated) return;
-    const cbs = this.batchCallbacks.get(job.batchId);
-    if (!cbs) return;
-    for (const cb of cbs.failureCbs) await cb(updated, error);
-    if ((updated.finished() || updated.cancelled()) && !cbs.finallyInvoked) {
-      cbs.finallyInvoked = true;
-      for (const cb of cbs.finallyCbs) await cb(updated);
+    for (const cb of this.batchCallbacks.get(job.batchId)?.failureCbs ?? []) {
+      await this.runBatchCallback(() => cb(updated, error));
+    }
+    if (updated.finished() || updated.cancelled()) await this.finishBatch(updated);
+  }
+
+  private async finishBatch(batch: JobBatch): Promise<void> {
+    const cbs = this.batchCallbacks.get(batch.id);
+    if (!cbs || cbs.finallyInvoked) return;
+    cbs.finallyInvoked = true;
+    if (!batch.cancelled() && !batch.hasFailures()) {
+      for (const cb of cbs.thenCbs) await this.runBatchCallback(() => cb(batch));
+    }
+    for (const cb of cbs.finallyCbs) await this.runBatchCallback(() => cb(batch));
+    // Jobs that were running when the batch was cancelled may still report a failure.
+    if (batch.pendingJobs === 0) this.batchCallbacks.delete(batch.id);
+  }
+
+  /** The job itself is done, so an error in a callback must not count as its failure. */
+  private async runBatchCallback(callback: () => void | Promise<void>): Promise<void> {
+    try {
+      await callback();
+    } catch (error) {
+      reportError("A batch callback failed", error);
     }
   }
 
@@ -1140,23 +1180,29 @@ export class QueueManager {
     const handler = this.handlers.get(job.jobName);
     if (!handler) {
       const error = new Error(`No handler registered for job "${job.jobName}"`);
-      await this.driver.fail(job, {
-        id: job.id,
-        queue: job.queue,
-        jobName: job.jobName,
-        payload: job.payload,
-        error: error.message,
-        failedAt: new Date(nowMs()).toISOString(),
-      });
+      await this.driver.fail(job, failureOf(job, error));
+      await this.handleBatchFailure(job, error);
+      return true;
+    }
+
+    const outOfTime =
+      job.attempts > job.maxAttempts ||
+      (job.retryUntil !== undefined && job.attempts > 1 && nowMs() > job.retryUntil);
+    if (outOfTime) {
+      // Earlier attempts ended without a result, for example because the job stopped the worker.
+      const error = new Error(
+        `Job "${job.jobName}" has been attempted too many times (${job.attempts - 1}).`,
+      );
+      await this.driver.fail(job, failureOf(job, error));
       await this.handleBatchFailure(job, error);
       return true;
     }
 
     try {
       await this.invokeHandler(handler, job);
-      await this.driver.ack(job);
-      await this.handleBatchSuccess(job);
+      // Before ack(): a worker that stops in between runs this job again, but never loses the rest.
       await this.advanceChain(job);
+      await this.driver.ack(job);
     } catch (err) {
       const now = nowMs();
       const error = err instanceof Error ? err : new Error(String(err));
@@ -1182,16 +1228,11 @@ export class QueueManager {
         }
       }
 
-      await this.driver.fail(job, {
-        id: job.id,
-        queue: job.queue,
-        jobName: job.jobName,
-        payload: job.payload,
-        error: error.message,
-        failedAt: new Date(now).toISOString(),
-      });
+      await this.driver.fail(job, failureOf(job, error));
       await this.handleBatchFailure(job, error);
+      return true;
     }
+    await this.handleBatchSuccess(job);
     return true;
   }
 
@@ -1218,7 +1259,10 @@ export interface QueueWorkerOptions {
   readonly maxJobs?: number;
   /** Stop automatically once all queues are empty (default: false). */
   readonly stopWhenEmpty?: boolean;
-  /** Error callback when polling itself throws (job failures are handled by retry/fail). */
+  /**
+   * Error callback when polling itself throws (job failures are handled by retry/fail). Without it
+   * the error is logged; either way the worker goes on.
+   */
   readonly onError?: (error: Error) => void;
   /** Bypass multi-worker HTTP skip guard (default: false). */
   readonly force?: boolean;
@@ -1332,7 +1376,8 @@ export class QueueWorker {
                 break;
               }
             } catch (err) {
-              this.onError?.(err instanceof Error ? err : new Error(String(err)));
+              if (this.onError) this.onError(err instanceof Error ? err : new Error(String(err)));
+              else reportError("The queue worker could not process the queue", err);
             }
           }
 

@@ -115,7 +115,7 @@ class GrammarTest {
             + " `k` char(255) not null, `l` text not null, `m` mediumtext not null,"
             + " `n` longtext not null, `o` json not null, `p` json not null,"
             + " `q` date not null, `r` time not null, `s` datetime(6) not null,"
-            + " `t` datetime(6) not null, `u` blob not null, `v` char(36) not null,"
+            + " `t` datetime(6) not null, `u` longblob not null, `v` char(36) not null,"
             + " `w` char(26) not null, `x` bigint unsigned not null)");
   }
 

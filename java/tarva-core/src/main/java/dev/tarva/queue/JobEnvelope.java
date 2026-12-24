@@ -26,7 +26,19 @@ record JobEnvelope(
     Map<String, Object> vis = Context.all();
     Map<String, Object> hid = Context.allHidden();
     TraceContext trace = Tracer.currentContext();
-    String traceparent = trace != null ? trace.toTraceparent() : null;
+    return encode(payloadJson, vis, hid, trace != null ? trace.toTraceparent() : null);
+  }
+
+  /// This job's context with another payload.
+  String encodeWith(String otherPayloadJson) {
+    return encode(otherPayloadJson, visible, hidden, traceparent);
+  }
+
+  private static String encode(
+      String payloadJson,
+      Map<String, Object> vis,
+      Map<String, Object> hid,
+      @Nullable String traceparent) {
     if (vis.isEmpty() && hid.isEmpty() && traceparent == null) {
       return payloadJson;
     }

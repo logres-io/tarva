@@ -116,6 +116,7 @@ final class DatabaseWorkflowStoreTest {
       assertThat(store.save(instance(2, "server"))).isTrue();
       assertThat(store.save(instance(2, null))).isFalse();
       assertThat(store.find("wf-1")).isEqualTo(instance(2, "server"));
+      assertThat(store.find("unknown")).isNull();
       assertThat(store.findAbandoned(clock.instant().plusSeconds(59))).isEmpty();
       assertThat(store.findAbandoned(clock.instant().plusSeconds(60))).hasSize(1);
     }

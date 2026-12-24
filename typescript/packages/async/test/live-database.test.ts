@@ -9,6 +9,7 @@ import {
   DatabaseNotificationChannel,
   DatabaseQueueDriver,
   DatabaseWorkflowStore,
+  QueueManager,
   WorkflowEngine,
 } from "@tarvajs/async";
 
@@ -138,6 +139,12 @@ for (const [name, url] of Object.entries(urls)) {
         await queue.ensureTables();
         await queue.recordFailure({ id: "f1", queue: "q", jobName: "job", payload: { a: 1 }, error: "no", failedAt: AT });
         assert.equal((await queue.failedJobs())[0]!.failedAt, AT);
+        const large = "x".repeat(100_000); // more than MySQL's TEXT holds
+        await new QueueManager(queue).dispatch({ name: "large", handle: () => {} }, large);
+        const job = (await queue.pop("default", Date.now() + 1000))!;
+        await queue.fail(job, { id: "f2", queue: "q", jobName: "large", payload: large, error: "no", failedAt: AT, job });
+        assert.equal(await queue.retryFailed("f2"), true);
+        assert.equal((await queue.pop("q", Date.now() + 1000))!.payload, large);
 
         const batches = new DatabaseBatchRepository(db);
         await batches.ensureTable();

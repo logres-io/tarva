@@ -21,7 +21,7 @@ public final class QueueSchema {
       t.id();
       t.string("queue").index();
       t.string("name");
-      t.text("payload");
+      t.longText("payload");
       t.integer("attempts").defaultValue(0);
       t.integer("exceptions").defaultValue(0);
       t.bigInteger("reserved_at_ms").nullable();
@@ -37,8 +37,8 @@ public final class QueueSchema {
       t.string("connection");
       t.string("queue");
       t.string("name");
-      t.text("payload");
-      t.text("exception");
+      t.longText("payload");
+      t.longText("exception");
       t.bigInteger("failed_at_ms").index();
     });
   }
@@ -56,7 +56,7 @@ public final class QueueSchema {
       t.integer("total_jobs").defaultValue(0);
       t.integer("pending_jobs").defaultValue(0);
       t.integer("failed_jobs").defaultValue(0);
-      t.text("failed_job_ids");
+      t.longText("failed_job_ids");
       t.bool("allow_failures").defaultValue(false);
       t.timestamp("cancelled_at").nullable();
       t.timestamp("created_at").index();

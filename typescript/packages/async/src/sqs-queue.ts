@@ -1,10 +1,24 @@
-import { randomUUID } from "node:crypto";
 import { Current } from "@tarvajs/core";
 import { signAwsRequest, type AwsCredentials } from "./aws-sigv4.js";
-import type { FailedJobRecord, QueueDriver, QueuedJobEnvelope } from "./queue.js";
+import {
+  MemoryQueueDriver,
+  retryEnvelope,
+  type FailedJobRecord,
+  type QueueDriver,
+  type QueuedJobEnvelope,
+} from "./queue.js";
 
 export interface SqsQueueDriverOptions {
+  /** The SQS queue for every queue name that `queueUrls` does not list. */
   readonly queueUrl: string;
+  /** SQS queues by queue name, such as `{ emails: "https://sqs…/emails" }`. */
+  readonly queueUrls?: Readonly<Record<string, string>>;
+  /**
+   * Keeps failed jobs with another driver, such as a `DatabaseQueueDriver` with a failed-jobs table
+   * of its own. SQS has no place for them: without this they stay in this process's memory and are
+   * lost when it stops.
+   */
+  readonly failedJobs?: QueueDriver;
   readonly region: string;
   readonly credentials: AwsCredentials;
   readonly waitTimeSeconds?: number;
@@ -19,10 +33,15 @@ export interface SqsQueueDriverOptions {
 export class SqsQueueDriver implements QueueDriver {
   private readonly fetchFn: typeof fetch;
   private readonly receiptHandles = new Map<string, { handle: string; expiresAt: number }>();
-  private readonly failed: FailedJobRecord[] = [];
+  private readonly failures: QueueDriver;
 
   constructor(private readonly opts: SqsQueueDriverOptions) {
+    this.failures = opts.failedJobs ?? new MemoryQueueDriver();
     this.fetchFn = opts.fetchImpl ?? globalThis.fetch.bind(globalThis);
+  }
+
+  private urlOf(queue = "default"): string {
+    return this.opts.queueUrls?.[queue] ?? this.opts.queueUrl;
   }
 
   private receiptKey(id: string, attempts: number): string {
@@ -64,11 +83,12 @@ export class SqsQueueDriver implements QueueDriver {
     return (text ? JSON.parse(text) : {}) as T;
   }
 
+  /** SQS delays a message by 15 minutes at most; `pop` sends a job that arrives early again. */
   async push(envelope: QueuedJobEnvelope): Promise<void> {
     const now = Current.hasApp() ? Current.app().clock.now().getTime() : Date.now();
     const delaySeconds = Math.max(0, Math.min(900, Math.ceil((envelope.availableAt - now) / 1000)));
     await this.rpc("SendMessage", {
-      QueueUrl: this.opts.queueUrl,
+      QueueUrl: this.urlOf(envelope.queue),
       MessageBody: JSON.stringify(envelope),
       ...(delaySeconds > 0 ? { DelaySeconds: delaySeconds } : {}),
     });
@@ -78,6 +98,20 @@ export class SqsQueueDriver implements QueueDriver {
     queue: string,
     nowMs: number,
     retryAfterMs = 90_000,
+  ): Promise<QueuedJobEnvelope | undefined> {
+    for (;;) {
+      const claimed = await this.receive(queue, nowMs, retryAfterMs);
+      // Only the first delivery can be early: release() uses a message's visibility.
+      if (!claimed || claimed.attempts > 1 || claimed.availableAt <= nowMs) return claimed;
+      await this.push({ ...claimed, attempts: 0 });
+      await this.ack(claimed);
+    }
+  }
+
+  private async receive(
+    queue: string,
+    nowMs: number,
+    retryAfterMs: number,
   ): Promise<QueuedJobEnvelope | undefined> {
     const visibilitySeconds =
       this.opts.visibilityTimeoutSeconds ?? Math.max(1, Math.ceil(retryAfterMs / 1000));
@@ -90,7 +124,7 @@ export class SqsQueueDriver implements QueueDriver {
         Attributes?: Record<string, string>;
       }>;
     }>("ReceiveMessage", {
-      QueueUrl: this.opts.queueUrl,
+      QueueUrl: this.urlOf(queue),
       MaxNumberOfMessages: 1,
       WaitTimeSeconds: waitSeconds,
       VisibilityTimeout: visibilitySeconds,
@@ -116,7 +150,7 @@ export class SqsQueueDriver implements QueueDriver {
     if (!entry) return;
     this.receiptHandles.delete(key);
     await this.rpc("DeleteMessage", {
-      QueueUrl: this.opts.queueUrl,
+      QueueUrl: this.urlOf(job.queue),
       ReceiptHandle: entry.handle,
     });
   }
@@ -129,53 +163,46 @@ export class SqsQueueDriver implements QueueDriver {
     const now = Current.hasApp() ? Current.app().clock.now().getTime() : Date.now();
     const visibility = Math.max(0, Math.min(43_200, Math.ceil((availableAtMs - now) / 1000)));
     await this.rpc("ChangeMessageVisibility", {
-      QueueUrl: this.opts.queueUrl,
+      QueueUrl: this.urlOf(job.queue),
       ReceiptHandle: entry.handle,
       VisibilityTimeout: visibility,
     });
   }
 
   async fail(job: QueuedJobEnvelope, record: FailedJobRecord): Promise<void> {
+    await this.failures.recordFailure(record);
     await this.ack(job);
-    this.failed.push(record);
   }
 
   async recordFailure(record: FailedJobRecord): Promise<void> {
-    this.failed.push(record);
+    await this.failures.recordFailure(record);
   }
 
   async failedJobs(): Promise<readonly FailedJobRecord[]> {
-    return [...this.failed];
+    return this.failures.failedJobs();
   }
 
   async retryFailed(id: string): Promise<boolean> {
-    const idx = this.failed.findIndex((f) => f.id === id);
-    if (idx < 0) return false;
-    const [f] = this.failed.splice(idx, 1);
-    const now = Current.hasApp() ? Current.app().clock.now().getTime() : Date.now();
-    await this.push({
-      id: randomUUID(),
-      queue: f!.queue,
-      jobName: f!.jobName,
-      payload: f!.payload,
-      context: { visible: {}, hidden: {} },
-      attempts: 0,
-      maxAttempts: 3,
-      backoffSeconds: 0,
-      availableAt: now,
-    });
-    return true;
+    const found = (await this.failures.failedJobs()).find((f) => f.id === id);
+    if (!found) return false;
+    await this.push(retryEnvelope(found));
+    return this.forgetFailed(id);
+  }
+
+  async forgetFailed(id: string): Promise<boolean> {
+    if (!this.failures.forgetFailed) {
+      throw new Error("The driver that keeps the failed SQS jobs does not implement forgetFailed().");
+    }
+    return this.failures.forgetFailed(id);
   }
 
   async flushFailed(): Promise<number> {
-    const n = this.failed.length;
-    this.failed.length = 0;
-    return n;
+    return this.failures.flushFailed();
   }
 
-  async size(): Promise<number> {
+  async size(queue?: string): Promise<number> {
     const data = await this.rpc<{ Attributes?: Record<string, string> }>("GetQueueAttributes", {
-      QueueUrl: this.opts.queueUrl,
+      QueueUrl: this.urlOf(queue),
       AttributeNames: ["ApproximateNumberOfMessages"],
     });
     return Number(data.Attributes?.["ApproximateNumberOfMessages"] ?? 0);

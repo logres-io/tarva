@@ -123,6 +123,13 @@ public final class MemoryQueueDriver implements QueueDriver {
   }
 
   @Override
+  public void recordFailed(FailedJob job) {
+    synchronized (monitor) {
+      failed.addFirst(job);
+    }
+  }
+
+  @Override
   public long size(String queue) {
     synchronized (monitor) {
       List<MemoryQueueEntry> list = queues.get(queue);

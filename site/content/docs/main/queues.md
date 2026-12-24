@@ -75,6 +75,10 @@ const sqsDriver = new SqsQueueDriver({
     secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
   },
   waitTimeSeconds: 20,
+  // Optional: one SQS queue per queue name; the others use queueUrl
+  queueUrls: { emails: process.env.SQS_EMAILS_URL! },
+  // SQS cannot store failed jobs, so keep them in a table
+  failedJobs: new DatabaseQueueDriver(db, "tarva_jobs", "sqs_failed_jobs"),
 });
 
 const queue = new QueueManager(dbDriver);
@@ -82,6 +86,8 @@ const queue = new QueueManager(dbDriver);
 :::
 
 In Java, create the database queue tables in a migration using `QueueSchema.createTables()` (creates `jobs` and `failed_jobs`) and `QueueSchema.createBatchesTable()` (creates `job_batches`). SQS is auto-registered under the `"sqs"` connection whenever AWS credentials and `SQS_PREFIX` (`sqs.prefix`) are configured (with optional `SQS_ENDPOINT` and `SQS_WAIT_TIME_SECONDS`, default `20`).
+
+SQS has no place for failed jobs. Unless another driver keeps them, they stay in the worker's memory and are lost when it stops, and `queue:failed` in another process does not see them. In Java, choose that driver with `QueueManager.builder().sqsFailedJobs(ctx -> new DatabaseQueueDriver(ctx.service(Database.KEY), ctx.clock(), "jobs", "sqs_failed_jobs"))`; in TypeScript, with the `failedJobs` option. Give it a failed-jobs table of its own, so that a retry goes back to SQS. SQS delays a message by 15 minutes at most, so Tarva sends a job with a longer delay again until it is due.
 
 ## Defining & Dispatching Jobs
 
@@ -182,7 +188,7 @@ public static void handle(SyncAccount job) {
 
 ### Sequential Chains
 
-Use chains when step `N + 1` must only run after step `N` succeeds. If any step permanently fails, the remaining steps are never dispatched.
+Use chains when step `N + 1` must only run after step `N` succeeds. If any step permanently fails, the remaining steps are never dispatched. Each step keeps the tries, backoff and queue of its own job, and retrying a failed step also runs the steps after it.
 
 :::tabs
 ```java Java 27
@@ -211,7 +217,7 @@ await queue.dispatchChain(
 
 ### Parallel Batches
 
-Dispatch a group of parallel jobs with progress tracking, completion callbacks (`then`, `catch`/`onFailure`, `progress`, `finally`/`finallyDo`), `allowFailures()`, and runtime cancellation in both Java (`Queue.batch(...)`) and TypeScript (`queue.batch(...)` backed by `MemoryBatchRepository` or `DatabaseBatchRepository`):
+Dispatch a group of parallel jobs with progress tracking, callbacks (`then`, `onFailure`, `finallyDo`, and `progress` in Java), `allowFailures()`, and runtime cancellation in both Java (`Queue.batch(...)`) and TypeScript (`queue.batch(...)` backed by `MemoryBatchRepository` or `DatabaseBatchRepository`):
 
 :::tabs
 ```java Java 27
@@ -241,7 +247,7 @@ import { DatabaseBatchRepository } from "@tarvajs/async";
 
 const batchRepo = new DatabaseBatchRepository(db);
 await batchRepo.ensureTable();
-queue.useBatchRepository(batchRepo);
+queue.setBatchRepository(batchRepo);
 
 const batch = await queue
   .batch([
@@ -252,17 +258,20 @@ const batch = await queue
   .name(`csv-import-${importId}`)
   .onQueue("imports")
   .allowFailures()
-  .progress((b) => console.log(`Import progress: ${b.progress}%`))
   .then(() => markImportComplete(importId))
-  .catch((b, err) => console.warn(`Chunk failed in batch ${b.id}`, err))
-  .finally(() => cleanupTempFiles(importId))
+  .onFailure((b, err) => console.warn(`Chunk failed in batch ${b.id}`, err))
+  .finallyDo(() => cleanupTempFiles(importId))
   .dispatch();
 
 // Inspect or cancel a running batch:
-const status = await queue.findBatch(batch.id);
+const status = await queue.findBatch(batch.id); // progress(), finished(), hasFailures()
 await queue.cancelBatch(batch.id);
 ```
 :::
+
+> **Callbacks run in the process that dispatched the batch**, and so does the `onFailure` of a Java chain. When separate workers run the jobs, no callback is called. Use a `DatabaseBatchRepository`, and check `findBatch(id)` where you need the result.
+
+The jobs of a batch also keep their own tries and backoff; the batch counts a job as failed after its last try. A failed job that you retry later runs on its own, outside the batch.
 
 ## Running Workers & CLI Commands
 

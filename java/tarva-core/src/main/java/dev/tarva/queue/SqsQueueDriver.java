@@ -12,14 +12,14 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /// AWS SQS [QueueDriver] using the SQS JSON 1.0 protocol signed with [AwsSigV4] over Tarva's
 /// virtual-thread [Http] client (zero third-party SDK dependencies).
@@ -28,6 +28,10 @@ public final class SqsQueueDriver implements QueueDriver {
   @ValueBased
   private record ReceiptEntry(String receiptHandle, long expiresAtMs) {}
 
+  private static final Logger LOG = LoggerFactory.getLogger(SqsQueueDriver.class);
+
+  private static final long MAX_DELAY_SECONDS = 900;
+
   private final AwsCredentials credentials;
   private final String endpoint;
   private final String queuePrefix;
@@ -35,7 +39,8 @@ public final class SqsQueueDriver implements QueueDriver {
   private final int waitTimeSeconds;
   private final ConcurrentHashMap<String, Integer> waitTimeOverrides = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, ReceiptEntry> receiptHandles = new ConcurrentHashMap<>();
-  private final ConcurrentHashMap<String, FailedJob> failed = new ConcurrentHashMap<>();
+  private volatile QueueDriver failures;
+  private volatile boolean failuresInMemory = true;
 
   public SqsQueueDriver(AwsCredentials credentials, String queuePrefix, InstantSource clock) {
     this(
@@ -63,6 +68,16 @@ public final class SqsQueueDriver implements QueueDriver {
         queuePrefix.endsWith("/") ? queuePrefix.substring(0, queuePrefix.length() - 1) : queuePrefix;
     this.clock = clock;
     this.waitTimeSeconds = Math.max(0, Math.min(20, waitTimeSeconds));
+    this.failures = new MemoryQueueDriver(clock);
+  }
+
+  /// Keeps failed jobs with another driver, such as a `DatabaseQueueDriver` with a failed-jobs table
+  /// of its own. SQS has no place for them: without this they stay in this process's memory and are
+  /// lost when it stops.
+  public SqsQueueDriver failedJobsIn(QueueDriver driver) {
+    this.failures = driver;
+    this.failuresInMemory = false;
+    return this;
   }
 
   /// Overrides SQS long-poll `WaitTimeSeconds` (0..20) for a specific queue (useful when one worker
@@ -85,18 +100,27 @@ public final class SqsQueueDriver implements QueueDriver {
       Instant availableAt,
       @Nullable Instant retryUntil) {
     Instant now = clock.instant();
-    long delaySecs = Math.max(0L, Math.min(900L, Duration.between(now, availableAt).getSeconds()));
     Map<String, Object> envelope = new LinkedHashMap<>();
     envelope.put("job", jobName);
     envelope.put("payload", payloadJson);
     envelope.put("created_at", now.toEpochMilli());
+    if (availableAt.isAfter(now)) {
+      envelope.put("available_at", availableAt.toEpochMilli());
+    }
     if (retryUntil != null) {
       envelope.put("retry_until", retryUntil.toEpochMilli());
     }
 
+    return send(queue, Json.string(envelope), Duration.between(now, availableAt));
+  }
+
+  /// SQS delays a message by 15 minutes at most; [#pop(String, Duration)] sends a job that arrives
+  /// before its time again.
+  private String send(String queue, String message, Duration delay) {
+    long delaySecs = Math.clamp(delay.plusMillis(999).toSeconds(), 0L, MAX_DELAY_SECONDS);
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("QueueUrl", queueUrl(queue));
-    body.put("MessageBody", Json.string(envelope));
+    body.put("MessageBody", message);
     if (delaySecs > 0) {
       body.put("DelaySeconds", (int) delaySecs);
     }
@@ -106,13 +130,37 @@ public final class SqsQueueDriver implements QueueDriver {
   }
 
   @Override
-  @SuppressWarnings("unchecked")
   public @Nullable QueuedJob pop(String queue, Duration retryAfter) {
+    while (true) {
+      Map<String, Object> msg = receive(queue, retryAfter);
+      if (msg == null) {
+        return null;
+      }
+      String message = String.valueOf(msg.get("Body"));
+      @SuppressWarnings("unchecked")
+      Map<String, Object> env = Json.read(message.getBytes(StandardCharsets.UTF_8), Map.class);
+      if (env.get("available_at") instanceof Number at) {
+        Duration early = Duration.between(clock.instant(), Instant.ofEpochMilli(at.longValue()));
+        if (early.isPositive()) {
+          send(queue, message, early);
+          call(
+              "DeleteMessage",
+              Map.of(
+                  "QueueUrl", queueUrl(queue),
+                  "ReceiptHandle", String.valueOf(msg.get("ReceiptHandle"))));
+          continue;
+        }
+      }
+      return claimed(queue, retryAfter, msg, env);
+    }
+  }
+
+  @SuppressWarnings("unchecked")
+  private @Nullable Map<String, Object> receive(String queue, Duration retryAfter) {
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("QueueUrl", queueUrl(queue));
     body.put("MaxNumberOfMessages", 1);
-    int visibilitySecs = (int) Math.max(1L, retryAfter.getSeconds());
-    body.put("VisibilityTimeout", visibilitySecs);
+    body.put("VisibilityTimeout", (int) Math.max(1L, retryAfter.getSeconds()));
     body.put("WaitTimeSeconds", waitTimeOverrides.getOrDefault(queue, waitTimeSeconds));
     body.put("MessageSystemAttributeNames", List.of("ApproximateReceiveCount"));
 
@@ -121,10 +169,13 @@ public final class SqsQueueDriver implements QueueDriver {
     if (!(msgsObj instanceof List<?> msgs) || msgs.isEmpty()) {
       return null;
     }
-    Map<String, Object> msg = (Map<String, Object>) msgs.getFirst();
+    return (Map<String, Object>) msgs.getFirst();
+  }
+
+  private QueuedJob claimed(
+      String queue, Duration retryAfter, Map<String, Object> msg, Map<String, Object> env) {
     String id = String.valueOf(msg.get("MessageId"));
     String receipt = String.valueOf(msg.get("ReceiptHandle"));
-    String rawBody = String.valueOf(msg.get("Body"));
 
     int attempts = 1;
     if (msg.get("Attributes") instanceof Map<?, ?> attrs) {
@@ -138,9 +189,8 @@ public final class SqsQueueDriver implements QueueDriver {
     }
     long nowMs = clock.instant().toEpochMilli();
     sweepExpiredReceipts(nowMs);
-    receiptHandles.put(receiptKey(id, attempts), new ReceiptEntry(receipt, nowMs + visibilitySecs * 1000L));
+    receiptHandles.put(receiptKey(id, attempts), new ReceiptEntry(receipt, nowMs + Math.max(1000L, retryAfter.toMillis())));
 
-    Map<String, Object> env = Json.read(rawBody.getBytes(StandardCharsets.UTF_8), Map.class);
     String jobName = String.valueOf(env.get("job"));
     String payloadJson = String.valueOf(env.get("payload"));
     Instant createdAt =
@@ -193,18 +243,28 @@ public final class SqsQueueDriver implements QueueDriver {
 
   @Override
   public void fail(QueuedJob job, Throwable error) {
-    delete(job);
-    String uuid = UUID.randomUUID().toString();
-    failed.put(
-        uuid,
+    if (failuresInMemory) {
+      LOG.atWarn()
+          .setMessage("failed SQS job is kept in memory only: set SqsQueueDriver.failedJobsIn")
+          .addKeyValue("job", job.name())
+          .addKeyValue("job_id", job.id())
+          .log();
+    }
+    recordFailed(
         new FailedJob(
-            uuid,
+            UUID.randomUUID().toString(),
             driverName(),
             job.queue(),
             job.name(),
             job.payloadJson(),
-            error.getClass().getName() + ": " + error.getMessage(),
+            FailedJob.formatException(error),
             clock.instant()));
+    delete(job);
+  }
+
+  @Override
+  public void recordFailed(FailedJob job) {
+    failures.recordFailed(job);
   }
 
   @Override
@@ -232,36 +292,32 @@ public final class SqsQueueDriver implements QueueDriver {
 
   @Override
   public List<FailedJob> failedJobs() {
-    List<FailedJob> list = new ArrayList<>(failed.values());
-    list.sort(Comparator.comparing(FailedJob::failedAt).reversed());
-    return List.copyOf(list);
+    return failures.failedJobs();
   }
 
   @Override
   public @Nullable FailedJob findFailed(String uuid) {
-    return failed.get(uuid);
+    return failures.findFailed(uuid);
   }
 
   @Override
   public boolean retryFailed(String uuid) {
-    FailedJob removed = failed.remove(uuid);
-    if (removed == null) {
+    FailedJob found = failures.findFailed(uuid);
+    if (found == null) {
       return false;
     }
-    push(removed.queue(), removed.name(), removed.payloadJson(), clock.instant(), null);
-    return true;
+    push(found.queue(), found.name(), found.payloadJson(), clock.instant(), null);
+    return failures.forgetFailed(uuid);
   }
 
   @Override
   public boolean forgetFailed(String uuid) {
-    return failed.remove(uuid) != null;
+    return failures.forgetFailed(uuid);
   }
 
   @Override
   public long flushFailed() {
-    long count = failed.size();
-    failed.clear();
-    return count;
+    return failures.flushFailed();
   }
 
   private String queueUrl(String queue) {
