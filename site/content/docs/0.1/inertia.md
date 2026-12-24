@@ -37,6 +37,7 @@ var app = Application.configure(env)
     .build();
 ```
 ```ts TypeScript
+import { inertiaMount } from "@tarva/core";
 import { inertiaMiddleware, type InertiaPage } from "@tarva/ui";
 
 router.use(
@@ -54,7 +55,7 @@ router.use(
   <script type="module" src="/assets/app.js"></script>
 </head>
 <body>
-  <div id="app" data-page="${escapeHtml(JSON.stringify(page))}"></div>
+  ${inertiaMount(page)}
 </body>
 </html>`,
   }),

@@ -17,6 +17,7 @@ import {
   TarvaResponse,
   UploadedFile,
   encodeMultipartFormData,
+  inertiaMount,
   publicFiles,
   sniffMimeType,
   type LogSink,
@@ -125,6 +126,14 @@ describe("@tarva/core — Routing, UploadedFile, PublicFiles & Log Sinks Parity"
   });
 
   describe("router.view & router.inertia", () => {
+    it("writes the page where Inertia 3 clients look for it, and text cannot end the script", () => {
+      const page = { component: "A", props: { bio: "</script><img src=x onerror=alert(1)> & \u2028" } };
+      const html = inertiaMount(page);
+      const found = /^<script data-page="app" type="application\/json">([^<]*)<\/script><div id="app"><\/div>$/.exec(html);
+      assert.deepEqual(JSON.parse(found![1]!), page);
+      assert.ok(!html.includes("&"));
+    });
+
     it("renders template strings with escaped interpolation, renderer functions, and Inertia HTML/JSON responses", async () => {
       const app = Application.configure(Env.of({ APP_ENV: "testing" }))
         .withRouting((r) => {
@@ -152,7 +161,7 @@ describe("@tarva/core — Routing, UploadedFile, PublicFiles & Log Sinks Parity"
       assert.equal(htmlInertia.status, 200);
       assert.equal(htmlInertia.header("vary"), "X-Inertia");
       const htmlText = await htmlInertia.bodyText();
-      assert.match(htmlText, /data-page="/);
+      assert.match(htmlText, /<script data-page="app" type="application\/json">/);
       assert.match(htmlText, /About\/Index/);
 
       // X-Inertia JSON request
