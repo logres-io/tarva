@@ -8,7 +8,7 @@ import {
   type ScopeFrame,
   type TarvaRequest,
 } from "@tarvajs/core";
-import { Schema, type Database } from "@tarvajs/database";
+import { Schema, type Database, type SqlRow } from "@tarvajs/database";
 
 export interface CacheLock {
   readonly key: string;
@@ -207,24 +207,39 @@ export class MemoryCacheStore implements CacheStore {
   }
 }
 
-export class DatabaseCacheStore implements CacheStore {
-  private txQueue: Promise<unknown> = Promise.resolve();
+/** How often a transaction is run again after a deadlock. */
+const TX_ATTEMPTS = 5;
 
+/**
+ * Changes one row while no other server can: `find` reads it with a lock, `change` uses it. When
+ * there is no row, `create` may add it, or return `undefined` to look again. It runs outside the
+ * transaction, because on MySQL the lock on a missing row would make concurrent inserts deadlock.
+ */
+async function changeRow<T>(
+  db: Database,
+  find: () => Promise<SqlRow | undefined>,
+  change: (row: SqlRow) => Promise<T>,
+  create: () => Promise<T | undefined>,
+): Promise<T> {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const done = await db.transactionWithAttempts(TX_ATTEMPTS, async () => {
+      const row = await find();
+      return row && { value: await change(row) };
+    });
+    if (done) return done.value;
+    const created = await create();
+    if (created !== undefined) return created;
+  }
+  throw new Error("The database row kept disappearing while it was being changed.");
+}
+
+export class DatabaseCacheStore implements CacheStore {
   constructor(
     private readonly db: Database,
     private readonly tableName = "tarva_cache",
     private readonly lockTableName = "tarva_cache_locks",
     private readonly semaphoreTableName = "tarva_cache_semaphores",
   ) {}
-
-  private runTx<T>(fn: () => Promise<T>): Promise<T> {
-    const next = this.txQueue.then(
-      () => this.db.transaction(fn),
-      () => this.db.transaction(fn),
-    );
-    this.txQueue = next.catch(() => {});
-    return next;
-  }
 
   async ensureTables(): Promise<void> {
     const schema = new Schema(this.db);
@@ -265,37 +280,28 @@ export class DatabaseCacheStore implements CacheStore {
 
   async put(key: string, value: unknown, ttlSeconds?: number): Promise<void> {
     const expiresAt = ttlSeconds !== undefined ? nowMs() + ttlSeconds * 1000 : null;
-    await this.db.table(this.tableName).upsert(
-      { key, value: JSON.stringify(value), expires_at: expiresAt },
-      ["key"],
-    );
+    const row = { key, value: JSON.stringify(value), expires_at: expiresAt };
+    const write = () => this.db.table(this.tableName).upsert(row, ["key"]);
+    // On MySQL several writes of a new key can deadlock.
+    await (this.db.dialect === "mysql" ? this.db.transactionWithAttempts(TX_ATTEMPTS, write) : write());
   }
 
   async add(key: string, value: unknown, ttlSeconds?: number): Promise<boolean> {
     const now = nowMs();
     const expiresAt = ttlSeconds !== undefined ? now + ttlSeconds * 1000 : null;
-    return this.runTx(async () => {
-      const row = await this.db.table(this.tableName).where("key", key).first();
-      if (row) {
-        const exp = row["expires_at"] === null ? null : Number(row["expires_at"]);
-        if (exp === null || now < exp) {
-          return false;
-        }
-        await this.db.table(this.tableName).where("key", key).delete();
-      }
-      await this.db.table(this.tableName).insert({
-        key,
-        value: JSON.stringify(value),
-        expires_at: expiresAt,
-      });
-      return true;
-    });
+    const row = { value: JSON.stringify(value), expires_at: expiresAt };
+    if (await this.db.table(this.tableName).insertOrIgnore({ key, ...row })) return true;
+    // Take over an expired entry; the condition lets only one caller do so.
+    const taken = await this.db.transactionWithAttempts(TX_ATTEMPTS, () =>
+      this.db.table(this.tableName).where("key", key).where("expires_at", "<=", now).update(row),
+    );
+    return taken > 0;
   }
 
   async touch(key: string, ttlSeconds: number): Promise<boolean> {
     const now = nowMs();
-    return this.runTx(async () => {
-      const row = await this.db.table(this.tableName).where("key", key).first();
+    return this.db.transactionWithAttempts(TX_ATTEMPTS, async () => {
+      const row = await this.db.table(this.tableName).where("key", key).lockForUpdate().first();
       if (!row) return false;
       const exp = row["expires_at"] === null ? null : Number(row["expires_at"]);
       if (exp !== null && now >= exp) {
@@ -319,9 +325,9 @@ export class DatabaseCacheStore implements CacheStore {
   }
 
   async increment(key: string, by = 1, ttlSeconds?: number): Promise<number> {
-    return this.runTx(async () => {
+    const table = () => this.db.table(this.tableName);
+    const add = (row: SqlRow | undefined) => {
       const now = nowMs();
-      const row = await this.db.table(this.tableName).where("key", key).first();
       const existingExp =
         row === undefined || row["expires_at"] === null ? null : Number(row["expires_at"]);
       const active = row !== undefined && (existingExp === null || now < existingExp);
@@ -335,12 +341,21 @@ export class DatabaseCacheStore implements CacheStore {
             ? now + ttlSeconds * 1000
             : null;
 
-      await this.db.table(this.tableName).upsert(
-        { key, value: JSON.stringify(next), expires_at: expiresAt },
-        ["key"],
-      );
-      return next;
-    });
+      return { next, value: JSON.stringify(next), expires_at: expiresAt };
+    };
+    return changeRow(
+      this.db,
+      () => table().where("key", key).lockForUpdate().first(),
+      async (row) => {
+        const { next, ...values } = add(row);
+        await table().where("key", key).update(values);
+        return next;
+      },
+      async () => {
+        const { next, ...values } = add(undefined);
+        return (await table().insertOrIgnore({ key, ...values })) ? next : undefined;
+      },
+    );
   }
 
   async decrement(key: string, by = 1, ttlSeconds?: number): Promise<number> {
@@ -361,21 +376,13 @@ export class DatabaseCacheStore implements CacheStore {
     owner = randomUUID(),
   ): Promise<CacheLock | undefined> {
     const now = nowMs();
-    const acquired = await this.runTx(async () => {
-      await this.db
-        .table(this.lockTableName)
-        .where("key", key)
-        .where("expires_at", "<=", now)
-        .delete();
-      const exists = await this.db.table(this.lockTableName).where("key", key).exists();
-      if (exists) return false;
-      await this.db.table(this.lockTableName).insert({
-        key,
-        owner,
-        expires_at: now + ttlSeconds * 1000,
-      });
-      return true;
-    });
+    const row = { owner, expires_at: now + ttlSeconds * 1000 };
+    // Each statement lets one caller through: for a free lock, then for an expired one.
+    const acquired =
+      (await this.db.table(this.lockTableName).insertOrIgnore({ key, ...row })) ||
+      (await this.db.transactionWithAttempts(TX_ATTEMPTS, () =>
+        this.db.table(this.lockTableName).where("key", key).where("expires_at", "<=", now).update(row),
+      )) > 0;
     if (!acquired) return undefined;
     return {
       key,
@@ -399,22 +406,29 @@ export class DatabaseCacheStore implements CacheStore {
   ): Promise<SemaphorePermit | undefined> {
     if (maxConcurrent <= 0) return undefined;
     const now = nowMs();
-    const acquired = await this.runTx(async () => {
-      await this.db
-        .table(this.semaphoreTableName)
-        .where("key", key)
-        .where("expires_at", "<=", now)
-        .delete();
-      const active = await this.db.table(this.semaphoreTableName).where("key", key).count();
-      if (active >= maxConcurrent) return false;
-      await this.db.table(this.semaphoreTableName).insert({
-        id: `${key}:${token}`,
-        key,
-        token,
-        expires_at: now + leaseSeconds * 1000,
-      });
-      return true;
-    });
+    const permits = () => this.db.table(this.semaphoreTableName);
+    // A row without a token stands for the semaphore. Callers lock it to count one after another.
+    const guard = `${key}:`;
+    const acquired = await changeRow(
+      this.db,
+      () => permits().where("id", guard).lockForUpdate().first(),
+      async () => {
+        await permits().where("key", key).where("token", "!=", "").where("expires_at", "<=", now).delete();
+        const active = await permits().where("key", key).where("token", "!=", "").count();
+        if (active >= maxConcurrent) return false;
+        await permits().insert({
+          id: `${key}:${token}`,
+          key,
+          token,
+          expires_at: now + leaseSeconds * 1000,
+        });
+        return true;
+      },
+      async () => {
+        await permits().insertOrIgnore({ id: guard, key, token: "", expires_at: 0 });
+        return undefined;
+      },
+    );
     if (!acquired) return undefined;
     return {
       key,
@@ -1190,21 +1204,10 @@ export class MemoryRateLimitStore implements RateLimitStore {
 
 /** SQL database-backed `RateLimitStore` sharing fixed-window quotas across instances. */
 export class DatabaseRateLimitStore implements RateLimitStore {
-  private txQueue: Promise<unknown> = Promise.resolve();
-
   constructor(
     private readonly db: Database,
     private readonly tableName = "tarva_rate_limits",
   ) {}
-
-  private runTx<T>(fn: () => Promise<T>): Promise<T> {
-    const next = this.txQueue.then(
-      () => this.db.transaction(fn),
-      () => this.db.transaction(fn),
-    );
-    this.txQueue = next.catch(() => {});
-    return next;
-  }
 
   async ensureTable(): Promise<void> {
     const schema = new Schema(this.db);
@@ -1266,12 +1269,12 @@ export class DatabaseRateLimitStore implements RateLimitStore {
     rejectWhenExceeded: boolean,
   ): Promise<RateLimitQuota> {
     const now = nowMs();
-    return this.runTx(async () => {
-      const row = await this.db.table(this.tableName).where("key", key).first();
-      const existingReset = row ? Number(row["reset_at_ms"]) : null;
-      const active = row !== undefined && existingReset !== null && now < existingReset;
+    const table = () => this.db.table(this.tableName);
+    const change = async (row: SqlRow) => {
+      const existingReset = Number(row["reset_at_ms"]);
+      const active = now < existingReset;
       const currentHits = active ? Number(row["hits"]) : 0;
-      const resetAtMs = active && existingReset !== null ? existingReset : now + decaySeconds * 1000;
+      const resetAtMs = active ? existingReset : now + decaySeconds * 1000;
 
       if (rejectWhenExceeded && currentHits >= maxAttempts) {
         throw new TooManyAttemptsException(
@@ -1281,15 +1284,16 @@ export class DatabaseRateLimitStore implements RateLimitStore {
       }
 
       const nextHits = currentHits + 1;
-      await this.db.table(this.tableName).upsert(
-        { key, hits: nextHits, reset_at_ms: resetAtMs },
-        ["key"],
-      );
+      await table().where("key", key).update({ hits: nextHits, reset_at_ms: resetAtMs });
       return {
         limit: maxAttempts,
         remaining: Math.max(0, maxAttempts - nextHits),
         resetAtMs,
       };
+    };
+    return changeRow(this.db, () => table().where("key", key).lockForUpdate().first(), change, async () => {
+      await table().insertOrIgnore({ key, hits: 0, reset_at_ms: now + decaySeconds * 1000 });
+      return undefined;
     });
   }
 }

@@ -248,7 +248,7 @@ public final class DatabaseBatchRepository implements BatchRepository {
 
   private <T> T inTx(Callable<T> work) {
     try {
-      return db.transactionValue(work);
+      return db.transactionValueWithAttempts(5, work);
     } catch (RuntimeException e) {
       throw e;
     } catch (Exception e) {

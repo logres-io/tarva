@@ -211,7 +211,7 @@ public final class DatabaseQueueDriver implements QueueDriver {
 
   private <T> T inTx(Callable<T> work) {
     try {
-      return db.transactionValue(work);
+      return db.transactionValueWithAttempts(5, work);
     } catch (RuntimeException e) {
       throw e;
     } catch (Exception e) {

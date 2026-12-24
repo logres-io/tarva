@@ -272,17 +272,24 @@ public final class Database implements AutoCloseable {
   /// reports a deadlock or lock timeout. Inside another transaction it runs once, since only
   /// the outermost transaction can be retried.
   public void transactionWithAttempts(int attempts, TransactionBody body) throws Exception {
+    transactionValueWithAttempts(attempts, () -> {
+      body.run();
+      return null;
+    });
+  }
+
+  /// [#transactionWithAttempts(int, TransactionBody)] for a body with a result.
+  public <T extends @Nullable Object> T transactionValueWithAttempts(int attempts, Callable<T> body)
+      throws Exception {
     if (attempts < 1) {
       throw new IllegalArgumentException("attempts must be at least 1, not " + attempts);
     }
     if (current() != null) {
-      transaction(body);
-      return;
+      return transactionValue(body);
     }
     for (int attempt = 1; ; attempt++) {
       try {
-        transaction(body);
-        return;
+        return transactionValue(body);
       } catch (QueryException e) {
         if (!e.failure().isRetryable() || attempt >= attempts) {
           throw e;

@@ -2,6 +2,7 @@ import { getHttpWorkerInfo, splitPoolSize } from "@tarvajs/core";
 import {
   Database,
   normalizeSqlParam,
+  TransactionGate,
   translatePlaceholders,
   type SqlDialect,
   type SqlDriver,
@@ -26,7 +27,10 @@ class NodeSqliteTx implements SqlTransaction {
   readonly dialect: SqlDialect = "sqlite";
   private closed = false;
 
-  constructor(private readonly sqlite: NodeSqliteDb) {}
+  constructor(
+    private readonly sqlite: NodeSqliteDb,
+    private readonly leave: () => void,
+  ) {}
 
   async query(sql: string, params: readonly SqlValue[] = []): Promise<readonly SqlRow[]> {
     const stmt = this.sqlite.prepare(sql);
@@ -46,15 +50,20 @@ class NodeSqliteTx implements SqlTransaction {
 
   async commit(): Promise<void> {
     if (!this.closed) {
-      this.closed = true;
       this.sqlite.exec("COMMIT");
+      this.closed = true;
+      this.leave();
     }
   }
 
   async rollback(): Promise<void> {
     if (!this.closed) {
       this.closed = true;
-      this.sqlite.exec("ROLLBACK");
+      try {
+        this.sqlite.exec("ROLLBACK");
+      } finally {
+        this.leave();
+      }
     }
   }
 
@@ -75,6 +84,8 @@ class NodeSqliteDriver implements SqlDriver {
   readonly dialect: SqlDialect = "sqlite";
   readonly engine = "node:sqlite";
 
+  private readonly gate = new TransactionGate();
+
   constructor(private readonly sqlite: NodeSqliteDb) {}
 
   async query(sql: string, params: readonly SqlValue[] = []): Promise<readonly SqlRow[]> {
@@ -84,6 +95,7 @@ class NodeSqliteDriver implements SqlDriver {
   }
 
   async execute(sql: string, params: readonly SqlValue[] = []): Promise<SqlExecResult> {
+    while (this.gate.busy) await this.gate.busy;
     const stmt = this.sqlite.prepare(sql);
     const bound = params.map((p) => normalizeSqlParam("sqlite", p));
     const res = stmt.run(...bound);
@@ -94,8 +106,14 @@ class NodeSqliteDriver implements SqlDriver {
   }
 
   async beginTransaction(): Promise<SqlTransaction> {
-    this.sqlite.exec("BEGIN IMMEDIATE");
-    return new NodeSqliteTx(this.sqlite);
+    const leave = await this.gate.enter();
+    try {
+      this.sqlite.exec("BEGIN IMMEDIATE");
+      return new NodeSqliteTx(this.sqlite, leave);
+    } catch (err) {
+      leave();
+      throw err;
+    }
   }
 
   async close(): Promise<void> {

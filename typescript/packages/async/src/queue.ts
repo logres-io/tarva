@@ -701,8 +701,8 @@ export class DatabaseBatchRepository implements BatchRepository {
   }
 
   async decrementPending(batchId: string, nowIso: string): Promise<JobBatch | undefined> {
-    return this.db.transaction(async () => {
-      const row = await this.db.table(this.tableName).where("id", batchId).first();
+    return this.db.transactionWithAttempts(5, async () => {
+      const row = await this.db.table(this.tableName).where("id", batchId).lockForUpdate().first();
       if (!row) return undefined;
       const curr = this.mapRow(row);
       const pendingJobs = Math.max(0, curr.pendingJobs - 1);
@@ -720,8 +720,8 @@ export class DatabaseBatchRepository implements BatchRepository {
     jobId: string,
     nowIso: string,
   ): Promise<JobBatch | undefined> {
-    return this.db.transaction(async () => {
-      const row = await this.db.table(this.tableName).where("id", batchId).first();
+    return this.db.transactionWithAttempts(5, async () => {
+      const row = await this.db.table(this.tableName).where("id", batchId).lockForUpdate().first();
       if (!row) return undefined;
       const curr = this.mapRow(row);
       const pendingJobs = Math.max(0, curr.pendingJobs - 1);
@@ -749,8 +749,8 @@ export class DatabaseBatchRepository implements BatchRepository {
   }
 
   async cancel(batchId: string, nowIso: string): Promise<JobBatch | undefined> {
-    return this.db.transaction(async () => {
-      const row = await this.db.table(this.tableName).where("id", batchId).first();
+    return this.db.transactionWithAttempts(5, async () => {
+      const row = await this.db.table(this.tableName).where("id", batchId).lockForUpdate().first();
       if (!row) return undefined;
       const curr = this.mapRow(row);
       const cancelledAt = curr.cancelledAt ?? nowIso;
