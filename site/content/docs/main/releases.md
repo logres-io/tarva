@@ -5,6 +5,13 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
+### Durable Workflows on Several Servers (Java & TypeScript)
+- Servers that share a workflow store no longer overwrite each other. Before, a signal could be lost while another server ran the workflow, two servers could run the same step, and a workflow cancelled during a step could go on to complete. One server now holds a renewable lease on a workflow, and `resumeDueTimers()` also takes over from servers that stopped. See [Durable Workflows](../workflows/).
+- A step is not repeated because saving its result failed, and a signal that is sent again no longer changes what a replay sees (Java).
+- TypeScript steps that return nothing no longer run again at each replay from a database, and workflows can be stored in MySQL.
+- **Upgrade:** `DatabaseWorkflowStore.ensureTable()` adds the new columns. Stop servers with the older version first. A `WorkflowStore` of your own must implement the new `save`, which checks the version, and `findAbandoned`.
+- `Schema.hasColumn(table, column)` is new in TypeScript.
+
 ### Faster `node:http` Requests Without a Body (TypeScript)
 - The `node:http` server no longer waits for a body on requests that have none. A plain-text `GET` handles about 18% more requests per second. `uWebSockets.js` and Bun are unaffected.
 

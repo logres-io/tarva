@@ -1,5 +1,7 @@
 package dev.tarva.database;
 
+import dev.tarva.database.schema.Schema;
+import dev.tarva.database.schema.SchemaManager;
 import dev.tarva.json.Json;
 import dev.tarva.workflow.WorkflowInstance;
 import dev.tarva.workflow.WorkflowStatus;
@@ -27,6 +29,8 @@ public final class DatabaseWorkflowStore implements WorkflowStore {
     this.table = table;
   }
 
+  /// Creates the table if it is missing, and adds the columns that an older one lacks. Stop servers
+  /// with an older Tarva before they share an upgraded table: they save without checking `version`.
   public DatabaseWorkflowStore ensureTable() {
     char q = db.dialect().identifierQuote();
     db.unprepared(
@@ -46,13 +50,36 @@ public final class DatabaseWorkflowStore implements WorkflowStore {
             + "completed_steps TEXT NOT NULL, "
             + "signals TEXT NOT NULL, "
             + "created_at VARCHAR(64) NOT NULL, "
-            + "updated_at VARCHAR(64) NOT NULL"
+            + "updated_at VARCHAR(64) NOT NULL, "
+            + "version BIGINT NOT NULL DEFAULT 1, "
+            + "runner VARCHAR(64) NULL, "
+            + "lease_until_ms BIGINT NULL"
             + ")");
+    addColumnIfMissing("version", "BIGINT NOT NULL DEFAULT 1");
+    addColumnIfMissing("runner", "VARCHAR(64) NULL");
+    addColumnIfMissing("lease_until_ms", "BIGINT NULL");
     return this;
   }
 
+  private void addColumnIfMissing(String column, String type) {
+    SchemaManager schema = Schema.on(db);
+    if (schema.hasColumn(table, column)) {
+      return;
+    }
+    char q = db.dialect().identifierQuote();
+    try {
+      db.unprepared("ALTER TABLE " + q + table + q + " ADD COLUMN " + column + " " + type);
+    } catch (QueryException e) {
+      // Another server that started at the same time may have added it.
+      if (!schema.hasColumn(table, column)) {
+        throw e;
+      }
+    }
+  }
+
   @Override
-  public void save(WorkflowInstance inst) {
+  public boolean save(WorkflowInstance inst) {
+    Instant leaseUntil = inst.leaseUntil();
     Values vals =
         Values.of(
             "name", inst.name(),
@@ -64,13 +91,21 @@ public final class DatabaseWorkflowStore implements WorkflowStore {
             "waiting_for_signal", inst.waitingForSignal(),
             "completed_steps", Json.string(inst.completedSteps()),
             "signals", Json.string(inst.signals()),
-            "updated_at", inst.updatedAt().toString());
-    long updated = db.table(table).where("id", "=", inst.id()).update(vals);
-    if (updated == 0) {
-      db.table(table)
-          .insert(
-              vals.with("id", inst.id()).with("created_at", inst.createdAt().toString()));
+            "updated_at", inst.updatedAt().toString(),
+            "version", inst.version(),
+            "runner", inst.runner(),
+            "lease_until_ms", leaseUntil != null ? leaseUntil.toEpochMilli() : null);
+    if (inst.version() == 1) {
+      return db.table(table)
+              .insertOrIgnore(
+                  vals.with("id", inst.id()).with("created_at", inst.createdAt().toString()))
+          == 1;
     }
+    return db.table(table)
+            .where("id", "=", inst.id())
+            .where("version", "=", inst.version() - 1)
+            .update(vals)
+        == 1;
   }
 
   @Override
@@ -81,22 +116,29 @@ public final class DatabaseWorkflowStore implements WorkflowStore {
 
   @Override
   public List<WorkflowInstance> findDueTimers(Instant now) {
-    List<Row> rows =
+    return mapRows(
         db.table(table)
             .where("status", "=", WorkflowStatus.WAITING.name())
             .whereNotNull("wake_at")
             .where("wake_at", "<=", now.toString())
-            .get(Row.class);
-    List<WorkflowInstance> out = new ArrayList<>(rows.size());
-    for (Row r : rows) {
-      out.add(mapRow(r));
-    }
-    return List.copyOf(out);
+            .get(Row.class));
+  }
+
+  @Override
+  public List<WorkflowInstance> findAbandoned(Instant now) {
+    return mapRows(
+        db.table(table)
+            .whereNotNull("runner")
+            .where("lease_until_ms", "<=", now.toEpochMilli())
+            .get(Row.class));
   }
 
   @Override
   public List<WorkflowInstance> listByStatus(WorkflowStatus status) {
-    List<Row> rows = db.table(table).where("status", "=", status.name()).get(Row.class);
+    return mapRows(db.table(table).where("status", "=", status.name()).get(Row.class));
+  }
+
+  private static List<WorkflowInstance> mapRows(List<Row> rows) {
     List<WorkflowInstance> out = new ArrayList<>(rows.size());
     for (Row r : rows) {
       out.add(mapRow(r));
@@ -107,6 +149,7 @@ public final class DatabaseWorkflowStore implements WorkflowStore {
   @SuppressWarnings("unchecked")
   private static WorkflowInstance mapRow(Row row) {
     String wakeAtStr = row.stringOrNull("wake_at");
+    Long leaseUntilMs = row.longOrNull("lease_until_ms");
     Map<String, String> steps =
         Json.read(row.string("completed_steps").getBytes(StandardCharsets.UTF_8), Map.class);
     Map<String, String> signals =
@@ -123,6 +166,9 @@ public final class DatabaseWorkflowStore implements WorkflowStore {
         steps,
         signals,
         Instant.parse(row.string("created_at")),
-        Instant.parse(row.string("updated_at")));
+        Instant.parse(row.string("updated_at")),
+        row.longValue("version"),
+        row.stringOrNull("runner"),
+        leaseUntilMs != null ? Instant.ofEpochMilli(leaseUntilMs) : null);
   }
 }

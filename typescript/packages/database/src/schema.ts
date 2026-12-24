@@ -654,6 +654,19 @@ export class Schema {
     );
     return rows.length > 0;
   }
+
+  /** Whether the table has the column; names compare without regard to case. */
+  async hasColumn(tableName: string, column: string): Promise<boolean> {
+    const sql = {
+      sqlite: "SELECT name AS name FROM pragma_table_info(?)",
+      postgres:
+        "SELECT column_name AS name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ?",
+      mysql:
+        "SELECT column_name AS name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ?",
+    }[this.db.dialect];
+    const rows = await this.db.query(sql, [tableName]);
+    return rows.some((row) => String(row["name"]).toLowerCase() === column.toLowerCase());
+  }
 }
 
 export interface Migration {

@@ -5,34 +5,36 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /// Replay-safe execution context passed to a [WorkflowHandler].
 ///
 /// Completed steps are persisted to the [WorkflowStore] and replayed deterministically without
-/// re-executing side effects; [#sleep] and [#awaitSignal] suspend execution durably until the timer
-/// expires or the named signal arrives.
+/// re-executing side effects. A step whose server stops before its result is saved runs again, so
+/// pass an idempotency key, such as `workflowId()` and the step name, to services that accept one.
+///
+/// [#sleep] and [#awaitSignal] suspend execution durably until the timer expires or the named signal
+/// arrives.
 public final class WorkflowContext {
 
   private final String workflowId;
   private final InstantSource clock;
   private final Map<String, String> completedSteps;
   private final Map<String, String> signals;
-  private final Runnable persistHook;
+  private final WorkflowRun run;
 
   WorkflowContext(
       String workflowId,
       InstantSource clock,
       Map<String, String> completedSteps,
       Map<String, String> signals,
-      Runnable persistHook) {
+      WorkflowRun run) {
     this.workflowId = workflowId;
     this.clock = clock;
     this.completedSteps = completedSteps;
     this.signals = signals;
-    this.persistHook = persistHook;
+    this.run = run;
   }
 
   public String workflowId() {
@@ -63,16 +65,20 @@ public final class WorkflowContext {
       }
       return Json.read(cached.getBytes(StandardCharsets.UTF_8), resultType);
     }
+    run.requireLease();
     Exception lastError = null;
     for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+      T result;
       try {
-        T result = work.run();
+        result = work.run();
         completedSteps.put(stepName, Json.string(result));
-        persistHook.run();
-        return result;
       } catch (Exception e) {
         lastError = e;
+        continue;
       }
+      // Not among the attempts: the work is done, and must not run again if saving that fails.
+      run.saveProgress();
+      return result;
     }
     throw lastError != null ? lastError : new WorkflowException("step '" + stepName + "' failed");
   }
@@ -82,9 +88,10 @@ public final class WorkflowContext {
     if (completedSteps.containsKey(stepName)) {
       return;
     }
+    run.requireLease();
     work.run();
     completedSteps.put(stepName, "true");
-    persistHook.run();
+    run.saveProgress();
   }
 
   /// Durably pauses the workflow until `duration` has elapsed from the first time `timerName` is
@@ -104,33 +111,31 @@ public final class WorkflowContext {
     } else {
       wakeAt = clock.instant().plus(duration);
       completedSteps.put(targetKey, wakeAt.toString());
-      persistHook.run();
+      run.saveProgress();
     }
     if (clock.instant().isBefore(wakeAt)) {
       throw new WorkflowSuspendException(wakeAt, null);
     }
     completedSteps.put(doneKey, "true");
-    persistHook.run();
+    run.saveProgress();
   }
 
   /// Durably suspends until an external signal named `signalName` is delivered via
-  /// `Workflows.signal(...)`, returning its typed payload.
+  /// `Workflows.signal(...)`, returning its typed payload. Replays return the payload it returned
+  /// first, even if the signal is sent again.
   public <T extends @Nullable Object> T awaitSignal(String signalName, Class<T> payloadType) {
-    if (!signals.containsKey(signalName)) {
-      throw new WorkflowSuspendException(null, signalName);
+    String receivedKey = "__signal:" + signalName;
+    if (!completedSteps.containsKey(receivedKey)) {
+      if (!signals.containsKey(signalName)) {
+        throw new WorkflowSuspendException(null, signalName);
+      }
+      completedSteps.put(receivedKey, signals.get(signalName));
+      run.saveProgress();
     }
-    String raw = signals.get(signalName);
+    String raw = completedSteps.get(receivedKey);
     if (raw == null || "null".equals(raw)) {
       return null;
     }
     return Json.read(raw.getBytes(StandardCharsets.UTF_8), payloadType);
-  }
-
-  Map<String, String> snapshotSteps() {
-    return new LinkedHashMap<>(completedSteps);
-  }
-
-  Map<String, String> snapshotSignals() {
-    return new LinkedHashMap<>(signals);
   }
 }
