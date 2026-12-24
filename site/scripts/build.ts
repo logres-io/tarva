@@ -39,6 +39,7 @@ interface ParsedDoc {
   readonly plainText: string;
 }
 
+const SITE_URL = "https://tarva.logres.io";
 const SITE_ROOT = path.resolve(import.meta.dir, "..");
 const PUBLIC_DIR = path.join(SITE_ROOT, "public");
 const CONTENT_DIR = path.join(SITE_ROOT, "content", "docs");
@@ -355,7 +356,12 @@ function parseMarkdown(raw: string): ParsedDoc {
   };
 }
 
-function renderHead(title: string, description: string, base: string): string {
+function renderHead(
+  title: string,
+  description: string,
+  base: string,
+  canonicalPath: string,
+): string {
   return `<!doctype html>
 <html lang="en" data-brand="tarva">
 <head>
@@ -363,6 +369,7 @@ function renderHead(title: string, description: string, base: string): string {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escapeHtml(title)}</title>
   <meta name="description" content="${escapeHtml(description)}" />
+  <link rel="canonical" href="${SITE_URL}${canonicalPath}" />
   <link rel="icon" type="image/svg+xml" href="${base}assets/favicons/favicon-tarva.svg" />
   <script>
     (function(){
@@ -517,6 +524,7 @@ $ tarva build --target=bun-aot             # 18 ms startup single binary`;
     "Tarva — Batteries-Included Full-Stack Framework for Java 27 & TypeScript",
     "Opinionated full-stack application framework for Java 27 and TypeScript (Node uWebSockets.js, Bun & Bun AOT). Routing, models, optimistic locking, typed SQL, queues, Post-Quantum Passport, and Datastar 1.0.5 + Inertia v3.",
     "./",
+    "/",
   )}
 <body data-base="./" data-version="${v}" data-slug="installation" data-bench-v="${assetHash("assets/bench-data.json")}">
 ${renderHeader({ base: "./", isDocs: false, version: v, config })}
@@ -694,6 +702,8 @@ function renderDocPage(opts: {
     `${doc.title} — Tarva ${version.id} Documentation`,
     doc.lead || `Tarva ${version.id} documentation for ${doc.title}.`,
     base,
+    // Every version shares the sidebar, so the default version always has this page.
+    docPath(config.defaultVersion, slug),
   )}
 <body data-base="${base}" data-version="${version.id}" data-slug="${slug}" data-bench-v="${assetHash("assets/bench-data.json")}">
 ${renderHeader({ base, isDocs: true, version: version.id, config })}
@@ -745,6 +755,20 @@ ${renderFooter(base, version.id)}
 </html>`;
 }
 
+function docPath(version: string, slug: string): string {
+  return `/docs/${version}/${slug}/`;
+}
+
+/** Lists canonical pages only: the landing page and the default docs version. */
+function renderSitemap(paths: readonly string[]): string {
+  const urls = paths.map((p) => `  <url><loc>${escapeHtml(SITE_URL + p)}</loc></url>`).join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls}
+</urlset>
+`;
+}
+
 function renderRedirect(target: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta http-equiv="refresh" content="0;url=${target}" /><link rel="canonical" href="${target}" /><title>Redirecting…</title></head><body><a href="${target}">Continue to documentation →</a></body></html>`;
 }
@@ -774,6 +798,11 @@ function build(): void {
       flatItems.push({ group: g.group, slug: item.slug, title: item.title });
     }
   }
+
+  writeFileSync(
+    path.join(DIST_DIR, "sitemap.xml"),
+    renderSitemap(["/", ...flatItems.map((item) => docPath(config.defaultVersion, item.slug))]),
+  );
 
   let totalPages = 0;
 
@@ -845,6 +874,8 @@ if (process.argv.includes("--serve")) {
     ".css": "text/css; charset=utf-8",
     ".js": "application/javascript; charset=utf-8",
     ".json": "application/json; charset=utf-8",
+    ".xml": "application/xml; charset=utf-8",
+    ".txt": "text/plain; charset=utf-8",
     ".svg": "image/svg+xml",
     ".png": "image/png",
     ".sh": "text/plain; charset=utf-8",
