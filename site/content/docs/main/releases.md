@@ -5,13 +5,13 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
-### Packages Are Now `@tarvajs/*` (TypeScript, next release)
+### Packages Are Now `@tarvajs/*` (TypeScript, v0.8.1)
 - The TypeScript packages have a new npm scope: `@tarva/core` is now `@tarvajs/core`, and so on for all ten. The old scope belongs to someone else, and Tarva was never published there.
 - **Upgrade:** replace `@tarva/` with `@tarvajs/` in your imports and `package.json`, then install again. `tarva` still recognizes projects that use the old names.
 - `uWebSockets.js` comes from GitHub, not npm, so each Node.js app now lists it itself, as new projects do. Add `"uWebSockets.js": "github:uNetworking/uWebSockets.js#v20.72.0"` to `optionalDependencies`, and `allow-git=root` to `.npmrc` for npm 12. Without it the app runs on `node:http`.
 - New projects depend on the packages of the same version as the CLI.
 
-### Gradle Wrapper in New Projects (Java, next release)
+### Gradle Wrapper in New Projects (Java, v0.8.1)
 - **Fixed:** `tarva new` now adds the Gradle 9.2 wrapper to Java projects, so `tarva dev` and `tarva test` work without Gradle installed. In a project made with 0.8.0 or earlier, run `gradle wrapper --gradle-version 9.2.0` once, or copy `gradlew`, `gradlew.bat` and `gradle/wrapper/` from a new project.
 
 ### Durable Workflows on Several Servers (Java & TypeScript, v0.8.0)
