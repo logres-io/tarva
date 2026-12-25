@@ -16,6 +16,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -259,7 +260,9 @@ class SharedConnectionLimitTest {
             pool("c", limit, Duration.ofSeconds(20)));
     List<Throwable> failures = new CopyOnWriteArrayList<>();
     CountDownLatch done = new CountDownLatch(60);
-    AtomicBoolean exceeded = new AtomicBoolean();
+    AtomicInteger borrowed = new AtomicInteger();
+    AtomicInteger mostBorrowed = new AtomicInteger();
+    AtomicInteger mostOpen = new AtomicInteger();
     for (int i = 0; i < 60; i++) {
       ConnectionPool pool = all.get(i % 3);
       Thread.startVirtualThread(
@@ -267,11 +270,11 @@ class SharedConnectionLimitTest {
             try {
               for (int n = 0; n < 50; n++) {
                 PooledConnection pooled = pool.acquire();
-                int active = all.stream().mapToInt(p -> p.stats().active()).sum();
-                if (limit.open() > 9 || active > 9) {
-                  exceeded.set(true);
-                }
+                // Counted here: adding up the pools one by one can count a connection twice.
+                mostBorrowed.accumulateAndGet(borrowed.incrementAndGet(), Math::max);
+                mostOpen.accumulateAndGet(limit.open(), Math::max);
                 Thread.yield();
+                borrowed.decrementAndGet();
                 pool.release(pooled);
               }
             } catch (Throwable t) {
@@ -283,7 +286,8 @@ class SharedConnectionLimitTest {
     }
     assertThat(done.await(50, TimeUnit.SECONDS)).isTrue();
     assertThat(failures).isEmpty();
-    assertThat(exceeded).isFalse();
+    assertThat(mostBorrowed.get()).isLessThanOrEqualTo(9);
+    assertThat(mostOpen.get()).isLessThanOrEqualTo(9);
     assertThat(limit.waiting()).isZero();
     assertThat(limit.open()).isEqualTo(all.stream().mapToInt(ConnectionPool::open).sum());
   }
