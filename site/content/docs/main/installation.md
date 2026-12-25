@@ -72,11 +72,11 @@ repositories {
 }
 
 dependencies {
-    implementation(platform("io.logres.tarva:tarva-bom:0.8.1"))
+    implementation(platform("io.logres.tarva:tarva-bom:0.9.0"))
     implementation("io.logres.tarva:tarva-core")
     implementation("io.logres.tarva:tarva-http-vertx")
     implementation("io.logres.tarva:tarva-console")
-    annotationProcessor(platform("io.logres.tarva:tarva-bom:0.8.1"))
+    annotationProcessor(platform("io.logres.tarva:tarva-bom:0.9.0"))
     annotationProcessor("io.logres.tarva:tarva-processor")
     testImplementation("io.logres.tarva:tarva-testing")
 }

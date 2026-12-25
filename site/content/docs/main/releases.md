@@ -5,7 +5,7 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
-### Security Fixes (Java & TypeScript, next release)
+### Security Fixes (Java & TypeScript, v0.9.0)
 - **Two-factor login:** passing the check counted for the session, not the user. Someone who passed it, then logged in as another user in the same session, was not asked for that user's code. The check now belongs to the user who passed it.
 - **SMTP (Java):** `SmtpMailer` did not check that the server's certificate was for `MAIL_HOST`, so someone in between could have read the mail and the password. If sending now fails, use the host name that is on the certificate.
 - **Log out other devices (TypeScript):** `Session.destroyOthers()` did nothing with `RedisSessionStore`, or with an `AuthSession` that has its own `sessionKey`. Sessions saved before the upgrade are found once they are saved again.
@@ -15,10 +15,10 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 - `encryptCookies` (TypeScript) leaves `XSRF-TOKEN` readable, as clients such as Axios need.
 - **Logging out (TypeScript):** when an app called `regenerate()` after `logout()`, the session that was logged out stayed valid on the server. It now ends.
 
-### CLI (next release)
-- **Java download (changed):** `tarva jdk --install`, and the automatic download for a Java project, get Amazon Corretto 27 and refuse a file without the published SHA-256 checksum. Before, they got Eclipse Temurin and checked nothing; its download service went offline on 24 December 2026 over a security incident. A Temurin that is already in `~/.tarva/jdks` is still used. Corretto has no build for Windows on Arm: install a JDK 27 there and set `JAVA_HOME`.
+### CLI (v0.9.0)
+- **Java download (changed):** `tarva jdk --install`, and the automatic download for a Java project, get Amazon Corretto 27 and refuse a file without the published SHA-256 checksum. Before, they got Eclipse Temurin and checked nothing; its download service went offline on 24 December 2026 over a security incident. A Temurin that is already in `~/.tarva/jdks` is still used.
 
-### Sessions and Files (Java & TypeScript, next release)
+### Sessions and Files (Java & TypeScript, v0.9.0)
 - **Sessions (TypeScript, changed):** a session lasts `ttlSeconds` from the last request, as in Java. Before, it was from the last change, so someone who only read pages was logged out. A session store of your own can have a `touch(id, ttlSeconds)` method to make this cheaper.
 - **Remember me (TypeScript):** logging in on a second device no longer forgets the first. A `RememberTokenStore` of your own needs a `findByToken` method for this. See [Authentication](../authentication/).
 - **ULID users (Java):** `ModelUserProvider` works with `@UlidKey` models. Before, nobody with such a key stayed logged in.
@@ -27,7 +27,7 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 - **Local disk (TypeScript):** `readStream` reads at the client's pace. An upload that breaks off no longer leaves a temporary file behind on Bun.
 - **IPv6 (TypeScript):** the `ip` and `ipv6` rules accept short forms such as `2001:db8::1`.
 
-### Mail and Notifications (Java & TypeScript, next release)
+### Mail and Notifications (Java & TypeScript, v0.9.0)
 - **Attachments (TypeScript):** SMTP, Resend and SES left them out without an error. They are now sent.
 - **Names and alphabets:** addresses such as `Ada <ada@example.com>` work with TypeScript's SMTP mailer. Subjects, names and file names outside ASCII are encoded in both languages. Java mail now has a `Date` and a `Message-ID`, which spam filters look for.
 - **SMTP (TypeScript):** sending fails when the server hangs up or is silent for 30 seconds; before, it could wait forever. **Changed:** port 587 uses STARTTLS unless `starttls` is `false`, and an address with a line break is refused.
@@ -35,18 +35,18 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 - **Queued mail (TypeScript):** `registerQueuedMail(queue, mailer)` lets a separate worker process send it. See [Mail](../mail/).
 - **SMS (Java):** a message that Vonage refuses is now an error. Vonage answers `200` for those too.
 
-### Scheduler (Java & TypeScript, next release)
+### Scheduler (Java & TypeScript, v0.9.0)
 - **TypeScript:** a failing task no longer stops the other tasks or `schedule:work`. Tasks run at the start of each minute, so none is skipped when another takes longer than a minute. `withoutOverlapping()` works without a cache within one process; before, it did nothing.
 - **TypeScript:** new helpers, as in Java: `everyTwoMinutes`, `everyThreeMinutes`, `everyFourMinutes`, `hourlyAt`, `everyTwoHours`, `everyThreeHours`, `everyFourHours`, `everySixHours`, `twiceDaily`, `monthlyOn`, `quarterly`, `yearly` and `dailyAt("08:30")`. `schedule:work` also takes `--max-ticks`.
 - **Java:** `schedule.exec(name, command, process -> process.timeout(...))` sets a time limit other than 60 seconds. See [Scheduling](../scheduling/).
 
-### Several Servers on One Database (Java & TypeScript, next release)
+### Several Servers on One Database (Java & TypeScript, v0.9.0)
 - **Deadlocks:** an insert, update or delete outside a transaction runs again, up to 5 times, when the database undid it to end a deadlock. Before, a busy MySQL server could fail a request that only used the cache. Java also waits for a random moment before it retries a transaction.
 - **Locks, counters and limits:** on PostgreSQL and MySQL, servers that asked at the same moment could get duplicate-key or deadlock errors from cache locks, `add`, counters and rate limits. A semaphore could give out more permits than it has. In TypeScript, a rate limit could let too many requests through, counters and batches could lose updates, and a batch could then never finish.
 - **SQLite (TypeScript):** two transactions at the same moment failed with "cannot start a transaction within a transaction", and a write by another request could be undone with a transaction it was not part of. Transactions now take turns, and other writes wait for them.
 - **New:** `insertOrIgnore` in the TypeScript query builder and `Query.insertIfAbsent` in Java insert a row unless its key is taken.
 
-### Queue Reliability (Java & TypeScript, next release)
+### Queue Reliability (Java & TypeScript, v0.9.0)
 - **Changed (Java):** jobs in chains and batches use their own tries, backoff, queue and connection. Before, they ran once, on the default queue. A job without `tries` is now tried three times there too, as everywhere else.
 - **Workers:** a Java worker keeps running when the database or Redis is away for a moment, or when a job throws an `Error`. A job that stops its worker is not started again after its last try.
 - **Retrying failed jobs:** TypeScript keeps the context, the tries and the rest of the chain. A failed job of a Java batch now runs again; before, nothing happened if the batch was cancelled.
@@ -55,20 +55,20 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 - **Workflows:** `resumeDueTimers()` in TypeScript resumes the others when one fails. Java's `Workflows.find` returns null for an unknown id with the database store, as documented; before, it threw.
 - **MySQL:** new queue, workflow, cache and TypeScript session tables hold more than 64 KB per value, and `binary()` in Java creates a `longblob`. TypeScript migrations have `longText()`. Change existing tables yourself if you need it, for example `ALTER TABLE jobs MODIFY payload LONGTEXT NOT NULL` (`tarva_jobs` and `envelope` in TypeScript).
 
-### Error Pages for Browsers (Blood)
+### Error Pages for Browsers (Blood, v0.9.0)
 - The new `HtmlErrors` layer answers a browser's error with a page, and leaves JSON for other clients and paths under `/api`. Use `ErrorPage.Plain` or a layer of your own for the page. New projects have it; in an older one, add `tarva.ErrorPage.Plain, tarva.HtmlErrors` after `tarva.JsonErrors`. See [Blood](../blood/).
 
-### Encrypted Mail with a Login (Blood)
+### Encrypted Mail with a Login (Blood, v0.9.0)
 - `Mailer.Smtp` now encrypts with STARTTLS or TLS from the start, checks the server's certificate, and logs in with `AUTH PLAIN` or `AUTH LOGIN`, so it works with mail providers and not only with a private relay. Set `MAIL_ENCRYPTION`, `MAIL_USERNAME` and `MAIL_PASSWORD`. See [Blood](../blood/).
 - **Changed:** port 587 now uses STARTTLS and 465 uses TLS unless `MAIL_ENCRYPTION` is `none`. `SmtpConfig.from_env()` can fail with `MailFailed`, and `Mailer.Smtp` also needs `std.sys.Random` and `std.sys.TlsRoots`.
 
-### Large Public Files (TypeScript, next release)
+### Large Public Files (TypeScript, v0.9.0)
 - Public files over 2 MiB are sent from disk at the client's pace, on Bun, Node.js and uWebSockets.js. Before, each request read the whole file into memory.
 - `serveFileWithRange(request, path, contentType)` does the same for your own files, with `Range` support.
 - Public files have a `Last-Modified` date, and `If-Range` works as in Java.
 - **Fixed:** uWebSockets.js sent `Content-Length` twice when a response set it, as every range did, and an error while sending could stop the process.
 
-### Large Public Files (Java, next release)
+### Large Public Files (Java, v0.9.0)
 - **Fixed:** a `Range` of more than 2 MiB was sent with both a `Content-Length` and chunked encoding, which strict clients and proxies refuse. The part now goes out from disk with its length.
 - Public files over 2 MiB are no longer read into memory for each request.
 - Public files have a `Last-Modified` date, and a range request with `If-Range` gets the whole file when it has changed, so a resumed download cannot mix two versions. `ByteRanges.serveFile` and `serveBytes` take the date too.
