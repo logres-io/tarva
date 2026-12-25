@@ -1,3 +1,4 @@
+import { isIPv6 } from "node:net";
 import {
   HttpException,
   UploadedFile,
@@ -26,9 +27,13 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 const ULID_RE = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i;
 const IPV4_RE =
   /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
-const IPV6_RE = /^(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}$|^::1$|^::$/i;
 const MAC_RE = /^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$/i;
 const HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+
+/** Any written form of an IPv6 address, without a zone such as `%eth0`. */
+function isIpv6Address(raw: string): boolean {
+  return isIPv6(raw) && !raw.includes("%");
+}
 
 function isPresent(raw: unknown): boolean {
   if (raw === undefined || raw === null) return false;
@@ -274,14 +279,14 @@ export const Rules = {
 
   ipv6(): SyncFieldRule<string> {
     return (raw, field) =>
-      typeof raw === "string" && IPV6_RE.test(raw)
+      typeof raw === "string" && isIpv6Address(raw)
         ? { ok: true, value: raw }
         : { ok: false, message: `The ${field} field must be a valid IPv6 address.` };
   },
 
   ip(): SyncFieldRule<string> {
     return (raw, field) =>
-      typeof raw === "string" && (IPV4_RE.test(raw) || IPV6_RE.test(raw))
+      typeof raw === "string" && (IPV4_RE.test(raw) || isIpv6Address(raw))
         ? { ok: true, value: raw }
         : { ok: false, message: `The ${field} field must be a valid IP address.` };
   },

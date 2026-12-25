@@ -13,6 +13,16 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 - **Route examples:** several pages set middleware inside `group(...)`, where it protects nothing. If you wrote `web.middleware(...)` as the first line of a group, move it in front: `router.middleware(...).group(...)`.
 - **Password hashes:** Node.js 24.7 and later verify the `argon2id` hashes that Bun makes, so an app can move from Bun to Node.js.
 - `encryptCookies` (TypeScript) leaves `XSRF-TOKEN` readable, as clients such as Axios need.
+- **Logging out (TypeScript):** when an app called `regenerate()` after `logout()`, the session that was logged out stayed valid on the server. It now ends.
+
+### Sessions and Files (Java & TypeScript, next release)
+- **Sessions (TypeScript, changed):** a session lasts `ttlSeconds` from the last request, as in Java. Before, it was from the last change, so someone who only read pages was logged out. A session store of your own can have a `touch(id, ttlSeconds)` method to make this cheaper.
+- **Remember me (TypeScript):** logging in on a second device no longer forgets the first. A `RememberTokenStore` of your own needs a `findByToken` method for this. See [Authentication](../authentication/).
+- **ULID users (Java):** `ModelUserProvider` works with `@UlidKey` models. Before, nobody with such a key stayed logged in.
+- **S3 (Java):** `putStream` and `readStream` no longer hold the whole file in memory, and neither does `bodyFile` of the HTTP client. `visibility` tells the truth; before, it was always `PRIVATE`.
+- **Temporary URLs of a local disk:** Java's new `TemporaryFiles` middleware answers them, uploads included. `url` in Java encodes spaces and other special characters. In TypeScript, `verifyTemporaryUrl` works when `baseUrl` is only a path, such as `/storage`. See [File Storage](../filesystem/).
+- **Local disk (TypeScript):** `readStream` reads at the client's pace. An upload that breaks off no longer leaves a temporary file behind on Bun.
+- **IPv6 (TypeScript):** the `ip` and `ipv6` rules accept short forms such as `2001:db8::1`.
 
 ### Mail and Notifications (Java & TypeScript, next release)
 - **Attachments (TypeScript):** SMTP, Resend and SES left them out without an error. They are now sent.

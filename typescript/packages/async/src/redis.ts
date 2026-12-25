@@ -866,6 +866,22 @@ end
 return 1
 `;
 
+/** Renews a session, and the set of its user's sessions, which must last at least as long. */
+const SESSION_TOUCH_LUA = `
+if redis.call('PEXPIRE', KEYS[1], ARGV[1]) == 0 then
+  return 0
+end
+local ok, data = pcall(cjson.decode, redis.call('GET', KEYS[1]))
+if ok and type(data) == 'table' and type(data.userId) == 'string' then
+  local set = KEYS[2] .. data.userId
+  local left = redis.call('PTTL', set)
+  if left >= 0 and left < tonumber(ARGV[1]) then
+    redis.call('PEXPIRE', set, ARGV[1])
+  end
+end
+return 1
+`;
+
 const SESSION_DESTROY_OTHERS_LUA = `
 local removed = 0
 for _, id in ipairs(redis.call('SMEMBERS', KEYS[1])) do
@@ -907,6 +923,11 @@ export class RedisSessionStore {
       [this.k(id), this.userKey(data.userId)],
       [JSON.stringify(data), ttlMs, id],
     );
+  }
+
+  async touch(id: string, ttlSeconds: number): Promise<boolean> {
+    const ttlMs = Math.max(1, Math.floor(ttlSeconds * 1000));
+    return Number(await this.redis.eval(SESSION_TOUCH_LUA, [this.k(id), this.k("user:")], [ttlMs])) === 1;
   }
 
   async destroy(id: string): Promise<void> {

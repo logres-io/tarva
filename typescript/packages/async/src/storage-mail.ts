@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
-import { chmod, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { Current } from "@tarvajs/core";
 
@@ -31,6 +31,7 @@ export interface StorageDisk {
 
 const UTF8_ENC = new TextEncoder();
 const UTF8_DEC = new TextDecoder();
+const READ_CHUNK_BYTES = 64 * 1024;
 
 function nowMs(): number {
   return Current.hasApp() ? Current.app().clock.now().getTime() : Date.now();
@@ -371,44 +372,34 @@ export class LocalDisk implements StorageDisk {
     await mkdir(dir, { recursive: true });
     const tmpName = `.${path.basename(target)}.${process.pid}.${randomBytes(8).toString("hex")}.tmp`;
     const tmpPath = path.join(dir, tmpName);
-    const out = createWriteStream(tmpPath);
-
-    const writeChunk = (chunk: Uint8Array): Promise<void> =>
-      new Promise((resolve, reject) => {
-        if (!out.write(chunk, (err) => (err ? reject(err) : undefined))) {
-          out.once("drain", resolve);
-        } else {
-          resolve();
-        }
-      });
+    const file = await open(tmpPath, "w");
 
     try {
-      if (stream instanceof ReadableStream) {
-        const reader = stream.getReader();
-        try {
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            if (value) await writeChunk(value);
+      try {
+        if (stream instanceof ReadableStream) {
+          const reader = stream.getReader();
+          try {
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (value) await file.appendFile(value);
+            }
+          } finally {
+            reader.releaseLock();
           }
-        } finally {
-          reader.releaseLock();
+        } else {
+          for await (const chunk of stream) {
+            await file.appendFile(chunk);
+          }
         }
-      } else {
-        for await (const chunk of stream) {
-          await writeChunk(chunk);
-        }
+      } finally {
+        await file.close();
       }
-      await new Promise<void>((resolve, reject) => {
-        out.once("error", reject);
-        out.end(() => resolve());
-      });
       if (this.options.defaultVisibility) {
         await chmod(tmpPath, this.options.defaultVisibility === "public" ? 0o644 : 0o600);
       }
       await rename(tmpPath, target);
     } catch (err) {
-      out.destroy();
       try {
         await rm(tmpPath, { force: true });
       } catch {
@@ -431,31 +422,36 @@ export class LocalDisk implements StorageDisk {
   async readStream(filePath: string): Promise<ReadableStream<Uint8Array> | undefined> {
     const target = this.resolveSafe(filePath);
     try {
-      await stat(target);
+      if (!(await stat(target)).isFile()) return undefined;
     } catch {
       return undefined;
     }
-    const nodeStream = createReadStream(target);
-    return new ReadableStream<Uint8Array>({
-      start(controller) {
-        nodeStream.on("data", (chunk: Buffer | string) => {
-          const bytes =
-            typeof chunk === "string"
-              ? UTF8_ENC.encode(chunk)
-              : new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
-          controller.enqueue(new Uint8Array(bytes));
-        });
-        nodeStream.on("end", () => {
-          controller.close();
-        });
-        nodeStream.on("error", (err) => {
-          controller.error(err);
-        });
+    // Opened at the first read, so that a stream nobody reads holds no file open.
+    let file: FileHandle | undefined;
+    return new ReadableStream<Uint8Array>(
+      {
+        async pull(controller) {
+          try {
+            file ??= await open(target, "r");
+            const chunk = new Uint8Array(READ_CHUNK_BYTES);
+            const { bytesRead } = await file.read(chunk, 0, chunk.byteLength, null);
+            if (bytesRead > 0) {
+              controller.enqueue(chunk.subarray(0, bytesRead));
+              return;
+            }
+            await file.close();
+            controller.close();
+          } catch (err) {
+            await file?.close().catch(() => undefined);
+            throw err;
+          }
+        },
+        async cancel() {
+          await file?.close();
+        },
       },
-      cancel() {
-        nodeStream.destroy();
-      },
-    });
+      { highWaterMark: 0 },
+    );
   }
 
   async getText(filePath: string): Promise<string | undefined> {
@@ -641,8 +637,9 @@ export class LocalDisk implements StorageDisk {
     let parsed: URL;
     let parsedBase: URL;
     try {
-      parsed = new URL(url);
-      parsedBase = new URL(baseUrl);
+      // Either may be only a path, such as "/storage/a.pdf".
+      parsed = new URL(url, "http://localhost");
+      parsedBase = new URL(baseUrl, "http://localhost");
     } catch {
       return { valid: false };
     }

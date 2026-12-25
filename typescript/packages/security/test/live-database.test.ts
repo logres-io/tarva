@@ -45,5 +45,24 @@ for (const [name, url] of Object.entries(urls)) {
         await db.close();
       }
     });
+
+    it("renews a session without changing its data", async () => {
+      const db = await openDatabase(url!);
+      try {
+        const sessions = new DatabaseSessionStore(db);
+        await sessions.ensureTable();
+        const data = { values: { name: "Ada" }, flash: {}, csrfToken: "t" };
+        await sessions.write("s1", data, 100);
+        assert.equal(await sessions.touch("s1", 5000), true);
+        // Twice in one second: MySQL reports that no row changed.
+        assert.equal(await sessions.touch("s1", 5000), true);
+        assert.deepEqual(await sessions.read("s1"), data);
+        const row = await db.table("tarva_sessions").where("id", "s1").first();
+        assert.ok(Number(row?.["expires_at"]) > Date.now() / 1000 + 4000);
+        assert.equal(await sessions.touch("missing", 5000), false);
+      } finally {
+        await db.close();
+      }
+    });
   });
 }

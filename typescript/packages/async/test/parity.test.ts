@@ -217,6 +217,14 @@ describe("@tarvajs/async — Redis, AWS SigV4, S3/R2, SMTP/Resend/SES, Notificat
           assert.ok(await store.read("laptop"));
           assert.ok(await store.read("other"));
           assert.equal(await store.destroyOthers("laptop", "u1"), 0);
+
+          // A renewed session lasts longer, and can still be found by its user
+          await store.write("short", of("u3"), 0.4);
+          assert.equal(await store.touch("short", 60), true);
+          await new Promise((resolve) => setTimeout(resolve, 600));
+          assert.ok(await store.read("short"));
+          assert.equal(await store.destroyOthers("another", "u3"), 1);
+          assert.equal(await store.touch("short", 60), false);
         }
       } finally {
         await withPrefix.close();

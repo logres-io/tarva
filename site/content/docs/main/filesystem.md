@@ -161,6 +161,10 @@ const removed = await local.deleteDirectory("exports/tmp");
 ```
 :::
 
+On S3, Java's `putStream` first copies the stream to a temporary file, because S3 needs the length and a hash before the data. One upload can be up to 5 GB, which is S3's limit for a single request.
+
+Java's `visibility(path)` on S3 reads the object's access control list, so the credentials need the `s3:GetObjectAcl` permission. It throws when the service has no such lists. `metadata(path)` reads the list too, but reports `PRIVATE` when it cannot.
+
 ## Temporary Signed URLs & AWS SigV4
 
 Generate short-lived, cryptographically signed download and direct-to-S3 upload URLs without proxying large payloads through your application servers:
@@ -190,6 +194,37 @@ const localSignedUrl = local.temporaryUrl("invoices/2026/inv-42.pdf", 900);
 const uploadUrl = s3.temporaryUploadUrl("uploads/user-42/video.mp4", 600);
 ```
 :::
+
+### Serving the Temporary URLs of a Local Disk
+
+S3 answers its own temporary URLs. Those of a `LocalDisk` lead to your application, which has to check the signature and send the file:
+
+:::tabs
+```java Java 27
+import dev.tarva.storage.TemporaryFiles;
+
+Application app = Application.configure(env)
+    .withServices(Encrypter.KEY, Encrypter::boot)
+    .withMiddleware(m -> m.append(TemporaryFiles.of("local")))
+    .build();
+```
+```ts TypeScript
+import { TarvaResponse, type Middleware } from "@tarvajs/core";
+
+const temporaryFiles: Middleware = async (req, next) => {
+  if (!req.path.startsWith("/storage/") || !req.query("signature")) return next(req);
+  const checked = local.verifyTemporaryUrl(`${req.path}?${req.rawQuery}`);
+  if (!checked.valid || !checked.path) return TarvaResponse.text("Invalid signature.", 403);
+  const file = await local.readStream(checked.path);
+  if (!file) return TarvaResponse.text("Not found.", 404);
+  return TarvaResponse.stream("application/octet-stream", async (out) => {
+    for await (const part of file) await out.write(part);
+  });
+};
+```
+:::
+
+`TemporaryFiles` in Java also saves what a browser sends with `PUT` to a `temporaryUploadUrl`. Add it to the global middleware and not to the `web` group, whose CSRF check refuses those uploads. An upload can be as large as the server's limit for a request body.
 
 Both runtimes also expose the underlying pure SigV4 helpers directly (`dev.tarva.aws.AwsSigV4` in Java; `signAwsRequest(...)` and `presignAwsUrl(...)` from `@tarvajs/async` in TypeScript) for signing custom AWS API requests.
 

@@ -1,8 +1,10 @@
 package dev.tarva.storage;
 
+import dev.tarva.aws.AwsSigV4;
 import dev.tarva.crypt.Encrypter;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -295,7 +297,7 @@ public final class LocalDisk implements StorageDisk {
   @Override
   public String url(String path) {
     String clean = StoragePath.normalizeFile(path);
-    return baseUrl + "/" + clean;
+    return baseUrl + "/" + AwsSigV4.awsEncode(clean, false);
   }
 
   @Override
@@ -311,7 +313,7 @@ public final class LocalDisk implements StorageDisk {
   }
 
   /// Verifies an HMAC-signed temporary URL produced by [#temporaryUrl] or [#temporaryUploadUrl]
-  /// using the active [Encrypter] and `now`.
+  /// using the active [Encrypter] and `now`. [TemporaryFiles] does this, and serves the file.
   public static boolean hasValidTemporaryUrl(
       String path, String method, long expiresEpochSeconds, String signature, Instant now) {
     if (!Encrypter.KEY.isBound()) {
@@ -323,6 +325,17 @@ public final class LocalDisk implements StorageDisk {
     String clean = StoragePath.normalizeFile(path);
     String payload = method + "\n" + clean + "\n" + expiresEpochSeconds;
     return Encrypter.KEY.get().verifyHmacHex(payload, signature);
+  }
+
+  /// The path part of the URLs of this disk's files, without a slash at the end.
+  String urlPath() {
+    String path = URI.create(baseUrl).getRawPath();
+    return path == null ? "" : path;
+  }
+
+  /// Where the file is on disk; it need not exist.
+  Path locate(String path) {
+    return resolveContained(StoragePath.normalizeFile(path));
   }
 
   private String signUrl(String fileUrl, String normalizedPath, String method, Duration lifetime) {

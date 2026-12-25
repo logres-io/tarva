@@ -1,5 +1,6 @@
 package dev.tarva.storage;
 
+import dev.tarva.aws.AwsSigV4;
 import dev.tarva.crypt.Encrypter;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -244,7 +245,7 @@ public final class MemoryDisk implements StorageDisk {
   @Override
   public String url(String path) {
     String clean = StoragePath.normalizeFile(path);
-    return baseUrl + "/" + clean;
+    return baseUrl + "/" + AwsSigV4.awsEncode(clean, false);
   }
 
   @Override
