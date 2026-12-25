@@ -1,6 +1,6 @@
 # Cross-framework benchmark results
 
-Run 2026-12-24 06:38 on  ( cores, 0 GB,  ). PostgreSQL 18.7 in Docker. Apps with an image ran in Linux containers (Ubuntu 24.04.5 LTS, Linux 7.0.0-1022-gcp, 16 CPUs; apps pinned to CPUs 0-3, wrk (wrk debian/4.1.0-3+b2) to 4-7, PostgreSQL to 8-12). Load: `wrk -t4 -c64 -d8s --latency` after a 10s warm-up; every figure is the median of 2 rounds.
+Run 2026-12-24 15:51 on  ( cores, 0 GB,  ). PostgreSQL 18.7 in Docker. Apps with an image ran in Linux containers (Ubuntu 24.04.5 LTS, Linux 7.0.0-1022-gcp, 16 CPUs; apps pinned to CPUs 0-3, wrk (wrk debian/4.1.0-3+b2) to 4-7, PostgreSQL to 8-12). Load: `wrk -t4 -c64 -d8s --latency` after a 10s warm-up; every figure is the median of 2 rounds.
 
 Memory is the physical footprint: the dirty and compressed pages the process is charged for, summed over its process tree. Resident size is given beside it; it also counts file-backed pages and falls when the system compresses memory. For an app in a Linux container the footprint is its proportional share of anonymous and shared memory plus what is swapped out, the peak is the highest of samples taken twice a second, and the container peak is what its cgroup was charged, page cache and kernel memory included.
 
@@ -10,64 +10,64 @@ Start-up is from launching the process to its first `200`, as the median of each
 
 | App | Build | Package | Start-up | First launch | Idle memory | Idle resident | Peak memory under load | Peak resident | Threads idle / peak | Processes | Database connections | Image | Container peak |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| tarva-ts-bun-aot | 0.0 s | 141 MB | 69 ms | 67 ms | 38 MB | 144 MB | 181 MB | 325 MB | 32 / 34 | 5 | 16 | 104 MB | 211 MB |
-| tarva-ts-node | 0.0 s | 91 MB | 173 ms | 181 ms | 94 MB | 330 MB | 739 MB | 984 MB | 35 / 35 | 5 | 16 | 111 MB | 761 MB |
-| seroni-ts-bun-aot | 0.0 s | 142 MB | 74 ms | 76 ms | 44 MB | 149 MB | 164 MB | 309 MB | 33 / 33 | 5 | 16 | 105 MB | 181 MB |
-| seroni-ts-node | 0.0 s | 91 MB | 184 ms | 182 ms | 103 MB | 324 MB | 753 MB | 999 MB | 35 / 35 | 5 | 16 | 111 MB | 775 MB |
+| tarva-ts-bun-aot | 0.0 s | 141 MB | 73 ms | 67 ms | 38 MB | 144 MB | 179 MB | 324 MB | 32 / 34 | 5 | 16 | 104 MB | 205 MB |
+| tarva-ts-node | 0.0 s | 91 MB | 165 ms | 177 ms | 94 MB | 330 MB | 742 MB | 987 MB | 35 / 35 | 5 | 16 | 111 MB | 763 MB |
+| seroni-ts-bun-aot | 0.0 s | 142 MB | 73 ms | 78 ms | 44 MB | 149 MB | 172 MB | 317 MB | 32 / 32 | 5 | 16 | 105 MB | 185 MB |
+| seroni-ts-node | 0.0 s | 91 MB | 180 ms | 191 ms | 102 MB | 323 MB | 734 MB | 979 MB | 35 / 35 | 5 | 16 | 111 MB | 757 MB |
 
 ## `GET /api/text`
 
 | App | Requests/s | First 0s | p50 | p90 | p99 | Peak memory | CPU cores | Context switches / request | System calls / request | Errors |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| tarva-ts-bun-aot | 204,585 | 0 | 302 µs | 375 µs | 848 µs | 92 MB | 4.0 | — | — | 0 |
-| tarva-ts-node | 168,348 | 0 | 365 µs | 512 µs | 956 µs | 113 MB | 4.0 | — | — | 0 |
-| seroni-ts-bun-aot | 155,646 | 0 | 371 µs | 572 µs | 1.12 ms | 94 MB | 4.0 | — | — | 0 |
-| seroni-ts-node | 78,082 | 0 | 808 µs | 1.26 ms | 8.09 ms | 681 MB | 4.0 | — | — | 0 |
+| tarva-ts-bun-aot | 205,635 | 0 | 273 µs | 428 µs | 955 µs | 90 MB | 4.0 | — | — | 0 |
+| tarva-ts-node | 173,671 | 0 | 354 µs | 491 µs | 756 µs | 112 MB | 4.0 | — | — | 0 |
+| seroni-ts-bun-aot | 172,078 | 0 | 354 µs | 433 µs | 915 µs | 91 MB | 4.0 | — | — | 0 |
+| seroni-ts-node | 104,887 | 0 | 622 µs | 813 µs | 1.20 ms | 157 MB | 4.0 | — | — | 0 |
 
 ## `GET /api/json`
 
 | App | Requests/s | First 0s | p50 | p90 | p99 | Peak memory | CPU cores | Context switches / request | System calls / request | Errors |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| tarva-ts-bun-aot | 199,693 | 0 | 344 µs | 412 µs | 915 µs | 80 MB | 4.0 | — | — | 0 |
-| tarva-ts-node | 164,404 | 0 | 408 µs | 512 µs | 837 µs | 114 MB | 4.0 | — | — | 0 |
-| seroni-ts-bun-aot | 154,905 | 0 | 414 µs | 481 µs | 1.07 ms | 80 MB | 4.0 | — | — | 0 |
-| seroni-ts-node | 77,016 | 0 | 691 µs | 1.35 ms | 8.04 ms | 682 MB | 4.0 | — | — | 0 |
+| tarva-ts-bun-aot | 202,504 | 0 | 304 µs | 374 µs | 832 µs | 79 MB | 4.0 | — | — | 0 |
+| tarva-ts-node | 165,567 | 0 | 379 µs | 537 µs | 791 µs | 113 MB | 4.0 | — | — | 0 |
+| seroni-ts-bun-aot | 170,085 | 0 | 382 µs | 499 µs | 1.00 ms | 81 MB | 4.0 | — | — | 0 |
+| seroni-ts-node | 103,519 | 0 | 618 µs | 772 µs | 1.10 ms | 157 MB | 4.0 | — | — | 0 |
 
 ## `GET /api/echo/{name}/{number}`
 
 | App | Requests/s | First 0s | p50 | p90 | p99 | Peak memory | CPU cores | Context switches / request | System calls / request | Errors |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| tarva-ts-bun-aot | 178,186 | 0 | 364 µs | 422 µs | 925 µs | 77 MB | 4.0 | — | — | 0 |
-| tarva-ts-node | 161,788 | 0 | 391 µs | 510 µs | 831 µs | 114 MB | 4.0 | — | — | 0 |
-| seroni-ts-bun-aot | 152,055 | 0 | 431 µs | 508 µs | 1.06 ms | 80 MB | 4.0 | — | — | 0 |
-| seroni-ts-node | 75,450 | 0 | 838 µs | 1.35 ms | 8.38 ms | 683 MB | 4.0 | — | — | 0 |
+| tarva-ts-bun-aot | 178,615 | 0 | 341 µs | 462 µs | 900 µs | 81 MB | 4.0 | — | — | 0 |
+| tarva-ts-node | 162,412 | 0 | 438 µs | 554 µs | 847 µs | 113 MB | 4.0 | — | — | 0 |
+| seroni-ts-bun-aot | 167,921 | 0 | 372 µs | 459 µs | 950 µs | 81 MB | 4.0 | — | — | 0 |
+| seroni-ts-node | 103,186 | 0 | 619 µs | 790 µs | 1.18 ms | 158 MB | 4.0 | — | — | 0 |
 
 ## `GET /api/posts/{post}`
 
 | App | Requests/s | First 0s | p50 | p90 | p99 | Peak memory | CPU cores | Context switches / request | System calls / request | Errors |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| tarva-ts-bun-aot | 81,344 | 0 | 730 µs | 1.05 ms | 1.77 ms | 104 MB | 4.0 | — | — | 0 |
-| tarva-ts-node | 34,569 | 0 | 1.90 ms | 2.31 ms | 6.62 ms | 700 MB | 3.8 | — | — | 0 |
-| seroni-ts-bun-aot | 72,779 | 0 | 880 µs | 1.03 ms | 1.84 ms | 107 MB | 4.0 | — | — | 0 |
-| seroni-ts-node | 27,075 | 0 | 2.28 ms | 3.03 ms | 12.21 ms | 706 MB | 4.0 | — | — | 0 |
+| tarva-ts-bun-aot | 81,046 | 0 | 788 µs | 1.03 ms | 1.74 ms | 106 MB | 4.0 | — | — | 0 |
+| tarva-ts-node | 34,892 | 0 | 1.64 ms | 2.37 ms | 7.00 ms | 705 MB | 3.8 | — | — | 0 |
+| seroni-ts-bun-aot | 75,206 | 0 | 892 µs | 1.11 ms | 1.89 ms | 104 MB | 4.0 | — | — | 0 |
+| seroni-ts-node | 29,397 | 0 | 2.00 ms | 2.96 ms | 7.25 ms | 697 MB | 4.0 | — | — | 0 |
 
 ## `GET /api/posts?page=N`
 
 | App | Requests/s | First 0s | p50 | p90 | p99 | Peak memory | CPU cores | Context switches / request | System calls / request | Errors |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| tarva-ts-bun-aot | 12,519 | 0 | 4.92 ms | 7.47 ms | 9.94 ms | 172 MB | 2.6 | — | — | 0 |
-| tarva-ts-node | 8,317 | 0 | 7.20 ms | 10.89 ms | 19.75 ms | 717 MB | 3.5 | — | — | 0 |
-| seroni-ts-bun-aot | 12,830 | 0 | 5.10 ms | 7.25 ms | 9.55 ms | 164 MB | 2.9 | — | — | 0 |
-| seroni-ts-node | 7,485 | 0 | 8.90 ms | 10.96 ms | 14.65 ms | 725 MB | 3.3 | — | — | 0 |
+| tarva-ts-bun-aot | 12,741 | 0 | 4.85 ms | 7.17 ms | 9.46 ms | 171 MB | 2.7 | — | — | 0 |
+| tarva-ts-node | 8,357 | 0 | 7.20 ms | 10.84 ms | 19.29 ms | 719 MB | 3.5 | — | — | 0 |
+| seroni-ts-bun-aot | 13,014 | 0 | 4.77 ms | 6.46 ms | 8.71 ms | 172 MB | 3.0 | — | — | 0 |
+| seroni-ts-node | 7,584 | 0 | 8.44 ms | 10.43 ms | 13.71 ms | 713 MB | 3.3 | — | — | 0 |
 
 ## `POST /api/posts/{post}/comments`
 
 | App | Requests/s | First 0s | p50 | p90 | p99 | Peak memory | CPU cores | Context switches / request | System calls / request | Errors |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| tarva-ts-bun-aot | 12,748 | 0 | 4.87 ms | 6.49 ms | 15.53 ms | 180 MB | 2.8 | — | — | 0 |
-| tarva-ts-node | 6,193 | 0 | 10.55 ms | 14.24 ms | 23.62 ms | 739 MB | 3.3 | — | — | 0 |
-| seroni-ts-bun-aot | 14,308 | 0 | 4.26 ms | 5.82 ms | 18.73 ms | 136 MB | 2.5 | — | — | 0 |
-| seroni-ts-node | 7,144 | 0 | 8.90 ms | 10.88 ms | 19.59 ms | 753 MB | 3.3 | — | — | 0 |
+| tarva-ts-bun-aot | 13,240 | 0 | 4.54 ms | 6.75 ms | 19.69 ms | 179 MB | 2.9 | — | — | 0 |
+| tarva-ts-node | 6,172 | 0 | 10.37 ms | 13.64 ms | 24.72 ms | 742 MB | 3.3 | — | — | 0 |
+| seroni-ts-bun-aot | 14,516 | 0 | 4.45 ms | 5.42 ms | 18.43 ms | 138 MB | 2.5 | — | — | 0 |
+| seroni-ts-node | 6,777 | 0 | 9.27 ms | 11.73 ms | 17.96 ms | 734 MB | 3.1 | — | — | 0 |
 
 ## What was run
 
