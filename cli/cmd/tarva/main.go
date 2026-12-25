@@ -404,7 +404,7 @@ func cmdDoctor(stdout io.Writer) int {
 	if j, err := jdk.Find(jdk.Options{}); err == nil {
 		fmt.Fprintf(stdout, "  JDK:        Java %d (%s, source: %s)\n", j.Major, j.Home, j.Source)
 	} else {
-		fmt.Fprintf(stdout, "  JDK:        not found (will auto-download Eclipse Temurin %d on demand)\n", jdk.MinJavaVersion)
+		fmt.Fprintf(stdout, "  JDK:        not found (will auto-download Amazon Corretto %d on demand)\n", jdk.MinJavaVersion)
 	}
 	if bunPath, err := exec.LookPath("bun"); err == nil {
 		fmt.Fprintf(stdout, "  Bun:        %s\n", bunPath)
@@ -438,7 +438,7 @@ func cmdDoctor(stdout io.Writer) int {
 func cmdJDK(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("jdk", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	install := fs.Bool("install", false, "Download and cache Eclipse Temurin 27")
+	install := fs.Bool("install", false, "Download and cache Amazon Corretto 27")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -453,7 +453,7 @@ func cmdJDK(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	j, err := jdk.Find(jdk.Options{})
 	if err != nil {
-		fmt.Fprintf(stderr, "%v\nRun `tarva jdk --install` to download Eclipse Temurin %d.\n", err, jdk.MinJavaVersion)
+		fmt.Fprintf(stderr, "%v\nRun `tarva jdk --install` to download Amazon Corretto %d.\n", err, jdk.MinJavaVersion)
 		return 1
 	}
 	fmt.Fprintf(stdout, "Java %d (%s) — %s\n", j.Major, j.Source, j.Home)
@@ -794,7 +794,7 @@ Usage:
   tarva test [filter...]         Run the test suite (JUnit 6 for Java, bun test / node --test for TS)
   tarva build [options]          Compile, or package (Java: --bundle [--aot], --native [--pgo]; TS: --target=node|bun|bun-aot; Blood: --out)
   tarva doctor                   Inspect JDK 27, Bun, Node, Gradle, and detected project
-  tarva jdk [--install]          Show or install cached Eclipse Temurin 27 JDK
+  tarva jdk [--install]          Show or install cached Amazon Corretto 27 JDK
   tarva cache:clear              Clear the cached runtime classpath
   tarva <command> [...]          Run any console command or make:* generator of the app
 

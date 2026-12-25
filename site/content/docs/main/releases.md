@@ -15,6 +15,9 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 - `encryptCookies` (TypeScript) leaves `XSRF-TOKEN` readable, as clients such as Axios need.
 - **Logging out (TypeScript):** when an app called `regenerate()` after `logout()`, the session that was logged out stayed valid on the server. It now ends.
 
+### CLI (next release)
+- **Java download (changed):** `tarva jdk --install`, and the automatic download for a Java project, get Amazon Corretto 27 and refuse a file without the published SHA-256 checksum. Before, they got Eclipse Temurin and checked nothing; its download service went offline on 24 December 2026 over a security incident. A Temurin that is already in `~/.tarva/jdks` is still used. Corretto has no build for Windows on Arm: install a JDK 27 there and set `JAVA_HOME`.
+
 ### Sessions and Files (Java & TypeScript, next release)
 - **Sessions (TypeScript, changed):** a session lasts `ttlSeconds` from the last request, as in Java. Before, it was from the last change, so someone who only read pages was logged out. A session store of your own can have a `touch(id, ttlSeconds)` method to make this cheaper.
 - **Remember me (TypeScript):** logging in on a second device no longer forgets the first. A `RememberTokenStore` of your own needs a `findByToken` method for this. See [Authentication](../authentication/).

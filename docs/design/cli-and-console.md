@@ -11,8 +11,8 @@ Make working on a Tarva project feel as direct as `php artisan` or `laravel new`
    `@NullMarked` `package-info.java`, `@ValueBased` where appropriate, `///` Markdown Javadoc).
 2. **`cli/` (`tarva` Go binary) + `./artisan` shim:** a tiny, zero-dependency Go binary in front of
    the Java console that provides:
-   - Zero-prerequisite JDK 27 detection and automatic Eclipse Temurin 27 download/caching
-     (`~/.tarva/jdks/temurin-27`).
+   - Zero-prerequisite JDK 27 detection and automatic Amazon Corretto 27 download/caching
+     (`~/.tarva/jdks/corretto-27`, checked against the published SHA-256).
    - Fast classpath-cached execution of Artisan commands (`tarva serve`, `tarva route:list`, `tarva migrate`,
      `tarva make:model Post -m`, etc.) directly on `java` without Gradle startup overhead when build
      files and sources are unchanged.
@@ -94,7 +94,7 @@ cli/
 ├── go.mod
 ├── cmd/tarva/main.go               # Entrypoint & command dispatch
 └── internal/
-    ├── jdk/                     # JDK 27 discovery, version parsing, Temurin 27 download & extract
+    ├── jdk/                     # JDK 27 discovery, version parsing, Corretto 27 download, checksum & extract
     │   ├── jdk.go
     │   └── jdk_test.go
     ├── project/                 # Project discovery (root, gradle module, mainClass, source mtimes)
@@ -127,7 +127,7 @@ cli/
 - `tarva build [args...]` — runs `./gradlew build`.
 - `tarva doctor` — prints detected OS/arch, JDK 27 location & version, Gradle wrapper, project root,
   main class, and classpath cache status.
-- `tarva jdk [--install]` — prints or installs cached Temurin 27 JDK.
+- `tarva jdk [--install]` — prints or installs cached Corretto 27 JDK.
 - `tarva cache:clear` — removes `.tarva/classpath.json`.
 - `tarva version` / `lj help` — prints version and usage.
 - **Any other command** (`tarva serve`, `tarva about`, `tarva route:list`, `tarva migrate`, `tarva make:model Post -m`,

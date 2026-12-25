@@ -15,7 +15,7 @@ tarva build --bundle --aot              # Java: jlink runtime + JDK 27 AOT cache
 tarva build --native --pgo              # Java: GraalVM native binary with 2-pass PGO
 tarva build --target=bun-aot            # TypeScript: standalone compiled Bun executable
 tarva doctor                            # Inspect JDK 27, Bun, Node, Gradle & classpath cache
-tarva jdk [--install]                   # Show or auto-install cached Eclipse Temurin 27
+tarva jdk [--install]                   # Show or auto-install cached Amazon Corretto 27
 tarva cache:clear                       # Invalidate the cached Java runtime classpath
 tarva <command> [options]               # Run any console command of your app
 ```

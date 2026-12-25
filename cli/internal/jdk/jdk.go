@@ -5,6 +5,9 @@ import (
 	"archive/zip"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +24,13 @@ import (
 
 const MinJavaVersion = 27
 
+// Amazon lists the latest Corretto archives, with their checksums, on another host than the one
+// that serves them. A changed archive alone is therefore noticed.
+const (
+	correttoIndexURL    = "https://corretto.github.io/corretto-downloads/latest_links/indexmap_with_checksum.json"
+	correttoDownloadURL = "https://corretto.aws"
+)
+
 // JDK describes a verified Java installation meeting MinJavaVersion.
 type JDK struct {
 	Home    string
@@ -32,7 +42,8 @@ type JDK struct {
 // Options controls JDK discovery and auto-provisioning.
 type Options struct {
 	CacheDir    string
-	DownloadURL string
+	IndexURL    string // where the archives and checksums are listed; Corretto's list when empty
+	DownloadURL string // the host that serves the archives; Corretto's when empty
 	HTTPClient  *http.Client
 	Stderr      io.Writer
 	AutoInstall bool
@@ -58,34 +69,95 @@ func ParseMajorVersion(output string) (int, error) {
 	return 0, fmt.Errorf("could not parse Java version from %q", strings.TrimSpace(output))
 }
 
-// AdoptiumURL returns the Eclipse Temurin 27 download URL for the given GOOS/GOARCH.
-func AdoptiumURL(goos, goarch string) (string, error) {
-	var osName string
+// archive is one JDK download and the checksum it must have.
+type archive struct {
+	Resource string `json:"resource"`
+	SHA256   string `json:"checksum_sha256"`
+}
+
+// correttoPlatform returns Corretto's names for a GOOS/GOARCH pair, and its archive format.
+func correttoPlatform(goos, goarch string) (osName, archName, format string, err error) {
 	switch goos {
 	case "darwin":
-		osName = "mac"
+		osName, format = "macos", "tar.gz"
 	case "linux":
-		osName = "linux"
+		osName, format = "linux", "tar.gz"
 	case "windows":
-		osName = "windows"
+		osName, format = "windows", "zip"
 	default:
-		return "", fmt.Errorf("unsupported operating system for auto-JDK download: %s", goos)
+		return "", "", "", fmt.Errorf("unsupported operating system for auto-JDK download: %s", goos)
 	}
-
-	var archName string
 	switch goarch {
 	case "arm64":
 		archName = "aarch64"
 	case "amd64":
 		archName = "x64"
 	default:
-		return "", fmt.Errorf("unsupported architecture for auto-JDK download: %s", goarch)
+		return "", "", "", fmt.Errorf("unsupported architecture for auto-JDK download: %s", goarch)
 	}
+	return osName, archName, format, nil
+}
 
-	return fmt.Sprintf(
-		"https://api.adoptium.net/v3/binary/latest/%d/ga/%s/%s/jdk/hotspot/normal/eclipse",
-		MinJavaVersion, osName, archName,
-	), nil
+// findArchive looks up the latest Corretto JDK for a platform. It fails when the list has no
+// usable checksum, so nothing is ever installed unchecked.
+func findArchive(ctx context.Context, client *http.Client, indexURL, goos, goarch string) (archive, string, error) {
+	osName, archName, format, err := correttoPlatform(goos, goarch)
+	if err != nil {
+		return archive{}, "", err
+	}
+	resp, err := get(ctx, client, indexURL)
+	if err != nil {
+		return archive{}, "", fmt.Errorf("look up JDK %d: %w", MinJavaVersion, err)
+	}
+	defer resp.Body.Close()
+	var entry json.RawMessage
+	if err := json.NewDecoder(resp.Body).Decode(&entry); err != nil {
+		return archive{}, "", fmt.Errorf("read the list of JDK downloads at %s: %w", indexURL, err)
+	}
+	// One level at a time, as other parts of the list are nested differently.
+	ok := true
+	for _, key := range []string{osName, archName, "jdk", strconv.Itoa(MinJavaVersion), format} {
+		var level map[string]json.RawMessage
+		if err := json.Unmarshal(entry, &level); err != nil {
+			return archive{}, "", fmt.Errorf("read the list of JDK downloads at %s: %w", indexURL, err)
+		}
+		if entry, ok = level[key]; !ok {
+			break
+		}
+	}
+	if !ok {
+		return archive{}, "", fmt.Errorf(
+			"Amazon Corretto has no JDK %d for %s/%s; install a JDK %d yourself and set JAVA_HOME",
+			MinJavaVersion, goos, goarch, MinJavaVersion)
+	}
+	var found archive
+	if err := json.Unmarshal(entry, &found); err != nil {
+		return archive{}, "", fmt.Errorf("read the list of JDK downloads at %s: %w", indexURL, err)
+	}
+	if sum, err := hex.DecodeString(found.SHA256); err != nil || len(sum) != sha256.Size {
+		return archive{}, "", fmt.Errorf("%s has no SHA-256 checksum for JDK %d", indexURL, MinJavaVersion)
+	}
+	if !strings.HasPrefix(found.Resource, "/") {
+		return archive{}, "", fmt.Errorf("%s has an unexpected download path: %q", indexURL, found.Resource)
+	}
+	return found, format, nil
+}
+
+func get(ctx context.Context, client *http.Client, url string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "tarva-cli/0.1")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, fmt.Errorf("unexpected HTTP %d from %s", resp.StatusCode, url)
+	}
+	return resp, nil
 }
 
 // DefaultCacheDir returns the default directory for cached Tarva JDK installs.
@@ -117,8 +189,11 @@ func Find(opts Options) (*JDK, error) {
 		cacheDir, _ = DefaultCacheDir()
 	}
 	if cacheDir != "" {
-		if j, err := probeHome(filepath.Join(cacheDir, fmt.Sprintf("temurin-%d", MinJavaVersion)), "tarva cache"); err == nil {
-			return j, nil
+		// Versions up to 0.8.1 downloaded Temurin; such a JDK still works.
+		for _, vendor := range []string{"corretto", "temurin"} {
+			if j, err := probeHome(filepath.Join(cacheDir, fmt.Sprintf("%s-%d", vendor, MinJavaVersion)), "tarva cache"); err == nil {
+				return j, nil
+			}
 		}
 	}
 	if javaPath, err := exec.LookPath(javaExeName()); err == nil {
@@ -146,18 +221,18 @@ func Find(opts Options) (*JDK, error) {
 	return nil, fmt.Errorf("no JDK %d+ found (checked TARVA_JAVA_HOME, JAVA_HOME, cache, PATH, mise)", MinJavaVersion)
 }
 
-// Ensure finds an existing JDK 27+ or downloads Eclipse Temurin 27 when AutoInstall is true.
+// Ensure finds an existing JDK 27+ or downloads Amazon Corretto 27 when AutoInstall is true.
 func Ensure(ctx context.Context, opts Options) (*JDK, error) {
 	if j, err := Find(opts); err == nil {
 		return j, nil
 	}
 	if !opts.AutoInstall {
-		return nil, fmt.Errorf("JDK %d+ is required; install Temurin %d or run `tarva jdk --install`", MinJavaVersion, MinJavaVersion)
+		return nil, fmt.Errorf("JDK %d+ is required; install one or run `tarva jdk --install`", MinJavaVersion)
 	}
 	return Install(ctx, opts)
 }
 
-// Install downloads and caches Eclipse Temurin 27 into CacheDir.
+// Install downloads Amazon Corretto 27, verifies its checksum and caches it in CacheDir.
 func Install(ctx context.Context, opts Options) (*JDK, error) {
 	cacheDir := opts.CacheDir
 	if cacheDir == "" {
@@ -167,13 +242,13 @@ func Install(ctx context.Context, opts Options) (*JDK, error) {
 			return nil, err
 		}
 	}
-	url := opts.DownloadURL
-	if url == "" {
-		var err error
-		url, err = AdoptiumURL(runtime.GOOS, runtime.GOARCH)
-		if err != nil {
-			return nil, err
-		}
+	indexURL := opts.IndexURL
+	if indexURL == "" {
+		indexURL = correttoIndexURL
+	}
+	downloadURL := opts.DownloadURL
+	if downloadURL == "" {
+		downloadURL = correttoDownloadURL
 	}
 	stderr := opts.Stderr
 	if stderr == nil {
@@ -187,47 +262,46 @@ func Install(ctx context.Context, opts Options) (*JDK, error) {
 	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
 		return nil, err
 	}
-	fmt.Fprintf(stderr, "Downloading Eclipse Temurin JDK %d (%s/%s)...\n", MinJavaVersion, runtime.GOOS, runtime.GOARCH)
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	found, format, err := findArchive(ctx, client, indexURL, runtime.GOOS, runtime.GOARCH)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "tarva-cli/0.1")
-	resp, err := client.Do(req)
+	fmt.Fprintf(stderr, "Downloading Amazon Corretto JDK %d (%s/%s)...\n", MinJavaVersion, runtime.GOOS, runtime.GOARCH)
+
+	resp, err := get(ctx, client, downloadURL+found.Resource)
 	if err != nil {
 		return nil, fmt.Errorf("download JDK %d: %w", MinJavaVersion, err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("download JDK %d: unexpected HTTP %d from %s", MinJavaVersion, resp.StatusCode, url)
-	}
 
-	tmpArchive, err := os.CreateTemp(cacheDir, "temurin-27-*")
+	tmpArchive, err := os.CreateTemp(cacheDir, "corretto-download-*")
 	if err != nil {
 		return nil, err
 	}
 	archivePath := tmpArchive.Name()
 	defer os.Remove(archivePath)
 
-	if _, err := io.Copy(tmpArchive, resp.Body); err != nil {
+	hash := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(tmpArchive, hash), resp.Body); err != nil {
 		tmpArchive.Close()
 		return nil, fmt.Errorf("write JDK archive: %w", err)
 	}
 	if err := tmpArchive.Close(); err != nil {
 		return nil, err
 	}
+	if sum := hex.EncodeToString(hash.Sum(nil)); !strings.EqualFold(sum, found.SHA256) {
+		return nil, fmt.Errorf(
+			"the JDK from %s does not have the published checksum, so it was not installed (SHA-256 %s, expected %s)",
+			downloadURL+found.Resource, sum, found.SHA256)
+	}
 
-	stageDir, err := os.MkdirTemp(cacheDir, "temurin-stage-*")
+	stageDir, err := os.MkdirTemp(cacheDir, "corretto-stage-*")
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(stageDir)
 
-	ct := strings.ToLower(resp.Header.Get("Content-Type"))
-	isZip := strings.HasSuffix(strings.ToLower(resp.Request.URL.Path), ".zip") ||
-		strings.Contains(ct, "application/zip") || strings.Contains(ct, "application/x-zip")
-	if isZip {
+	if format == "zip" {
 		if err := extractZip(archivePath, stageDir); err != nil {
 			return nil, err
 		}
@@ -242,7 +316,7 @@ func Install(ctx context.Context, opts Options) (*JDK, error) {
 		return nil, err
 	}
 
-	targetDir := filepath.Join(cacheDir, fmt.Sprintf("temurin-%d", MinJavaVersion))
+	targetDir := filepath.Join(cacheDir, fmt.Sprintf("corretto-%d", MinJavaVersion))
 	if err := os.RemoveAll(targetDir); err != nil {
 		return nil, err
 	}
