@@ -9,7 +9,7 @@ Blood is a pre-alpha language with no compatibility promise, and its cryptograph
 
 ## Start a Project
 
-You need [Blood](https://blood-lang.org) (macOS 15 or later on Apple Silicon, or Linux with Clang 19), and the `tarva` CLI built from the repository's `cli/` folder until the next release has `--blood`:
+You need [Blood](https://blood-lang.org) (macOS 15 or later on Apple Silicon, or Linux with Clang 19), and the [`tarva` CLI](../installation/):
 
 ```sh
 tarva new my-app --blood
