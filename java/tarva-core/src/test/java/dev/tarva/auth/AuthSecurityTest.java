@@ -21,6 +21,7 @@ import dev.tarva.validation.ValidationException;
 import java.net.URI;
 import java.time.Duration;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -264,7 +265,7 @@ final class AuthSecurityTest {
   }
 
   @Test
-  void rememberCookieRejectsTamperingAndRotatesOnReloginAndLogout() throws Exception {
+  void rememberCookieRejectsTamperingAndWorksOnSeveralDevicesUntilLogout() throws Exception {
     MutableClock clock = MutableClock.startingAtEpochOf2026();
     InMemoryUserProvider users = new InMemoryUserProvider();
     try (Application app = buildApp(users, clock, Map.of())) {
@@ -307,32 +308,43 @@ final class AuthSecurityTest {
           .get("/raw-remember-check")
           .assertOk().assertSee("id=null");
 
-      // 4. Rotation: second login with remember=1 rotates remember token; old cookie no longer recalls!
+      // 4. A second device is remembered next to the first
       TestClient browser2 = TestClient.of(app);
       TestResponse loginRes2 = browser2
           .post("/login?email=ada@example.com&password=secret123&remember=1", "")
           .assertRedirect("/dashboard");
       String encryptedRemember2 = cookieValue(loginRes2, Auth.REMEMBER_COOKIE);
-      String storedToken2 = users.findById("1").authRememberToken();
-      assertThat(storedToken2).isNotEqualTo(storedToken1);
-
-      // Replaying old remember_web cookie on a fresh browser fails
-      TestClient.of(app)
-          .withRawCookie(Auth.REMEMBER_COOKIE, encryptedRemember1)
-          .get("/dashboard")
-          .assertRedirect("/login");
-
-      // Current remember_web cookie succeeds on a fresh browser (expired session simulation)
-      TestClient.of(app)
-          .withRawCookie(Auth.REMEMBER_COOKIE, encryptedRemember2)
-          .get("/dashboard")
-          .assertOk().assertSee("hi:Ada");
+      for (String cookie : List.of(encryptedRemember1, encryptedRemember2)) {
+        TestClient.of(app)
+            .withRawCookie(Auth.REMEMBER_COOKIE, cookie)
+            .get("/dashboard")
+            .assertOk().assertSee("hi:Ada");
+      }
 
       // 5. Logout clears remember token -> replaying remember_web cookie afterwards fails!
       browser2.post("/logout", "").assertOk();
       assertThat(users.findById("1").authRememberToken()).isNull();
+      for (String cookie : List.of(encryptedRemember1, encryptedRemember2)) {
+        TestClient.of(app)
+            .withRawCookie(Auth.REMEMBER_COOKIE, cookie)
+            .get("/dashboard")
+            .assertRedirect("/login");
+      }
+
+      // 6. The next login gets a new token, so the old cookies stay dead, as after a new password
+      TestResponse loginRes3 = TestClient.of(app)
+          .post("/login?email=ada@example.com&password=secret123&remember=1", "")
+          .assertRedirect("/dashboard");
+      String encryptedRemember3 = cookieValue(loginRes3, Auth.REMEMBER_COOKIE);
+      assertThat(users.findById("1").authRememberToken()).isNotEqualTo(storedToken1);
       TestClient.of(app)
-          .withRawCookie(Auth.REMEMBER_COOKIE, encryptedRemember2)
+          .withRawCookie(Auth.REMEMBER_COOKIE, encryptedRemember1)
+          .get("/dashboard")
+          .assertRedirect("/login");
+      users.updatePassword(
+          users.findById("1"), app.call(() -> Hash.make("another-secret").value()));
+      TestClient.of(app)
+          .withRawCookie(Auth.REMEMBER_COOKIE, encryptedRemember3)
           .get("/dashboard")
           .assertRedirect("/login");
     }

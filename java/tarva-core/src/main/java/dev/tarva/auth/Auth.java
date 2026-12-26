@@ -132,6 +132,9 @@ public final class Auth {
   }
 
   /// Logs `user` into the current session, regenerating the session ID and CSRF token.
+  ///
+  /// With `remember`, this device stays logged in next to the user's other remembered devices,
+  /// until the user logs out on any of them or the password changes.
   @SuppressWarnings("unchecked")
   public static void login(Authenticatable user, boolean remember) {
     AuthContext ctx = requireSessionContext();
@@ -143,11 +146,7 @@ public final class Auth {
     session.setUserId(user.authIdentifier());
     ctx.setUser(user);
     if (remember) {
-      String token = Session.generateToken();
-      UserProvider<Authenticatable> provider = (UserProvider<Authenticatable>) ctx.provider();
-      if (provider != null) {
-        provider.updateRememberToken(user, token);
-      }
+      String token = rememberToken((UserProvider<Authenticatable>) ctx.provider(), user);
       String cookieValue =
           user.authIdentifier() + "|" + token + "|" + passwordFingerprint(user.authPassword());
       ctx.queueRememberCookie(cookieValue);
@@ -158,8 +157,26 @@ public final class Auth {
     login(user, false);
   }
 
-  /// Logs out the current user: clears their remember token, invalidates the session and expires
-  /// the `remember_web` cookie.
+  /// The user's stored token, so that the cookies of other devices stay valid, or a new one.
+  private static String rememberToken(
+      @Nullable UserProvider<Authenticatable> provider, Authenticatable user) {
+    if (provider != null) {
+      // Read again: `user` may have been loaded before a logout cleared the token.
+      Authenticatable stored = provider.findById(user.authIdentifier());
+      String existing = stored == null ? null : stored.authRememberToken();
+      if (existing != null && !existing.isBlank()) {
+        return existing;
+      }
+    }
+    String token = Session.generateToken();
+    if (provider != null) {
+      provider.updateRememberToken(user, token);
+    }
+    return token;
+  }
+
+  /// Logs out the current user: clears their remember token, which ends the `remember_web` cookies
+  /// of all their devices, invalidates the session and expires this device's cookie.
   @SuppressWarnings("unchecked")
   public static void logout() {
     AuthContext ctx = requireSessionContext();
