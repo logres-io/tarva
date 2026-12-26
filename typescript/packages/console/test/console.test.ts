@@ -456,6 +456,68 @@ describe("@tarvajs/console CLI kernel, built-in commands, and TestConsole", () =
     }
   });
 
+  it("queue:work runs jobs side by side, within its limits of jobs and time", { timeout: 20_000 }, async () => {
+    const app = buildTestApp();
+    const driver = new MemoryQueueDriver();
+    const retryTimes: Array<number | undefined> = [];
+    const pop = driver.pop.bind(driver);
+    driver.pop = (queue, now, retryAfterMs) => {
+      retryTimes.push(retryAfterMs);
+      return pop(queue, now, retryAfterMs);
+    };
+    const queue = new QueueManager(driver);
+    let active = 0;
+    let most = 0;
+    let done = 0;
+    const slow: JobHandler<number> = {
+      name: "Slow",
+      async handle(followUps) {
+        most = Math.max(most, ++active);
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        active--;
+        done++;
+        for (let i = 0; i < followUps; i++) await queue.dispatch(slow, 0);
+      },
+    };
+    const push = async (count: number, followUps = 0) => {
+      // In the app, whose clock decides when a job is due.
+      await app.call(async () => {
+        for (let i = 0; i < count; i++) await queue.dispatch(slow, followUps);
+      });
+    };
+    try {
+      const tester = TestConsole.of(app, { queue });
+      await push(9);
+      (await tester.call("queue:work", "--concurrency", "3", "--max-jobs", "7", "--retry-after", "120"))
+        .assertSuccessful()
+        .expectsOutputToContain("after processing 7 job(s)");
+      assert.equal(done, 7);
+      assert.equal(most, 3);
+      assert.ok(retryTimes.every((ms) => ms === 120_000));
+
+      // One of the jobs adds four more after the other workers have found the queue empty.
+      await push(1, 4);
+      await tester.call("queue:work", "--concurrency", "3", "--stop-when-empty");
+      assert.equal(done, 14);
+
+      const started = performance.now();
+      (await tester.call("queue:work", "--max-time", "0.2", "--sleep", "60000")).assertSuccessful();
+      const elapsed = performance.now() - started;
+      assert.ok(elapsed >= 190 && elapsed < 5_000, `stopped after ${elapsed} ms`);
+
+      for (const [option, value] of [["concurrency", "0"], ["retry-after", "0"], ["max-time", "-1"]]) {
+        (await tester.call("queue:work", `--${option}=${value}`)).assertFailed().expectsErrorOutput(`--${option}`);
+      }
+
+      driver.pop = async () => {
+        throw new Error("connection lost");
+      };
+      (await tester.call("queue:work", "--concurrency", "3")).assertFailed();
+    } finally {
+      await app.close();
+    }
+  });
+
   it("queue:work, queue:failed, queue:retry, and queue:flush operate on QueueManager", async () => {
     const app = buildTestApp();
     const driver = new MemoryQueueDriver();

@@ -161,9 +161,9 @@ const removed = await local.deleteDirectory("exports/tmp");
 ```
 :::
 
-On S3, Java's `putStream` first copies the stream to a temporary file, because S3 needs the length and a hash before the data. One upload can be up to 5 GB, which is S3's limit for a single request.
+On S3, `putStream` first copies the stream to a temporary file, because S3 needs the length and a hash before the data. One upload can be up to 5 GB, which is S3's limit for a single request.
 
-Java's `visibility(path)` on S3 reads the object's access control list, so the credentials need the `s3:GetObjectAcl` permission. It throws when the service has no such lists. `metadata(path)` reads the list too, but reports `PRIVATE` when it cannot.
+`visibility(path)` on S3 reads the object's access control list, so the credentials need the `s3:GetObjectAcl` permission. It throws when the service has no such lists, as Cloudflare R2. In Java, `metadata(path)` reads the list too, but reports `PRIVATE` when it cannot. A copy made with `copy` or `move` is private, whatever the original was.
 
 ## Temporary Signed URLs & AWS SigV4
 

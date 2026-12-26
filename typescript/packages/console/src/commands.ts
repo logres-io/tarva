@@ -661,6 +661,9 @@ export function createBuiltInCommands(): ConsoleCommand[] {
       { name: "max-jobs", type: "number", description: "Maximum number of jobs to process before stopping" },
       { name: "sleep", type: "number", default: 50, description: "Milliseconds to sleep between empty polls (default: 50)" },
       { name: "stop-when-empty", type: "boolean", description: "Stop automatically when the queue is empty" },
+      { name: "concurrency", type: "number", default: 1, description: "Number of jobs to work on at the same time (default: 1)" },
+      { name: "retry-after", type: "number", description: "Seconds before a job that is not done goes to another worker" },
+      { name: "max-time", type: "number", description: "Seconds to run before stopping (0 = no limit)" },
     ],
     async run(ctx) {
       const queue = resolveQueue(ctx.console);
@@ -676,11 +679,18 @@ export function createBuiltInCommands(): ConsoleCommand[] {
         .filter(Boolean);
       if (queues.length === 0) queues.push("default");
 
+      const retryAfter = ctx.numberOption("retry-after");
+      if (retryAfter !== undefined && !(retryAfter > 0)) {
+        ctx.out.error(`--retry-after must be a positive number of seconds, got: ${retryAfter}`);
+        return 1;
+      }
+      const retryAfterMs = retryAfter === undefined ? undefined : retryAfter * 1000;
+
       const runOne = async (): Promise<string | undefined> => {
         for (const q of queues) {
           const worked = ctx.app
-            ? await ctx.app.call(() => queue.workOnce(q))
-            : await queue.workOnce(q);
+            ? await ctx.app.call(() => queue.workOnce(q, retryAfterMs))
+            : await queue.workOnce(q, retryAfterMs);
           if (worked) return q;
         }
         return undefined;
@@ -702,6 +712,18 @@ export function createBuiltInCommands(): ConsoleCommand[] {
         return 1;
       }
 
+      const concurrency = ctx.numberOption("concurrency") ?? 1;
+      if (!Number.isInteger(concurrency) || concurrency <= 0) {
+        ctx.out.error(`--concurrency must be a positive integer, got: ${concurrency}`);
+        return 1;
+      }
+      const maxTime = ctx.numberOption("max-time") ?? 0;
+      if (!(maxTime >= 0)) {
+        ctx.out.error(`--max-time must be a number of seconds, got: ${maxTime}`);
+        return 1;
+      }
+      const deadline = maxTime > 0 ? performance.now() + maxTime * 1000 : Number.POSITIVE_INFINITY;
+
       const sleepMs = Math.max(5, ctx.numberOption("sleep") ?? 50);
       const stopWhenEmpty = ctx.flag("stop-when-empty");
 
@@ -716,22 +738,42 @@ export function createBuiltInCommands(): ConsoleCommand[] {
       process.on("SIGTERM", onSignal);
 
       let processed = 0;
-      try {
-        while (!ac.signal.aborted) {
-          const workedQueue = await runOne();
+      let running = 0;
+      const work = async (): Promise<void> => {
+        while (!ac.signal.aborted && performance.now() < deadline) {
+          if (maxJobs !== undefined && processed + running >= maxJobs) {
+            if (processed >= maxJobs) break;
+            // The jobs that run now may be the last ones, unless one of them finds the queue empty.
+            await sleepAbortable(sleepMs, ac.signal);
+            continue;
+          }
+          running += 1;
+          let workedQueue: string | undefined;
+          try {
+            workedQueue = await runOne();
+          } finally {
+            running -= 1;
+          }
           if (workedQueue) {
             processed += 1;
             ctx.out.info(`Processed job #${processed} from queue "${workedQueue}".`);
-            if (maxJobs !== undefined && processed >= maxJobs) {
-              break;
-            }
+          } else if (stopWhenEmpty && running === 0) {
+            break;
           } else {
-            if (stopWhenEmpty) {
-              break;
-            }
-            await sleepAbortable(sleepMs, ac.signal);
+            // While others still run, they may add jobs, so an empty queue is not the end yet.
+            await sleepAbortable(Math.min(sleepMs, Math.max(0, deadline - performance.now())), ac.signal);
           }
         }
+      };
+      try {
+        const workers = Array.from({ length: concurrency }, () =>
+          work().catch((error: unknown) => {
+            ac.abort(); // the others finish the job they have
+            throw error;
+          }),
+        );
+        const failed = (await Promise.allSettled(workers)).find((w) => w.status === "rejected");
+        if (failed) throw failed.reason;
       } finally {
         process.off("SIGINT", onSignal);
         process.off("SIGTERM", onSignal);

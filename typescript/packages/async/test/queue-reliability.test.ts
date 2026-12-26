@@ -96,6 +96,30 @@ describe("queue reliability", () => {
     assert.deepEqual(await driver.failedJobs(), []);
   });
 
+  it("reports the progress of a batch after each job that succeeds", async (t) => {
+    t.mock?.method(console, "error", () => {});
+    const queue = new QueueManager(new MemoryQueueDriver());
+    const events: string[] = [];
+    const handler = {
+      name: "part",
+      maxAttempts: 1,
+      handle: (n: number) => {
+        if (n === 2) throw new Error("bad part");
+      },
+    };
+    await queue
+      .batch([1, 2, 3, 4].map((payload) => ({ handler, payload })))
+      .allowFailures()
+      .progress((batch) => void events.push(`${batch.progress()}%`))
+      .progress(() => {
+        throw new Error("mistake");
+      })
+      .finallyDo(() => void events.push("finally"))
+      .dispatch();
+    await queue.drain();
+    assert.deepEqual(events, ["25%", "75%", "100%", "finally"]);
+  });
+
   it("fails a job that stopped its workers as often as it may be tried", async () => {
     const driver = new MemoryQueueDriver();
     const queue = new QueueManager(driver, 0);

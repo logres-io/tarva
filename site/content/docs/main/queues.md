@@ -217,7 +217,7 @@ await queue.dispatchChain(
 
 ### Parallel Batches
 
-Dispatch a group of parallel jobs with progress tracking, callbacks (`then`, `onFailure`, `finallyDo`, and `progress` in Java), `allowFailures()`, and runtime cancellation in both Java (`Queue.batch(...)`) and TypeScript (`queue.batch(...)` backed by `MemoryBatchRepository` or `DatabaseBatchRepository`):
+Dispatch a group of parallel jobs with progress tracking, callbacks (`then`, `onFailure`, `finallyDo` and `progress`), `allowFailures()`, and runtime cancellation in both Java (`Queue.batch(...)`) and TypeScript (`queue.batch(...)` backed by `MemoryBatchRepository` or `DatabaseBatchRepository`):
 
 :::tabs
 ```java Java 27
@@ -258,6 +258,7 @@ const batch = await queue
   .name(`csv-import-${importId}`)
   .onQueue("imports")
   .allowFailures()
+  .progress((b) => console.info(`Import progress: ${b.progress()}%`)) // after each job that succeeds
   .then(() => markImportComplete(importId))
   .onFailure((b, err) => console.warn(`Chunk failed in batch ${b.id}`, err))
   .finallyDo(() => cleanupTempFiles(importId))
@@ -294,7 +295,7 @@ tarva queue:retry all
 tarva queue:flush
 ```
 
-All `queue:*` commands also accept `--connection=<name>` to target a non-default connection. You can also inspect and retry failed jobs directly from the built-in [TarvaDashboard](../dashboard/).
+In Java, all `queue:*` commands also accept `--connection=<name>` to target a non-default connection; a TypeScript console works with the one `QueueManager` it was given. `--sleep` is in seconds in Java and in milliseconds in TypeScript, where `--concurrency` runs jobs side by side on one event loop: it helps jobs that wait for a database or an API, not jobs that compute. You can also inspect and retry failed jobs directly from the built-in [TarvaDashboard](../dashboard/).
 
 ### Dedicated Isolated Queue Worker (TypeScript)
 

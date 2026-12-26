@@ -44,7 +44,7 @@ Both stacks ship a full operational CLI kernel:
 
 | Command | Options | Description |
 |---|---|---|
-| `queue:work` | `--connection`, `--queue`, `--sleep=1`, `--retry-after=90`, `--concurrency=1`, `--max-jobs=0`, `--max-time=0`, `--stop-when-empty`, `--once` | Process queued jobs on virtual threads |
+| `queue:work` | `--connection`, `--queue`, `--sleep=1`, `--retry-after=90`, `--concurrency=1`, `--max-jobs=0`, `--max-time=0`, `--stop-when-empty`, `--once` | Process queued jobs, `--concurrency` at a time. In TypeScript `--sleep` is in milliseconds, and there is no `--connection` |
 | `queue:failed` | `--connection` | List all failed queue jobs |
 | `queue:retry <uuid\|all>` | `--connection` | Re-queue a failed job by UUID or retry `all` failed jobs |
 | `queue:flush` | `--connection` | Permanently delete all failed queue jobs |

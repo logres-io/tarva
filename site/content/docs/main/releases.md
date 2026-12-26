@@ -5,6 +5,13 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
+### Filling the Gaps (TypeScript, next release)
+- **S3:** `S3Disk` has `putStream` and `readStream`, which do not hold the file in memory, and `visibility` and `setVisibility`. See [File Storage](../filesystem/).
+- **Relations:** `morphToMany` and `morphedByMany` connect several models through one pivot table. See [Relationships](../relationships/).
+- **Batches:** `progress(callback)` runs after each job that succeeds. See [Queues](../queues/).
+- **`queue:work`:** `--concurrency`, `--retry-after` and `--max-time`, as in Java.
+- **Changed:** `detach(relation, id, [])` detaches nothing. Before, an empty list detached everything, as leaving it out does.
+
 ### Remember Me on Several Devices (Java, next release)
 - **Changed:** logging in with "remember me" on a second device no longer forgets the first, as in TypeScript. Logging out, or a new password, still ends it on all devices. No database change is needed. See [Authentication](../authentication/).
 

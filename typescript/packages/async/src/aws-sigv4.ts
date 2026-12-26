@@ -14,6 +14,8 @@ export interface SignAwsRequestOptions {
   readonly credentials: AwsCredentials;
   readonly headers?: Record<string, string>;
   readonly body?: Uint8Array | string;
+  /** SHA-256 of the body in hex, for a body that is not in memory. Replaces `body`. */
+  readonly payloadHash?: string;
   readonly now?: Date;
 }
 
@@ -72,7 +74,7 @@ function deriveSigningKey(
 export function signAwsRequest(opts: SignAwsRequestOptions): Record<string, string> {
   const parsed = new URL(opts.url);
   const { amzDate, dateStamp } = formatAmzDate(opts.now ?? new Date());
-  const payloadHash = sha256Hex(opts.body ?? "");
+  const payloadHash = opts.payloadHash ?? sha256Hex(opts.body ?? "");
 
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(opts.headers ?? {})) {

@@ -137,6 +137,26 @@ export type RelationSpec =
       readonly pivotColumns?: readonly string[];
     }
   | {
+      /**
+       * Many-to-many through a pivot table that several models share, such as `taggables`.
+       * `morphedByMany` is the other side, from the tag to one of those models.
+       */
+      readonly kind: "morphToMany" | "morphedByMany";
+      readonly target: () => ModelRepository<SqlRow>;
+      readonly pivotTable: string;
+      /** The pivot column that names the model, such as `taggable_type`. */
+      readonly morphTypeColumn: string;
+      /** The value of that column for this relation, such as `"post"`. */
+      readonly morphTypeValue: string;
+      /** The pivot column with this model's key: `taggable_id`, or `tag_id` for `morphedByMany`. */
+      readonly foreignPivotKey: string;
+      /** The pivot column with the related model's key. */
+      readonly relatedPivotKey: string;
+      readonly localKey?: string;
+      readonly relatedKey?: string;
+      readonly pivotColumns?: readonly string[];
+    }
+  | {
       readonly kind: "hasManyThrough" | "hasOneThrough";
       readonly target: () => ModelRepository<SqlRow>;
       readonly throughTable: string;
@@ -159,6 +179,14 @@ export type RelationSpec =
       readonly morphIdColumn: string;
       readonly morphMap: Record<string, () => ModelRepository<SqlRow>>;
     };
+
+type PivotRelationSpec = Extract<RelationSpec, { readonly relatedPivotKey: string }>;
+
+function isPivotRelation(spec: RelationSpec): spec is PivotRelationSpec {
+  return (
+    spec.kind === "belongsToMany" || spec.kind === "morphToMany" || spec.kind === "morphedByMany"
+  );
+}
 
 export interface ModelHooks<T extends SqlRow> {
   creating?(attributes: Record<string, SqlValue>): void | Promise<void>;
@@ -376,7 +404,7 @@ export class ModelQuery<T extends SqlRow = SqlRow> extends QueryBuilder<T> {
     } else if (spec.kind === "belongsTo") {
       const ownerKey = spec.ownerKey ?? targetRepo.primaryKey;
       sub.whereColumn(`${targetRef}.${ownerKey}`, "=", `${parentRef}.${spec.foreignKey}`);
-    } else if (spec.kind === "belongsToMany") {
+    } else if (isPivotRelation(spec)) {
       const localKey = spec.localKey ?? this.repo.primaryKey;
       const relatedKey = spec.relatedKey ?? targetRepo.primaryKey;
       sub.join(
@@ -386,6 +414,9 @@ export class ModelQuery<T extends SqlRow = SqlRow> extends QueryBuilder<T> {
         `${targetRef}.${relatedKey}`,
       );
       sub.whereColumn(`${spec.pivotTable}.${spec.foreignPivotKey}`, "=", `${parentRef}.${localKey}`);
+      if (spec.kind !== "belongsToMany") {
+        sub.where(`${spec.pivotTable}.${spec.morphTypeColumn}`, spec.morphTypeValue);
+      }
     } else if (spec.kind === "hasManyThrough" || spec.kind === "hasOneThrough") {
       const localKey = spec.localKey ?? this.repo.primaryKey;
       const secondLocalKey = spec.secondLocalKey ?? "id";
@@ -540,7 +571,7 @@ export interface ModelRepository<T extends SqlRow> {
     specs: readonly AggregateSpec[],
     db?: Database,
   ): Promise<readonly (R & Record<string, unknown>)[]>;
-  /** Attaches related IDs on a `belongsToMany` pivot table (with optional extra pivot data). */
+  /** Attaches related IDs on a `belongsToMany` or `morphToMany` pivot table (with optional extra pivot data). */
   attach(
     relationName: string,
     parentId: SqlValue,
@@ -548,14 +579,14 @@ export interface ModelRepository<T extends SqlRow> {
     pivotData?: Record<string, SqlValue>,
     db?: Database,
   ): Promise<void>;
-  /** Detaches related IDs (or all if omitted) from a `belongsToMany` pivot table. */
+  /** Detaches related IDs (all if omitted, none for an empty list) from a pivot table. */
   detach(
     relationName: string,
     parentId: SqlValue,
     relatedIds?: readonly SqlValue[],
     db?: Database,
   ): Promise<number>;
-  /** Replaces all attached IDs on a `belongsToMany` pivot table atomically. */
+  /** Replaces all attached IDs on a `belongsToMany` or `morphToMany` pivot table atomically. */
   sync(
     relationName: string,
     parentId: SqlValue,
@@ -693,10 +724,18 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
 
   const requirePivotRelation = (relationName: string) => {
     const spec = relations[relationName];
-    if (!spec || spec.kind !== "belongsToMany") {
-      throw new Error(`Relation "${relationName}" on "${config.table}" is not a belongsToMany relation.`);
+    if (!spec || !isPivotRelation(spec)) {
+      throw new Error(
+        `Relation "${relationName}" on "${config.table}" is not a belongsToMany or morphToMany relation.`,
+      );
     }
     return spec;
+  };
+
+  /** The rows of a pivot table that belong to a relation, as a table may serve several models. */
+  const pivotRows = (spec: PivotRelationSpec, database: Database) => {
+    const q = database.table(spec.pivotTable);
+    return spec.kind === "belongsToMany" ? q : q.where(spec.morphTypeColumn, spec.morphTypeValue);
   };
 
   const repo: ModelRepositoryInternal<T> = {
@@ -1145,7 +1184,7 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
           } else {
             await loadChildrenForArrayRelation(name, targetRepo, node.children);
           }
-        } else if (spec.kind === "belongsToMany") {
+        } else if (isPivotRelation(spec)) {
           const targetRepo = spec.target() as ModelRepositoryInternal<SqlRow>;
           const localKey = spec.localKey ?? pk;
           const relatedKey = spec.relatedKey ?? targetRepo.primaryKey;
@@ -1159,10 +1198,7 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
           const pivots =
             localValues.length === 0
               ? []
-              : await database
-                  .table(spec.pivotTable)
-                  .whereIn(spec.foreignPivotKey, localValues)
-                  .get();
+              : await pivotRows(spec, database).whereIn(spec.foreignPivotKey, localValues).get();
           const relatedIds = Array.from(
             new Set(
               pivots
@@ -1571,7 +1607,7 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
             },
             byKey,
           );
-        } else if (rel.kind === "belongsToMany") {
+        } else if (isPivotRelation(rel)) {
           const targetRepo = rel.target();
           const localKey = rel.localKey ?? pk;
           const relatedKey = rel.relatedKey ?? targetRepo.primaryKey;
@@ -1588,12 +1624,19 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
             const pivotFk = q(`${rel.pivotTable}.${rel.foreignPivotKey}`);
             const pivotRelKey = q(`${rel.pivotTable}.${rel.relatedPivotKey}`);
             const targetRelKey = q(`${targetRepo.table}.${relatedKey}`);
+            const typeFilter =
+              rel.kind === "belongsToMany"
+                ? ""
+                : ` AND ${q(`${rel.pivotTable}.${rel.morphTypeColumn}`)} = ?`;
             const aggs = buildAggSelects(relSpecs, targetRepo.table, targetRepo.primaryKey);
             const softFilter = targetRepo.softDeleteColumn
               ? ` AND ${q(`${targetRepo.table}.${targetRepo.softDeleteColumn}`)} IS NULL`
               : "";
-            const sql = `SELECT ${pivotFk} AS ${q("__tarva_gk")}, ${aggs} FROM ${q(targetRepo.table)} INNER JOIN ${q(rel.pivotTable)} ON ${pivotRelKey} = ${targetRelKey} WHERE ${pivotFk} IN (${placeholders})${softFilter} GROUP BY ${pivotFk}`;
-            const rows = await database.query(sql, localValues);
+            const sql = `SELECT ${pivotFk} AS ${q("__tarva_gk")}, ${aggs} FROM ${q(targetRepo.table)} INNER JOIN ${q(rel.pivotTable)} ON ${pivotRelKey} = ${targetRelKey} WHERE ${pivotFk} IN (${placeholders})${typeFilter}${softFilter} GROUP BY ${pivotFk}`;
+            const rows = await database.query(
+              sql,
+              rel.kind === "belongsToMany" ? localValues : [...localValues, rel.morphTypeValue],
+            );
             for (const row of rows) {
               byKey.set(String(row["__tarva_gk"]), row);
             }
@@ -1701,6 +1744,7 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
       for (const relId of relatedIds) {
         await database.table(spec.pivotTable).insert({
           ...pivotData,
+          ...(spec.kind === "belongsToMany" ? {} : { [spec.morphTypeColumn]: spec.morphTypeValue }),
           [spec.foreignPivotKey]: parentId,
           [spec.relatedPivotKey]: relId,
         });
@@ -1714,9 +1758,9 @@ export function defineModel<T extends SqlRow>(config: ModelConfig<T>): ModelRepo
       db?: Database,
     ): Promise<number> {
       const spec = requirePivotRelation(relationName);
-      const database = resolveDb(db);
-      let q = database.table(spec.pivotTable).where(spec.foreignPivotKey, parentId);
-      if (relatedIds && relatedIds.length > 0) {
+      if (relatedIds?.length === 0) return 0;
+      let q = pivotRows(spec, resolveDb(db)).where(spec.foreignPivotKey, parentId);
+      if (relatedIds) {
         q = q.whereIn(spec.relatedPivotKey, relatedIds);
       }
       return q.delete();

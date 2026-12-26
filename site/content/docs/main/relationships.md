@@ -231,7 +231,7 @@ for (WithPivot<Tag> item : tagged) {
 // Attach IDs with optional extra pivot columns:
 await Posts.attach("tags", post.id, [tag1.id, tag2.id], { assigned_by: admin.id });
 
-// Detach specific IDs, or omit the 3rd argument to detach all:
+// Detach specific IDs, or omit the 3rd argument to detach all (an empty list detaches none):
 const removed = await Posts.detach("tags", post.id, [tag1.id]);
 
 // Atomically replace all attached IDs inside a transaction:
@@ -307,7 +307,7 @@ Models.syncMorph(post, "taggable", Tag.class, List.of(tag1.id(), tag2.id()));
 Map<Object, Post> latestByUser = Models.loadLatestOfMany(users, Post.class, Post_.USER_ID, Post_.CREATED_AT);
 ```
 ```ts TypeScript
-// Declare hasManyThrough / hasOneThrough / morphMany / morphOne / morphTo in defineModel:
+// Declare hasManyThrough / hasOneThrough / morphMany / morphOne / morphTo / morphToMany in defineModel:
 export const Countries = defineModel<Country>({
   table: "countries",
   relations: {
@@ -338,5 +338,40 @@ export const Comments = defineModel<Comment>({
 
 // Batch-loads polymorphic parents in 1 query per distinct morph type:
 const withOwners = await Comments.load(comments, ["commentable"]);
+
+// Posts and videos share tags through one pivot table, `taggables`:
+export const Posts = defineModel<Post>({
+  table: "posts",
+  relations: {
+    tags: {
+      kind: "morphToMany",
+      target: () => Tags,
+      pivotTable: "taggables",
+      morphTypeColumn: "taggable_type",
+      morphTypeValue: "post",
+      foreignPivotKey: "taggable_id",
+      relatedPivotKey: "tag_id",
+    },
+  },
+});
+
+// The other side, from a tag to its posts, is `morphedByMany` with the two keys swapped:
+export const Tags = defineModel<Tag>({
+  table: "tags",
+  relations: {
+    posts: {
+      kind: "morphedByMany",
+      target: () => Posts,
+      pivotTable: "taggables",
+      morphTypeColumn: "taggable_type",
+      morphTypeValue: "post",
+      foreignPivotKey: "tag_id",
+      relatedPivotKey: "taggable_id",
+    },
+  },
+});
+
+// attach, detach, sync, load, has and loadAggregates work as for belongsToMany:
+await Posts.sync("tags", post.id, [tag1.id, tag2.id]);
 ```
 :::
