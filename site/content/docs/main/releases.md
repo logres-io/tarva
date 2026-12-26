@@ -5,6 +5,13 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
+### Filling the Gaps (TypeScript, next release)
+- **S3:** `S3Disk` has `putStream` and `readStream`, which do not hold the file in memory, and `visibility` and `setVisibility`. See [File Storage](../filesystem/).
+- **Relations:** `morphToMany` and `morphedByMany` connect several models through one pivot table. See [Relationships](../relationships/).
+- **Batches:** `progress(callback)` runs after each job that succeeds. See [Queues](../queues/).
+- **`queue:work`:** `--concurrency`, `--retry-after` and `--max-time`, as in Java.
+- **Changed:** `detach(relation, id, [])` detaches nothing. Before, an empty list detached everything, as leaving it out does.
+
 ### Security Fixes (Java & TypeScript, v0.9.0)
 - **Two-factor login:** passing the check counted for the session, not the user. Someone who passed it, then logged in as another user in the same session, was not asked for that user's code. The check now belongs to the user who passed it.
 - **SMTP (Java):** `SmtpMailer` did not check that the server's certificate was for `MAIL_HOST`, so someone in between could have read the mail and the password. If sending now fails, use the host name that is on the certificate.

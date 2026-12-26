@@ -817,6 +817,7 @@ interface BatchCallbacks {
   readonly thenCbs: Array<(batch: JobBatch) => void | Promise<void>>;
   readonly failureCbs: Array<(batch: JobBatch, error: Error) => void | Promise<void>>;
   readonly finallyCbs: Array<(batch: JobBatch) => void | Promise<void>>;
+  readonly progressCbs: Array<(batch: JobBatch) => void | Promise<void>>;
   finallyInvoked: boolean;
 }
 
@@ -830,6 +831,7 @@ export class PendingBatch {
   private readonly thenCbs: Array<(batch: JobBatch) => void | Promise<void>> = [];
   private readonly failureCbs: Array<(batch: JobBatch, error: Error) => void | Promise<void>> = [];
   private readonly finallyCbs: Array<(batch: JobBatch) => void | Promise<void>> = [];
+  private readonly progressCbs: Array<(batch: JobBatch) => void | Promise<void>> = [];
 
   constructor(
     private readonly manager: QueueManager,
@@ -866,6 +868,12 @@ export class PendingBatch {
     return this;
   }
 
+  /** Runs after each job that succeeds, before `then` and `finallyDo`. */
+  progress(cb: (batch: JobBatch) => void | Promise<void>): this {
+    this.progressCbs.push(cb);
+    return this;
+  }
+
   async dispatch(): Promise<JobBatch> {
     return this.manager._dispatchBatch({
       name: this.batchName,
@@ -876,6 +884,7 @@ export class PendingBatch {
         thenCbs: [...this.thenCbs],
         failureCbs: [...this.failureCbs],
         finallyCbs: [...this.finallyCbs],
+        progressCbs: [...this.progressCbs],
         finallyInvoked: false,
       },
     });
@@ -988,8 +997,10 @@ export class QueueManager {
       finishedAt: config.jobs.length === 0 ? nowIso : undefined,
     };
     await this.batchRepo.store(batchData);
-    const { thenCbs, failureCbs, finallyCbs } = config.callbacks;
-    if (config.jobs.length > 0 && thenCbs.length + failureCbs.length + finallyCbs.length > 0) {
+    const { thenCbs, failureCbs, finallyCbs, progressCbs } = config.callbacks;
+    const callbackCount =
+      thenCbs.length + failureCbs.length + finallyCbs.length + progressCbs.length;
+    if (config.jobs.length > 0 && callbackCount > 0) {
       this.batchCallbacks.set(batchId, config.callbacks);
     }
 
@@ -1126,7 +1137,11 @@ export class QueueManager {
   private async handleBatchSuccess(job: QueuedJobEnvelope): Promise<void> {
     if (!job.batchId) return;
     const updated = await this.batchRepo.decrementPending(job.batchId, new Date(nowMs()).toISOString());
-    if (updated?.finished()) await this.finishBatch(updated);
+    if (!updated) return;
+    for (const cb of this.batchCallbacks.get(job.batchId)?.progressCbs ?? []) {
+      await this.runBatchCallback(() => cb(updated));
+    }
+    if (updated.finished()) await this.finishBatch(updated);
   }
 
   private async handleBatchFailure(job: QueuedJobEnvelope, error: Error): Promise<void> {
@@ -1164,9 +1179,12 @@ export class QueueManager {
     }
   }
 
-  /** Processes a single due job on `queue`, restoring `Context`, retrying with backoff on failure. */
-  async workOnce(queue = "default"): Promise<boolean> {
-    const job = await this.driver.pop(queue, nowMs(), this.retryAfterMs);
+  /**
+   * Processes a single due job on `queue`, restoring `Context`, retrying with backoff on failure.
+   * Another worker may take the job over when it is not done after `retryAfterMs`.
+   */
+  async workOnce(queue = "default", retryAfterMs = this.retryAfterMs): Promise<boolean> {
+    const job = await this.driver.pop(queue, nowMs(), retryAfterMs);
     if (!job) return false;
 
     if (job.batchId) {

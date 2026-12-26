@@ -1,6 +1,15 @@
+import { createHash } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { Current } from "@tarvajs/core";
 import { presignAwsUrl, signAwsRequest, type AwsCredentials } from "./aws-sigv4.js";
-import type { StorageDisk } from "./storage-mail.js";
+import {
+  LocalDisk,
+  type ByteStreamInput,
+  type StorageDisk,
+  type StorageVisibility,
+} from "./storage-mail.js";
 
 export interface S3DiskOptions {
   readonly bucket: string;
@@ -23,6 +32,7 @@ export interface ObjectMetadata {
 
 const UTF8_ENC = new TextEncoder();
 const UTF8_DEC = new TextDecoder();
+const EVERYONE = "http://acs.amazonaws.com/groups/global/AllUsers";
 
 /**
  * S3 / Cloudflare R2 / MinIO storage disk powered by pure-TypeScript AWS SigV4 + `fetch`.
@@ -104,6 +114,109 @@ export class S3Disk implements StorageDisk {
     });
     if (!res.ok) {
       throw new Error(`S3 PUT ${key} failed (${res.status}): ${await res.text()}`);
+    }
+  }
+
+  /**
+   * Uploads a stream without holding it in memory. S3 needs the length and a hash before the data,
+   * so the stream goes to a temporary file first. S3 takes up to 5 GB in one upload.
+   */
+  async putStream(
+    filePath: string,
+    stream: ByteStreamInput,
+    contentType = "application/octet-stream",
+  ): Promise<void> {
+    const key = this.normalizeKey(filePath);
+    const dir = await mkdtemp(path.join(tmpdir(), "tarva-s3-"));
+    try {
+      const local = new LocalDisk(dir);
+      const hash = createHash("sha256");
+      const hashed = async function* (): AsyncGenerator<Uint8Array> {
+        for await (const chunk of stream as AsyncIterable<Uint8Array>) {
+          hash.update(chunk);
+          yield chunk;
+        }
+      };
+      await local.putStream("upload", hashed());
+      const size = await local.size("upload");
+      const url = this.objectUrl(key);
+      const headers = signAwsRequest({
+        method: "PUT",
+        url,
+        service: "s3",
+        region: this.opts.region,
+        credentials: this.opts.credentials,
+        headers: { "content-type": contentType },
+        payloadHash: hash.digest("hex"),
+        now: this.now(),
+      });
+      // S3 insists on a Content-Length. A Blob of the file would set it, but Node.js reads the
+      // whole Blob into memory.
+      headers["content-length"] = String(size);
+      const init: RequestInit & { duplex: "half" } = {
+        method: "PUT",
+        headers,
+        body: await local.readStream("upload"),
+        duplex: "half",
+      };
+      const res = await this.fetchFn(url, init);
+      if (!res.ok) {
+        throw new Error(`S3 PUT ${key} failed (${res.status}): ${await res.text()}`);
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  /** The object as it arrives from S3, or `undefined` when there is none. */
+  async readStream(filePath: string): Promise<ReadableStream<Uint8Array> | undefined> {
+    const key = this.normalizeKey(filePath);
+    const res = await this.send("GET", this.objectUrl(key));
+    if (res.status === 404) {
+      await res.body?.cancel();
+      return undefined;
+    }
+    if (!res.ok) {
+      throw new Error(`S3 GET ${key} failed (${res.status}): ${await res.text()}`);
+    }
+    return res.body ?? new Blob([]).stream();
+  }
+
+  /**
+   * `"public"` when the object's access control list lets everyone read it. Needs the
+   * `s3:GetObjectAcl` permission, and fails on services without such lists, as Cloudflare R2.
+   */
+  async visibility(filePath: string): Promise<StorageVisibility> {
+    const key = this.normalizeKey(filePath);
+    const res = await this.send("GET", `${this.objectUrl(key)}?acl=`);
+    if (res.status === 404) {
+      throw new Error(`S3 object not found: "${filePath}"`);
+    }
+    if (!res.ok) {
+      throw new Error(`S3 visibility of ${key} failed (${res.status}): ${await res.text()}`);
+    }
+    for (const [grant] of (await res.text()).matchAll(/<Grant>.*?<\/Grant>/gs)) {
+      const permission = /<Permission>([^<]*)<\/Permission>/.exec(grant)?.[1];
+      if (
+        /<URI>([^<]*)<\/URI>/.exec(grant)?.[1] === EVERYONE &&
+        (permission === "READ" || permission === "FULL_CONTROL")
+      ) {
+        return "public";
+      }
+    }
+    return "private";
+  }
+
+  async setVisibility(filePath: string, visibility: StorageVisibility): Promise<void> {
+    const key = this.normalizeKey(filePath);
+    const res = await this.send("PUT", `${this.objectUrl(key)}?acl=`, "", {
+      "x-amz-acl": visibility === "public" ? "public-read" : "private",
+    });
+    if (res.status === 404) {
+      throw new Error(`S3 object not found: "${filePath}"`);
+    }
+    if (!res.ok) {
+      throw new Error(`S3 setVisibility of ${key} failed (${res.status}): ${await res.text()}`);
     }
   }
 
