@@ -6,7 +6,7 @@ priv service Shop {
     fn item(item: str) -> str
 
     @http.mount(path: "/admin")
-    fn admin(mut r: http.At<Desk.Routes>) -> http.Response
+    fn admin(mut r: http.At<Desk.Http.Routes>) -> http.Response
 }
 
 @derive(http.Api)
@@ -19,13 +19,13 @@ priv layer DeskLive: Desk { fn order(order: str) -> str { order.clone() } }
 
 priv layer ShopLive: Shop {
     fn item(item: str) -> str { item.clone() }
-    fn admin(mut r: http.At<Desk.Routes>) -> http.Response { provide { DeskLive } { Desk.handle(mut r) } }
+    fn admin(mut r: http.At<Desk.Http.Routes>) -> http.Response { provide { DeskLive } { Desk.Http.handle(mut r) } }
 }
 
 test "requests are counted by route, and only the token shows the numbers" {
     let meters = Meters.new()?
     defer meters.close()
-    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, ShopLive, Shop.App, Measure(meters, "secret") } {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, ShopLive, Shop.Http.App, Measure(meters, "secret") } {
         tarva.migrate([])?
         tarva.dispatch<str>("mail", "x")?
         for path in ["/items/1", "/items/2", "/admin/orders/3", "/nowhere"] { let _ = http.call(.Get, path) }
@@ -40,7 +40,7 @@ test "requests are counted by route, and only the token shows the numbers" {
         assert text.contains("http_request_duration_seconds_count{method=\"GET\",route=\"/items/{item}\"} 2")
         assert text.contains("tarva_jobs{queue=\"default\",state=\"waiting\"} 1")
     }
-    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, ShopLive, Shop.App, Measure(meters, "") } {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, ShopLive, Shop.Http.App, Measure(meters, "") } {
         assert http.call(.Get, "/metrics", "Authorization: Bearer \r\n").status == 404
     }
 }

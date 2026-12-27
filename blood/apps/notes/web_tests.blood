@@ -4,7 +4,7 @@ priv fn goes_to(res: http.Response, path: str) -> bool { res.status == 303 && (r
 
 test "a guest registers, writes a note, and nobody else can touch it" {
     let config = tarva.SessionConfig {}
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(config), WebLive, Web.App, tarva.VerifyCsrf(config), tarva.StartSession(config), tarva.JsonErrors } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(config), WebLive, Web.Http.App, tarva.VerifyCsrf(config), tarva.StartSession(config), tarva.JsonErrors } {
         migrate()?
         migrate()?
         let ada = tarva.Browser.new()

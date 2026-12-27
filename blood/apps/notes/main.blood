@@ -42,7 +42,7 @@ priv fn serve() needs {
 } fails { Stopped } {
     let config = tarva.ServerConfig.from_env()
     let session = tarva.SessionConfig.from_env()
-    provide { tarva.DatabaseSession(session), WebLive, Web.App, tarva.VerifyCsrf(session), tarva.StartSession(session), tarva.JsonErrors, tarva.ErrorPage.Plain, tarva.HtmlErrors, tarva.RequestLog } {
+    provide { tarva.DatabaseSession(session), WebLive, Web.Http.App, tarva.VerifyCsrf(session), tarva.StartSession(session), tarva.JsonErrors, tarva.ErrorPage.Plain, tarva.HtmlErrors, tarva.RequestLog } {
         std.sys.Stdio.eprintln("Listening on http://localhost:${config.port}")
         try { tarva.serve(config)? } catch {
             std.sys.IoError { kind, .. } => fail Stopped { reason: "cannot serve on port ${config.port}: $kind" },
@@ -52,7 +52,7 @@ priv fn serve() needs {
 }
 
 priv fn list_routes() needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, std.sys.Stdio } fails { http.RouteConflict } {
-    provide { tarva.DatabaseSession(tarva.SessionConfig {}), WebLive, Web.App } { tarva.print_routes()? }
+    provide { tarva.DatabaseSession(tarva.SessionConfig {}), WebLive, Web.Http.App } { tarva.print_routes()? }
 }
 
 /// The queue and schedule commands. Without `MAIL_HOST`, mail is printed instead of sent.

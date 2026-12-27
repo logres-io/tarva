@@ -39,19 +39,19 @@ priv layer HooksLive: Hooks { fn billing(body: [u8]) -> str fails { http.Answere
 @derive(http.Api)
 priv service Doorway {
     @http.mount(path: "/hooks")
-    fn hooks(mut r: http.At<Hooks.Routes>) -> http.Response
+    fn hooks(mut r: http.At<Hooks.Http.Routes>) -> http.Response
 }
 
 priv layer DoorwayLive: Doorway needs { std.sys.Clock } {
-    fn hooks(mut r: http.At<Hooks.Routes>) -> http.Response {
+    fn hooks(mut r: http.At<Hooks.Http.Routes>) -> http.Response {
         check_webhook(r.req, ["new", "s3cret", ""]) catch { stopped => return stopped.answer.clone() }
-        provide { HooksLive } { Hooks.handle(mut r) }
+        provide { HooksLive } { Hooks.Http.handle(mut r) }
     }
 }
 
 test "a webhook needs a signature of the last five minutes" {
     let body = "{\"é\":1}"
-    provide { std.sys.Clock.Fixed, DoorwayLive, Doorway.App } {
+    provide { std.sys.Clock.Fixed, DoorwayLive, Doorway.Http.App } {
         let send = "X-Tarva-Signature-Alg: HMAC-SHA256\r\nX-Tarva-Timestamp: "
         assert http.call(.Post, "/hooks/billing", "${send}0\r\nX-Tarva-Signature: $SIGNATURE\r\n", body).status == 200
         assert http.call(.Post, "/hooks/billing", "${send}1\r\nX-Tarva-Signature: $SIGNATURE\r\n", body).status == 401
@@ -71,7 +71,7 @@ test "a webhook passes the CSRF check only where the app says so" {
     let config = SessionConfig { csrf_except: ["/hooks/*", "/exact"] }
     let raw: [u8] = "{}"
     let signed = "X-Tarva-Signature-Alg: HMAC-SHA256\r\nX-Tarva-Timestamp: 0\r\nX-Tarva-Signature: ${webhook_signature("s3cret", 0, raw)}\r\n"
-    provide { std.sys.Clock.Fixed, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), DoorwayLive, Doorway.App, VerifyCsrf(config), StartSession(config) } {
+    provide { std.sys.Clock.Fixed, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), DoorwayLive, Doorway.Http.App, VerifyCsrf(config), StartSession(config) } {
         migrate([])?
         assert http.call(.Post, "/hooks/billing", signed, "{}").status == 200
         assert http.call(.Post, "/hooks/billing", "", "{}").status == 401

@@ -24,7 +24,7 @@ pub service Web {
 
     /// Every route in `NoteRoutes` is behind the login.
     @http.mount(path: "/notes")
-    fn notes(mut r: http.At<NoteRoutes.Routes>) -> http.Response
+    fn notes(mut r: http.At<NoteRoutes.Http.Routes>) -> http.Response
 }
 
 @derive(http.Api)
@@ -82,9 +82,9 @@ pub layer WebLive: Web needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, t
         tarva.redirect("/login")
     }
 
-    fn notes(mut r: http.At<NoteRoutes.Routes>) -> http.Response {
+    fn notes(mut r: http.At<NoteRoutes.Http.Routes>) -> http.Response {
         let user_id = tarva.require_login(r.req, "/login") catch { stopped => return stopped.answer.clone() }
-        provide { NotesOf(user_id) } { NoteRoutes.handle(mut r) }
+        provide { NotesOf(user_id) } { NoteRoutes.Http.handle(mut r) }
     }
 }
 

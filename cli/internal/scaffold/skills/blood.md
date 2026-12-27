@@ -64,8 +64,8 @@ memory: `blood` prints a fix for most errors, and Blood changes between versions
   `tarva.feature("name", "user:$id")?`. Answers are kept: call `tarva.purge_feature` after a rule changes.
 - Messages: `tarva.t("cart.title", [("name", name)])` and `tarva.choice("cart.items", count)`, under
   `tarva.Translations(catalog)` and `tarva.SetLocale(["en", "af"])`. They are not escaped.
-- Every form needs `tarva.csrf_field(mut html)`. Build HTML with `http.HtmlBuf`: `text` and `elem`
-  escape, `raw` does not.
+- Every form needs `tarva.csrf_field(mut out)`. Build HTML with `html.Buffer`: `text` and
+  `element` escape, `raw_trusted` does not. Name the variable `out`: one called `html` hides the package.
 - Encrypt with `tarva.Crypt.encrypt(text)?` and `decrypt(token)` (`None` when it does not open), under
   `tarva.Encrypter(tarva.AppKeys.from_env()?)`. Two-factor login needs that layer.
 - Receive webhooks with `tarva.check_webhook(r.req, [secret])` in a mounted route, and list its path in
@@ -85,6 +85,11 @@ token with `submit(path, [("field", "value")])`; `tarva.Browser.acting_as(user_i
 
 ## Blood, where it surprises
 
+- Blood's own guide for coding agents comes with the compiler, in
+  `~/.blood/toolchains/v<version>/share/skill/SKILL.md`. Read it before writing much Blood. `blood guide list` lists
+  its topics, and `blood guide upgrading` helps after a change of version.
+- `@derive(http.Api)` on `Web` makes `Web.Http.App`, `Web.Http.Routes`, `Web.Http.Client` and `Web.Http.handle`.
+  "variant_type" from the compiler can mean that `Http` is missing from one of those names.
 - `let` is mutable. Parameters are read-only unless `mut` or `move`; repeat `mut` or `move` at the call.
 - `$` in a string interpolates; write `$$` for a dollar sign. There are no `/* */` comments.
 - Storing a parameter needs `.clone()`. `.to_owned()` is for a `view` only.

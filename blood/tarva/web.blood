@@ -1,5 +1,5 @@
 /// Pages: redirects, forms that come back with their errors and old input, and pages behind a
-/// login. Build the HTML itself with `http.HtmlBuf`, which escapes text and attributes.
+/// login. Build the HTML itself with `html.Buffer`, which escapes text and attributes.
 namespace tarva
 
 priv const ERRORS_KEY: str = "_errors"
@@ -53,9 +53,9 @@ priv fn flashed_field(key: str, field: str) -> Option<str> needs { Session } {
 }
 
 /// The hidden field that lets a form through [[VerifyCsrf]]. Put one in every form that posts.
-pub fn csrf_field(mut html: http.HtmlBuf) needs { Session } {
+pub fn csrf_field(mut out: html.Buffer) needs { Session } {
     let token = Session.token()
-    html.void_elem("input", [("type", "hidden"), ("name", "_token"), ("value", token)])
+    out.void_element("input", [("type", "hidden"), ("name", "_token"), ("value", token)])
 }
 
 /// The logged-in user's id. A guest is sent to `login_path`, and [[redirect_intended]] brings them

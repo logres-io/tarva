@@ -39,7 +39,7 @@ Routes are a `service`, and a `layer` implements it. A function lists the servic
 
 ```blood
 @derive(http.Api)
-@http.api(prefix: "/api")
+@http.Api(prefix: "/api")
 pub service Api {
     @http.get(path: "/posts/{post}")
     fn show(post: str) -> Post fails { http.Answered }
@@ -58,11 +58,11 @@ List `tarva.JsonErrors, tarva.ErrorPage.Plain, tarva.HtmlErrors` after the app, 
 
 ```blood
 layer ShopErrors: tarva.ErrorPage {
-    fn render(status: u16, message: str) -> http.SafeHtml {
-        let html = http.HtmlBuf.new()
-        html.elem("h1", [], if status == 404 { "We cannot find that page" } else { "Something went wrong" })
-        html.elem("p", [], message)
-        html.finish()
+    fn render(status: u16, message: str) -> html.Html {
+        let out = html.Buffer.new()
+        out.element("h1", [], if status == 404 { "We cannot find that page" } else { "Something went wrong" })
+        out.element("p", [], message)
+        out.finish()
     }
 }
 ```
@@ -166,9 +166,9 @@ http.Client.execute(tarva.webhook(url, secret, body)?)
 To receive them, check the request where you mount the routes:
 
 ```blood
-fn hooks(mut r: http.At<Hooks.Routes>) -> http.Response {
+fn hooks(mut r: http.At<Hooks.Http.Routes>) -> http.Response {
     tarva.check_webhook(r.req, [secret, old_secret]) catch { stopped => return stopped.answer.clone() }
-    provide { HooksLive } { Hooks.handle(mut r) }
+    provide { HooksLive } { Hooks.Http.handle(mut r) }
 }
 ```
 
@@ -369,7 +369,7 @@ A test provides other layers, so there is nothing to mock. The `Browser` keeps c
 
 ```blood
 test "a guest is sent to the login page" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(tarva.SessionConfig {}), WebLive, Web.App, tarva.StartSession(tarva.SessionConfig {}) } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, tarva.DatabaseSession(tarva.SessionConfig {}), WebLive, Web.Http.App, tarva.StartSession(tarva.SessionConfig {}) } {
         migrate()?
         let guest = tarva.Browser.new()
         assert guest.get("/notes").status == 303

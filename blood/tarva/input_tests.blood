@@ -106,7 +106,7 @@ priv layer FormsLive: Forms needs { Session, sql.Db, std.Log } {
 
 test "a form request is authorized before it is read, as JSON or a form" {
     let config = SessionConfig {}
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), FormsLive, Forms.App, VerifyCsrf(config), StartSession(config), JsonErrors } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), FormsLive, Forms.Http.App, VerifyCsrf(config), StartSession(config), JsonErrors } {
         create_session_table()?
         article_tables()?
         let ada = Browser.acting_as(1)?

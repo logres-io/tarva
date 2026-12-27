@@ -20,7 +20,7 @@ var bloodSkill string
 var bloodApp embed.FS
 
 const (
-	bloodToolchain = "0.0.22"
+	bloodToolchain = "0.0.25"
 	tarvaGitURL    = "https://github.com/logres-io/tarva.git"
 	// bloodFrameworkRev is the commit whose blood/tarva new projects build against.
 	bloodFrameworkRev = "44966b40fcedbe1b979bc1180d9959fbf47d5929"
@@ -136,6 +136,7 @@ Package {
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
         },
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
+        Dep { name: "html", source: .Blood, caps: [] },
         Dep { name: "log", source: .Blood, caps: [.Clock, .Env, .Fs, .Stdio] },
         Dep { name: "sql", source: .Blood, caps: [.Clock] },
         Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] },

@@ -49,7 +49,7 @@ priv fn send_unsent(mut sender: otel.OtlpHttpExporter, exporter: Exporter, trace
     while at < spans.len() {
         let end = if at + BATCH < spans.len() { at + BATCH } else { spans.len() }
         let batch: Vec<otel.SpanData> = []
-        for i in at..end { batch.push(span_data(spans[i])) }
+        for i in at..end { if span_data(spans[i]) is .Some(data) { batch.push(data) } }
         let answer = sender.export_spans(exporter.resource, batch) catch { e => {
             let cause = std.text.show(e)
             let dropped = "${spans.len() - at}"
@@ -65,14 +65,14 @@ priv fn send_unsent(mut sender: otel.OtlpHttpExporter, exporter: Exporter, trace
     }
 }
 
-priv fn span_data(span: tarva.Span) -> otel.SpanData {
-    let trace_id = otel.TraceId.from_hex(span.trace_id) catch { _ => otel.TraceId.invalid() }
-    let id = otel.SpanId.from_hex(span.id) catch { _ => otel.SpanId.invalid() }
-    let parent_span_id = otel.SpanId.from_hex(span.parent_id) catch { _ => otel.SpanId.invalid() }
+/// `None` when an id is not one OpenTelemetry takes, such as all zeros.
+priv fn span_data(span: tarva.Span) -> Option<otel.SpanData> {
+    let .Some(trace_id) = std.log.TraceId.from_hex(span.trace_id) else { return .None }
+    let .Some(span_id) = std.log.SpanId.from_hex(span.id) else { return .None }
     let start = span.started_at_ns.to_u64()
-    otel.SpanData {
-        context: otel.SpanContext.new(trace_id, id, otel.TraceFlags.sampled(), false),
-        parent_span_id,
+    .Some(otel.SpanData {
+        context: otel.TraceContext { span: std.log.SpanContext { trace_id, span_id, flags: otel.TRACE_FLAG_SAMPLED } },
+        parent_span_id: std.log.SpanId.from_hex(span.parent_id),
         parent_is_remote: span.request && span.parent_id != "",
         name: span.name.clone(),
         kind: if span.request { .Server } else { .Internal },
@@ -80,5 +80,5 @@ priv fn span_data(span: tarva.Span) -> otel.SpanData {
         end_time_unix_nano: start + span.micros.to_u64() * 1000,
         status: if span.ok { otel.SpanStatus.unset() } else { otel.SpanStatus.error("") },
         scope: otel.Scope.new("tarva"),
-    }
+    })
 }

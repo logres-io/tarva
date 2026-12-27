@@ -109,7 +109,7 @@ priv layer ScreensLive: Screens needs { Session, inertia.Visits } {
 
 test "a stream names its channels to the server only, and a refused one stays closed" {
     let config = SessionConfig {}
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, http.SseHub.Memory(HUB), DatabaseFeed, DatabaseSession(config), inertia.VisitState, ScreensLive, Screens.App, VerifyCsrf(config), StartSession(config), LiveApp } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, http.SseHub.Memory(HUB), DatabaseFeed, DatabaseSession(config), inertia.VisitState, ScreensLive, Screens.Http.App, VerifyCsrf(config), StartSession(config), LiveApp } {
         migrate([])?
         let res = http.call_exchange(http.TestReq.get("/events"))
         assert res.status == 200
@@ -137,7 +137,7 @@ test "Datastar patches reach a channel" {
 test "Inertia sends HTML first, then the props a visit asks for" {
     let config = SessionConfig {}
     let settings = inertia.Config { version: "v1", head: "<script src=\"/a.js\"></script>" }
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), inertia.VisitState, ScreensLive, Screens.App, HandleInertia(settings), VerifyCsrf(config), StartSession(config) } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), inertia.VisitState, ScreensLive, Screens.Http.App, HandleInertia(settings), VerifyCsrf(config), StartSession(config) } {
         migrate([])?
         let first = http.call(.Get, "/users?q=1")
         assert first.content_type.starts_with("text/html") && first.header("Vary") == .Some("X-Inertia") && first.header("X-Inertia") is .None
@@ -165,7 +165,7 @@ test "Inertia sends HTML first, then the props a visit asks for" {
 test "Inertia sends HTML first, then the props a visit asks for, with a server that renders" {
     let config = SessionConfig {}
     let settings = inertia.Config { version: "v1", head: "<script src=\"/a.js\"></script>" }
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), inertia.VisitState, ScreensLive, Screens.App, http.Client.Stub(http.ClientStubConfig.empty()), inertia.HandleSsr(settings, inertia.Ssr {}), KeepFormErrors(settings), VerifyCsrf(config), StartSession(config) } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), inertia.VisitState, ScreensLive, Screens.Http.App, http.Client.Stub(http.ClientStubConfig.empty()), inertia.HandleSsr(settings, inertia.Ssr {}), KeepFormErrors(settings), VerifyCsrf(config), StartSession(config) } {
         migrate([])?
         let first = http.call(.Get, "/users?q=1")
         assert first.content_type.starts_with("text/html") && first.header("Vary") == .Some("X-Inertia") && first.header("X-Inertia") is .None
@@ -192,7 +192,7 @@ test "Inertia sends HTML first, then the props a visit asks for, with a server t
 
 test "a refused form shows its errors once, also after a new version" {
     let config = SessionConfig {}
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), inertia.VisitState, ScreensLive, Screens.App, HandleInertia(inertia.Config {}), VerifyCsrf(config), StartSession(config) } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), inertia.VisitState, ScreensLive, Screens.Http.App, HandleInertia(inertia.Config {}), VerifyCsrf(config), StartSession(config) } {
         migrate([])?
         let b = Browser.new()
         let _ = b.get("/users")

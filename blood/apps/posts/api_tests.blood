@@ -18,7 +18,7 @@ priv fn seed() needs { sql.Db } fails { sql.Error } {
 priv fn text_of(res: http.Response) -> str { match res.body { .Text(t) => t.clone(), _ => "" } }
 
 test "plain routes" {
-    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, ApiLive, Api.App, tarva.JsonErrors } {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, ApiLive, Api.Http.App, tarva.JsonErrors } {
         assert text_of(http.call(.Get, "/api/text")) == "Hello World"
         assert text_of(http.call(.Get, "/api/json")) == r#"{"message":"Hello World"}"#
         assert text_of(http.call(.Get, "/api/echo/ada/42")) == "name=ada number=42"
@@ -27,7 +27,7 @@ test "plain routes" {
 }
 
 test "the index pages published posts, newest first, with author and comment count" {
-    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, ApiLive, Api.App, tarva.JsonErrors } {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, ApiLive, Api.Http.App, tarva.JsonErrors } {
         seed()?
         let first = std.json.Value.parse(text_of(http.call(.Get, "/api/posts")))?
         assert first.get("total")?.as_i64() == .Some(16) && first.get("last_page")?.as_i64() == .Some(2)
@@ -43,7 +43,7 @@ test "the index pages published posts, newest first, with author and comment cou
 }
 
 test "a comment is stored and stamps its post" {
-    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, ApiLive, Api.App, tarva.JsonErrors } {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, ApiLive, Api.Http.App, tarva.JsonErrors } {
         seed()?
         assert text_of(http.call(.Get, "/api/posts/7")).contains(r#""last_commented_at":null"#)
         let made = http.call(.Post, "/api/posts/7/comments", "", r#"{"body":"hi","user_id":1}"#)
@@ -54,7 +54,7 @@ test "a comment is stored and stamps its post" {
 }
 
 test "invalid comments answer 422 or 404 and a failed insert leaves the post alone" {
-    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, ApiLive, Api.App, tarva.JsonErrors } {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, ApiLive, Api.Http.App, tarva.JsonErrors } {
         seed()?
         let invalid = http.call(.Post, "/api/posts/7/comments", "", r#"{"user_id":999}"#)
         assert invalid.status == 422

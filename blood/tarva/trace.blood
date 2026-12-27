@@ -141,18 +141,10 @@ pub layer Traced: http.App needs { http.App, Tracing, std.sys.Clock, std.sys.Ran
     }
 }
 
-/// `00-<32 hex>-<16 hex>-<2 hex>`, lower case, and neither id all zeros.
+/// `None` for a header that is missing or that W3C Trace Context does not allow.
 priv fn caller_of(header: str) -> Option<TracePlace> {
-    if header.len() != 55 || !header.starts_with("00-") || header.byte(35) != '-' || header.byte(52) != '-' { return .None }
-    for i in 3u64..55 {
-        if i == 35 || i == 52 { continue }
-        let b = header.byte(i)
-        if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')) { return .None }
-    }
-    let trace_id = header[3..35].clone()
-    let span_id = header[36..52].clone()
-    if trace_id == std.text.repeat("0", 32) || span_id == std.text.repeat("0", 16) { return .None }
-    .Some(TracePlace { trace_id, span_id })
+    let .Some(caller) = std.log.SpanContext.parse_traceparent(header) else { return .None }
+    .Some(TracePlace { trace_id: caller.trace_id.to_hex(), span_id: caller.span_id.to_hex() })
 }
 
 /// Ids only have to differ, so a random source that fails is no reason to refuse a request.

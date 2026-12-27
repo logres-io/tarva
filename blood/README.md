@@ -1,7 +1,7 @@
 # Tarva Blood (experimental)
 
 Tarva's conventions on [Blood](https://blood-lang.org), a native-code language with no garbage
-collector. This is a first slice, not a supported port: Blood 0.0.22 is a pre-alpha with no
+collector. This is a first slice, not a supported port: Blood 0.0.25 is a pre-alpha with no
 compatibility promise, and its cryptography and TLS are unaudited. **Do not use it in production.**
 
 | Path | What it holds |
@@ -32,7 +32,7 @@ that app copy it again: `go test ./internal/scaffold` in `cli/` prints the comma
 
 ```blood
 @derive(http.Api)
-@http.api(prefix: "/api")
+@http.Api(prefix: "/api")
 pub service Api {
     @http.get(path: "/posts/{post}")
     fn show(post: str) -> Post fails { http.Answered }
@@ -44,7 +44,7 @@ pub layer ApiLive: Api needs { sql.Db, std.Log } {
     }
 }
 
-provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.RequestLog } { ... }
+provide { sql.pg.Pooled(pool), ApiLive, Api.Http.App, tarva.JsonErrors, tarva.RequestLog } { ... }
 ```
 
 | Tarva | Here |
@@ -67,7 +67,7 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 | Guarded route groups | `@http.mount` a second service, and call `tarva.require_login` first |
 | Policies | A function of the user and the model, with `tarva.authorize(owns(user_id, note))?` (403) |
 | Forms | `tarva.Input.form`, `validate_or_back(path)`, `old(field)`, `field_error(field)`, `csrf_field` |
-| Views | Blood's `http.HtmlBuf`, which escapes text and attributes |
+| Views | Blood's `html.Buffer`, which escapes text and attributes |
 | Migrations | `tarva.migrate` with a list of `sql.Migration`; it also creates this package's tables |
 | Mail | `tarva.Mailer.send`, text with an optional HTML part, with a `Mailer.Ses`, `Mailer.Smtp` (STARTTLS or TLS, with a login) or `Mailer.Log` layer |
 | Password resets | `create_reset_token(email)`, `use_reset_token(email, token)`, `logout_everywhere(user_id)` |
@@ -105,8 +105,9 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.Request
 - **One request at a time per worker.** A worker waits for its query, so run about as many workers
   as database connections. On macOS the kernel gives every connection to one worker, so measure
   concurrency on Linux.
-- **A dropped database connection costs one 500.** The pool notices when a query fails on it. Set
-  `test_on_checkout` in `sql.pg.PoolConfig` to check first, for one more round trip per query.
+- **A database connection that drops during a query costs a 500.** The pool replaces one that dropped
+  while idle, as long as the server closed it. For one that went silent, set `test_on_checkout` in
+  `sql.pg.PoolConfig`, for one more round trip per query.
 - **Every visitor without a session cookie adds a row** to `tarva_sessions`, so keep `StartSession`
   off a public API and run `tarva.prune_sessions()` on a schedule.
 - **Two requests that change one session at once**: the later save wins, as in Laravel. A logout

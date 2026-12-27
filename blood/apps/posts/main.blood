@@ -57,9 +57,9 @@ priv fn worker(config: tarva.ServerConfig, pool: sql.pg.Pool, stop: std.sync.Ato
     defer stop.store(true, .Release)
     try {
         if log_requests {
-            provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors, tarva.RequestLog } { tarva.serve_worker(config, stop)? }
+            provide { sql.pg.Pooled(pool), ApiLive, Api.Http.App, tarva.JsonErrors, tarva.RequestLog } { tarva.serve_worker(config, stop)? }
         } else {
-            provide { sql.pg.Pooled(pool), ApiLive, Api.App, tarva.JsonErrors } { tarva.serve_worker(config, stop)? }
+            provide { sql.pg.Pooled(pool), ApiLive, Api.Http.App, tarva.JsonErrors } { tarva.serve_worker(config, stop)? }
         }
     } catch {
         std.sys.IoError { kind, .. } => fail Stopped { reason: "cannot serve on port ${config.port}: $kind" },

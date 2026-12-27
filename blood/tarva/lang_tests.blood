@@ -37,7 +37,7 @@ priv layer HelloLive: Hello needs { Lang } { fn hello() -> str { t("welcome", [(
 
 test "each request gets its visitor's language" {
     let messages = catalog()?
-    provide { Translations(messages), HelloLive, Hello.App, SetLocale(["en", "af", "pt-BR"]) } {
+    provide { Translations(messages), HelloLive, Hello.Http.App, SetLocale(["en", "af", "pt-BR"]) } {
         assert body_of(http.call(.Get, "/", "Accept-Language: fr, af-ZA;q=0.8, en;q=0.5\r\n")).contains("Welkom")
         // The next visitor does not inherit it.
         let plain = http.call(.Get, "/")

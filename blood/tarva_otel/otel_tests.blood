@@ -1,12 +1,14 @@
 namespace tarva.otel
 
 test "a request and its step become spans of one trace" {
-    let step = span_data(tarva.Span { trace_id: "4bf92f3577b34da6a3ce929d0e0e4736", id: "00f067aa0ba902b7", parent_id: "00f067aa0ba902b8", name: "load", request: false, ok: false, started_at_ns: 5_000, micros: 2 })
-    assert step.context.trace_id.to_hex() == "4bf92f3577b34da6a3ce929d0e0e4736" && step.parent_span_id.to_hex() == "00f067aa0ba902b8"
+    let .Some(step) = span_data(tarva.Span { trace_id: "4bf92f3577b34da6a3ce929d0e0e4736", id: "00f067aa0ba902b7", parent_id: "00f067aa0ba902b8", name: "load", request: false, ok: false, started_at_ns: 5_000, micros: 2 }) else { fail std.NotFound {} }
+    assert step.context.span.trace_id.to_hex() == "4bf92f3577b34da6a3ce929d0e0e4736" && step.parent_span_id == std.log.SpanId.from_hex("00f067aa0ba902b8")
     assert step.start_time_unix_nano == 5_000 && step.end_time_unix_nano == 7_000
     assert step.kind is .Internal && !step.parent_is_remote && step.status == otel.SpanStatus.error("")
-    let first = span_data(tarva.Span { trace_id: "4bf92f3577b34da6a3ce929d0e0e4736", id: "00f067aa0ba902b8", parent_id: "", name: "GET /", request: true, ok: true, started_at_ns: 5_000, micros: 2 })
-    assert first.kind is .Server && !first.parent_span_id.is_valid() && !first.parent_is_remote && first.status == otel.SpanStatus.unset()
+    let .Some(first) = span_data(tarva.Span { trace_id: "4bf92f3577b34da6a3ce929d0e0e4736", id: "00f067aa0ba902b8", parent_id: "", name: "GET /", request: true, ok: true, started_at_ns: 5_000, micros: 2 }) else { fail std.NotFound {} }
+    assert first.kind is .Server && first.parent_span_id is .None && !first.parent_is_remote && first.status == otel.SpanStatus.unset()
+    let zero = span_data(tarva.Span { trace_id: "00000000000000000000000000000000", id: "00f067aa0ba902b8", parent_id: "", name: "GET /", request: true, ok: true, started_at_ns: 5_000, micros: 2 })
+    assert zero is .None
 }
 
 test "a collector that is away loses the spans, not the app" {
