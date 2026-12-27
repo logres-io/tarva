@@ -1,0 +1,58 @@
+/// Files anyone may read, such as the scripts and styles that a build makes. For what users send, use
+/// [[Storage]] and [[download]].
+namespace tarva
+
+pub struct PublicFilesConfig {
+    /// The folder. Files that change its links while the app runs are not guarded against, so only you
+    /// should be able to write there.
+    pub root: str = "public",
+    /// Paths whose files never change under one name, as Vite's do. Browsers keep them for a year.
+    pub immutable: Vec<str> = ["/build/assets/"],
+    /// `Cache-Control` for the others. With "" a browser decides, and asks if the file has changed.
+    pub cache_control: str = "",
+    /// A larger file answers 413, since a file is read into memory. A range counts as its own size.
+    pub max_bytes: u64 = 16_777_216,
+}
+
+/// `APP_PUBLIC_DIR`, or `public` in the folder the app runs in.
+pub fn PublicFilesConfig.from_env() -> PublicFilesConfig needs { std.sys.Env } {
+    PublicFilesConfig { root: env("APP_PUBLIC_DIR", "public") }
+}
+
+/// Answers `GET` and `HEAD` with a file when no route matches, with `ETag`, ranges and 304s, and
+/// `index.html` for a folder. List it after [[StartSession]], so that a file starts no session. A
+/// path with a part that starts with a dot, such as `/.env`, is never served.
+pub layer PublicFiles(config: PublicFilesConfig): http.App needs { http.App, std.sys.Fs } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if public_file(config, req) is .Some(file) { return file }
+        http.App.handle(mut req)
+    }
+}
+
+priv fn public_file(config: PublicFilesConfig, req: http.Request) -> Option<http.Response> needs { std.sys.Fs } {
+    if req.match_status != 404 || !(req.method() is .Get || req.method() is .Head) { return .None }
+    let path = std.bytes.to_str(req.path()) catch { std.Malformed { .. } => return .None }
+    if has_hidden_part(path) { return .None }
+    let cache = config.cache_control.clone()
+    for prefix in config.immutable { if path.starts_with(prefix) { cache = "public, max-age=31536000, immutable" } }
+    let options = http.FileOptions {
+        cache_control: if cache == "" { .None } else { .Some(cache) },
+        symlinks: .WithinRoot,
+        redirect_trailing_slash: false,
+        max_buffered_bytes: config.max_bytes,
+    }
+    let res = http.serve_file(std.path.OsPath.from_str(config.root), path, req, options)
+    if res.status == 404 { .None } else { .Some(res) }
+}
+
+/// True as well for a part that does not decode, or that hides a slash.
+priv fn has_hidden_part(path: str) -> bool {
+    for part in path.split("/") {
+        let name = ""
+        std.url.decode_segment(part, mut name) catch { std.Malformed { .. } => return true }
+        if name.starts_with(".") || name.contains("/") || name.contains("\\") { return true }
+    }
+    false
+}

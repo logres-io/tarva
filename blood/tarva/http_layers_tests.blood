@@ -1,0 +1,119 @@
+namespace tarva
+
+@derive(http.Api)
+priv service Front {
+    @http.get(path: "/api/ping")
+    fn ping() -> str
+    @http.post(path: "/api/ping")
+    fn pong() -> str fails { http.Answered }
+    @http.get(path: "/framed")
+    fn framed() -> http.Response
+}
+
+priv layer FrontLive: Front {
+    fn ping() -> str { "pong" }
+    fn pong() -> str fails { http.Answered } { fail abort(422, "No") }
+    fn framed() -> http.Response { http.Response.text(200, "ok").with_header("X-Frame-Options", "DENY") }
+}
+
+priv const APP: str = "Origin: https://app.example.com\r\n"
+priv const EVIL: str = "Origin: https://evil.example\r\n"
+priv const ASKS: str = "Access-Control-Request-Method: POST\r\nAccess-Control-Request-Headers: x-csrf-token\r\n"
+
+test "a listed site may read answers and errors, and no other one" {
+    let config = CorsConfig { origins: ["https://app.example.com"], paths: ["api/*"], credentials: true, exposed_headers: "X-Total", max_age_secs: 600 }
+    provide { FrontLive, Front.Http.App, JsonErrors, HandleCors(config) } {
+        let read = http.call(.Get, "/api/ping", APP)
+        assert read.status == 200 && read.header("Access-Control-Allow-Origin") == .Some("https://app.example.com")
+        assert read.header("Access-Control-Allow-Credentials") == .Some("true") && read.header("Access-Control-Expose-Headers") == .Some("X-Total")
+        assert read.header("Vary") == .Some("Origin")
+        let refused = http.call(.Post, "/api/ping", APP)
+        assert refused.status == 422 && refused.header("Access-Control-Allow-Origin") == .Some("https://app.example.com")
+
+        let preflight = http.call(.Options, "/api/ping", "$APP$ASKS")
+        assert preflight.status == 204 && preflight.header("Access-Control-Allow-Headers") == .Some("x-csrf-token")
+        assert preflight.header("Access-Control-Max-Age") == .Some("600") && (preflight.header("Access-Control-Allow-Methods") ?? "").contains("DELETE")
+
+        for near in [EVIL, "Origin: https://app.example.com.evil.example\r\n", "Origin: http://app.example.com\r\n", "Origin: null\r\n"] {
+            let other = http.call(.Get, "/api/ping", near)
+            assert other.status == 200 && other.header("Access-Control-Allow-Origin") is .None && other.header("Access-Control-Expose-Headers") is .None
+            assert other.header("Vary") == .Some("Origin")
+            assert http.call(.Options, "/api/ping", "$near$ASKS").header("Access-Control-Allow-Origin") is .None
+        }
+        assert http.call(.Get, "/framed", APP).header("Access-Control-Allow-Origin") is .None
+    }
+}
+
+test "every site is allowed with a star, but never with the user's cookies" {
+    provide { FrontLive, Front.Http.App, HandleCors(CorsConfig { origins: ["*"] }) } {
+        assert http.call(.Get, "/api/ping", EVIL).header("Access-Control-Allow-Origin") == .Some("*")
+        // Not a preflight: the app answers it.
+        assert http.call(.Options, "/api/ping", EVIL).status != 204
+    }
+    provide { FrontLive, Front.Http.App, HandleCors(CorsConfig { origins: ["*"], credentials: true }) } {
+        assert http.call(.Get, "/api/ping", EVIL).header("Access-Control-Allow-Origin") is .None
+    }
+    provide { FrontLive, Front.Http.App, HandleCors(CorsConfig {}) } {
+        assert http.call(.Get, "/api/ping", EVIL).header("Access-Control-Allow-Origin") is .None
+    }
+}
+
+test "security headers are added, and a route keeps its own" {
+    provide { FrontLive, Front.Http.App, JsonErrors, SecurityHeaders(SecurityHeadersConfig { content_security_policy: "default-src 'self'" }) } {
+        for path in ["/api/ping", "/nowhere"] {
+            let res = http.call(.Get, path)
+            assert res.header("X-Content-Type-Options") == .Some("nosniff") && res.header("X-Frame-Options") == .Some("SAMEORIGIN")
+            assert res.header("Referrer-Policy") == .Some("strict-origin-when-cross-origin")
+            assert res.header("Content-Security-Policy") == .Some("default-src 'self'") && res.header("Strict-Transport-Security") is .None
+        }
+        assert http.call(.Get, "/framed").header("X-Frame-Options") == .Some("DENY")
+    }
+}
+
+priv fn file_text(res: http.Response) -> str {
+    match res.body { .Text(t) => t.clone(), .Bytes(b) => std.bytes.to_str(b) ?? "", _ => "" }
+}
+
+priv fn public_contract(root: str) needs { std.sys.Fs, http.App } fails { std.sys.IoError } {
+    let script = http.call(.Get, "/build/assets/app-1a2b.js")
+    assert script.status == 200 && file_text(script) == "let a = 1" && script.content_type.starts_with("text/javascript")
+    assert script.header("Cache-Control") == .Some("public, max-age=31536000, immutable") && script.header("X-Content-Type-Options") == .Some("nosniff")
+    let etag = script.header("ETag") ?? ""
+    assert etag != "" && http.call(.Get, "/build/assets/app-1a2b.js", "If-None-Match: $etag\r\n").status == 304
+    let part = http.call(.Get, "/build/assets/app-1a2b.js", "Range: bytes=0-2\r\n")
+    assert part.status == 206 && file_text(part) == "let"
+    let head = http.call(.Head, "/build/assets/app-1a2b.js")
+    assert head.status == 200 && file_text(head) == ""
+
+    let style = http.call(.Get, "/my%20style.css")
+    assert style.status == 200 && style.content_type.starts_with("text/css") && style.header("Cache-Control") is .None
+    assert file_text(http.call(.Get, "/help")) == "<p>Help</p>" && file_text(http.call(.Get, "/help/")) == "<p>Help</p>"
+    // A route wins over a file of the same name, whatever its method.
+    assert file_text(http.call(.Get, "/api/ping")).contains("pong")
+    assert http.call(.Delete, "/api/ping").status == 405 && http.call(.Post, "/my%20style.css").status == 404
+
+    for path in ["/", "/nowhere", "/build", "/.env", "/%2eenv", "/build/.vite/manifest.json", "/../secret.txt", "/%2e%2e/secret.txt", "/..%2fsecret.txt", "/build/..%5c..%5csecret.txt", "/link.txt", "/my%20style.css/", "/a%00b", "/%zz"] {
+        let res = http.call(.Get, path)
+        assert res.status == 404 || res.status == 400
+        assert !file_text(res).contains("hidden")
+    }
+    std.sys.write_text("$root/public/big.txt", std.text.repeat("x", 101))?
+    assert http.call(.Get, "/big.txt").status == 413
+}
+
+test "public files are served when no route matches, and nothing outside or hidden is" {
+    provide { std.sys.Host } {
+        let root = "${env("TMPDIR", "/tmp")}/tarva-public-${std.sys.Clock.wall().ns}"
+        defer { std.sys.Fs.remove_tree(root) ?? () }
+        for folder in ["build/assets", "build/.vite", "help", "api"] { std.sys.Fs.make_dir_all("$root/public/$folder")? }
+        std.sys.write_text("$root/secret.txt", "hidden")?
+        std.sys.write_text("$root/public/.env", "hidden")?
+        std.sys.write_text("$root/public/api/ping", "a file")?
+        std.sys.write_text("$root/public/build/.vite/manifest.json", "hidden")?
+        std.sys.write_text("$root/public/build/assets/app-1a2b.js", "let a = 1")?
+        std.sys.write_text("$root/public/my style.css", "p {}")?
+        std.sys.write_text("$root/public/help/index.html", "<p>Help</p>")?
+        std.sys.Fs.symlink("$root/secret.txt", "$root/public/link.txt")?
+        provide { FrontLive, Front.Http.App, JsonErrors, PublicFiles(PublicFilesConfig { root: "$root/public", max_bytes: 100 }) } { public_contract(root)? }
+    }
+}

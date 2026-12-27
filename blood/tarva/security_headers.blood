@@ -1,0 +1,32 @@
+/// Headers that turn on protections in the browser.
+namespace tarva
+
+pub struct SecurityHeadersConfig {
+    /// Which pages may show this one in a frame.
+    pub frame_options: str = "SAMEORIGIN",
+    pub referrer_policy: str = "strict-origin-when-cross-origin",
+    /// `Strict-Transport-Security`, such as `max-age=31536000`. Browsers then refuse plain HTTP for
+    /// that long, so set it only once HTTPS works for good.
+    pub hsts: str = "",
+    pub content_security_policy: str = "",
+}
+
+/// Adds the headers in `config` that are not "", and `X-Content-Type-Options: nosniff`. A route that
+/// sets one of them itself keeps its own.
+pub layer SecurityHeaders(config: SecurityHeadersConfig): http.App needs { http.App } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        let res = http.App.handle(mut req)
+        res = with_default(res, "X-Content-Type-Options", "nosniff")
+        res = with_default(res, "X-Frame-Options", config.frame_options)
+        res = with_default(res, "Referrer-Policy", config.referrer_policy)
+        res = with_default(res, "Strict-Transport-Security", config.hsts)
+        with_default(res, "Content-Security-Policy", config.content_security_policy)
+    }
+}
+
+priv fn with_default(move res: http.Response, name: str, value: str) -> http.Response {
+    if value == "" || res.header(name) is .Some(_) { return res }
+    res.with_header(name, value)
+}

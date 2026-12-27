@@ -1,5 +1,5 @@
 /// The app and its console commands. Settings: `DATABASE_PATH`, `HTTP_HOST`, `HTTP_PORT`,
-/// `LOG_REQUESTS`, `SESSION_*`, and `MAIL_HOST`, `MAIL_PORT`,
+/// `APP_PUBLIC_DIR`, `SESSION_*`, and `MAIL_HOST`, `MAIL_PORT`,
 /// `MAIL_ENCRYPTION`, `MAIL_USERNAME`, `MAIL_PASSWORD` and `MAIL_FROM_ADDRESS`. SQLite allows
 /// one writer, so there is one worker.
 namespace notes
@@ -38,11 +38,11 @@ priv fn run(path: str) needs {
 }
 
 priv fn serve() needs {
-    sql.Db, std.Log, std.sys.Clock, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.sys.Stdio,
+    sql.Db, std.Log, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.sys.Stdio,
 } fails { Stopped } {
     let config = tarva.ServerConfig.from_env()
     let session = tarva.SessionConfig.from_env()
-    provide { tarva.DatabaseSession(session), WebLive, Web.Http.App, tarva.VerifyCsrf(session), tarva.StartSession(session), tarva.JsonErrors, tarva.ErrorPage.Plain, tarva.HtmlErrors, tarva.RequestLog } {
+    provide { tarva.DatabaseSession(session), WebLive, Web.Http.App, tarva.VerifyCsrf(session), tarva.StartSession(session), tarva.JsonErrors, tarva.ErrorPage.Plain, tarva.HtmlErrors, tarva.PublicFiles(tarva.PublicFilesConfig.from_env()), tarva.SecurityHeaders(tarva.SecurityHeadersConfig {}), tarva.RequestLog } {
         std.sys.Stdio.eprintln("Listening on http://localhost:${config.port}")
         try { tarva.serve(config)? } catch {
             std.sys.IoError { kind, .. } => fail Stopped { reason: "cannot serve on port ${config.port}: $kind" },

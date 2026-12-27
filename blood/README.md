@@ -52,6 +52,9 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.Http.App, tarva.JsonErrors, tarva.Re
 | Routes and controllers | A `service` with `@derive(http.Api)`, and a `layer` that implements it |
 | Middleware | A layer that wraps `http.App`. The last one listed is the outermost |
 | `abort(404)`, exceptions | `fail tarva.not_found()`, `fail tarva.abort(status, message)` |
+| CORS | `tarva.HandleCors(tarva.CorsConfig.from_env())`, with the `CORS_*` variables of the other ports, but exact origins only: no patterns |
+| Public files | `tarva.PublicFiles(tarva.PublicFilesConfig.from_env())` serves `public/`, or `APP_PUBLIC_DIR`, when no route matches |
+| Security headers | `tarva.SecurityHeaders(tarva.SecurityHeadersConfig {})`; HSTS and a content security policy are yours to set |
 | Error pages | The `JsonErrors`, `ErrorPage.Plain` and `HtmlErrors` layers: a page for browsers, JSON for others |
 | Models | `@derive(sql.Table)`, plus `find_or_fail`, `get`, `first`, `count`, `paginate`, `create`, `update`, `delete` |
 | Timestamps, soft deletes | Filled and followed when the model has `created_at`, `updated_at` or `deleted_at` |
@@ -136,5 +139,5 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.Http.App, tarva.JsonErrors, tarva.Re
   ten times a second while anyone listens. An event from a transaction open for over 30 seconds can
   be lost, and a browser can catch up on the last hour, 500 events at most.
 - **A stream stays open after a logout**, until the page closes: access is checked when it starts.
-- **Nothing here serves Inertia's built scripts**: put them
-  behind a web server or CDN. Metrics are counted for each process.
+- **A public file is read into memory for each request**, up to 16 MB, so put a busy site's files behind a CDN.
+- Metrics are counted for each process.
