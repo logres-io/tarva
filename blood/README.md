@@ -52,6 +52,7 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.Http.App, tarva.JsonErrors, tarva.Re
 | Routes and controllers | A `service` with `@derive(http.Api)`, and a `layer` that implements it |
 | Middleware | A layer that wraps `http.App`. The last one listed is the outermost |
 | `abort(404)`, exceptions | `fail tarva.not_found()`, `fail tarva.abort(status, message)` |
+| Maintenance mode | `down --retry=60 --secret=... --except=/up` and `up`, with the `tarva.MaintenanceMode(config)` layer after `StartSession` |
 | CORS | `tarva.HandleCors(tarva.CorsConfig.from_env())`, with the `CORS_*` variables of the other ports, but exact origins only: no patterns |
 | Public files | `tarva.PublicFiles(tarva.PublicFilesConfig.from_env())` serves `public/`, or `APP_PUBLIC_DIR`, when no route matches |
 | Security headers | `tarva.SecurityHeaders(tarva.SecurityHeadersConfig {})`; HSTS and a content security policy are yours to set |

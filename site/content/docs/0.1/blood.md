@@ -27,6 +27,7 @@ The project is a small notes app: pages, forms, a login, a queue, a schedule and
 | `tarva make:migration add_slug_to_tags_table` | Writes a migration to fill in |
 | `tarva migrate`, `tarva db:seed` | Updates the database, or adds data for development |
 | `tarva route:list` | Prints the routes |
+| `tarva down`, `tarva up` | Closes the app to visitors, and opens it again |
 | `tarva queue:work`, `tarva schedule:work` | Runs jobs, or queues the scheduled ones, until you stop it |
 | `tarva skills:install` | Updates the guide for coding agents in `.agents/skills/tarva/` |
 | `tarva build` | Builds one executable, which takes the same commands: `dist/my-app queue:work` |
@@ -87,6 +88,28 @@ provide {
 `HandleCors` allows nobody until `CORS_ALLOWED_ORIGINS` lists sites, such as `https://app.example.com,https://admin.example.com`. The other settings are `CORS_PATHS` (such as `api/*`), `CORS_ALLOWED_METHODS`, `CORS_ALLOWED_HEADERS`, `CORS_EXPOSED_HEADERS`, `CORS_SUPPORTS_CREDENTIALS` and `CORS_MAX_AGE`. Unlike in the other ports, origins are compared exactly, and `*` together with credentials allows nobody.
 
 `SecurityHeaders` sends `X-Content-Type-Options`, `X-Frame-Options` and `Referrer-Policy`, and `Strict-Transport-Security` and `Content-Security-Policy` when you set them. A route that sets one of these itself keeps its own.
+
+## Maintenance Mode
+
+`down` answers every request with a 503 until `up`, and both work while the database is away. On a server, run them with the built app, in the folder it serves from:
+
+```sh
+dist/my-app down --retry=60 --secret=let-me-in-42 --except=/up,/webhooks/*
+dist/my-app migrate
+dist/my-app up
+```
+
+`--retry` sets `Retry-After`, `--except` lists paths that stay open, and opening `/let-me-in-42` lets that browser in for 12 hours. The page is your `ErrorPage`, and files in `public/` are still served. Requests are refused by the running server, so nothing restarts. Queue workers and the schedule keep going: stop them yourself if the migration needs it.
+
+The app is down while the file `storage/framework/down` exists, or the one `MAINTENANCE_FILE` names. Each server has its own, so run `down` on all of them. In a project older than this, add the layer after `tarva.StartSession` and call `tarva.maintenance_command` before `main.blood` opens the database:
+
+```blood
+tarva.StartSession(session), tarva.MaintenanceMode(tarva.MaintenanceConfig.from_env()), tarva.JsonErrors,
+```
+
+```blood
+if tarva.maintenance_command(tarva.command()) catch { e => fail Stopped { reason: e.reason.clone() } } { return }
+```
 
 ## Models and Relations
 

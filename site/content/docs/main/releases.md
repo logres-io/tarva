@@ -5,6 +5,9 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
+### Maintenance Mode (Blood)
+- `down` answers every request with a 503 until `up`, with `--retry`, `--secret` and `--except`. New projects have it; in an older one, add the layer and the call. See [Blood](../blood/).
+
 ### File Uploads (Blood)
 - `Input.form` reads `multipart/form-data`. `required_file`, `optional_file` and `files` check the type by what a file holds, and `file.store(folder)` saves it under a random name. `Browser.upload` sends files in tests. See [Blood](../blood/).
 
