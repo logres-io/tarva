@@ -37,24 +37,58 @@ pub fn Browser.submit(mut b: Browser, path: str, fields: [(str, str)]) -> http.R
     b.send(.Post, path, "application/x-www-form-urlencoded", body)
 }
 
+/// Sends a form with files, as a page with `enctype="multipart/form-data"` would. Make the files with
+/// [[UploadedFile.fake]].
+pub fn Browser.upload(mut b: Browser, path: str, fields: [(str, str)], files: [UploadedFile]) -> http.Response needs { http.App } {
+    let body: Vec<u8> = []
+    for (name, value): (str, str) in fields { body.push_str("--tarva-test\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n") }
+    for file in files {
+        body.push_str("--tarva-test\r\nContent-Disposition: form-data; name=\"${file.field}\"; filename=\"${file.name}\"\r\n\r\n")
+        body.push_bytes(file.bytes)
+        body.push_str("\r\n")
+    }
+    body.push_str("--tarva-test--\r\n")
+    let req = http.TestReq.post(path).header("Content-Type", "multipart/form-data; boundary=tarva-test").body_bytes(body)
+    if b.last_token.len() > 0 { req = req.header("X-CSRF-TOKEN", b.last_token) }
+    let cookies = b.cookie_line()
+    if cookies.len() > 0 { req = req.header("Cookie", cookies) }
+    let got = http.call_req(req)
+    let res = http.Response.bytes(got.status, got.body.clone())
+    for (name, value): (str, str) in got.headers {
+        if name.eq_ignore_ascii_case("content-type") { res = res.with_content_type(value) } else { res = res.with_added_header(name, value) }
+    }
+    if (try std.bytes.to_str(got.body)) is .Ok(text) { res.body = .Text(text) }
+    b.keep_cookies(res)
+    res
+}
+
 /// Any request at all. Redirects are not followed.
 pub fn Browser.send(mut b: Browser, method: http.Method, path: str, content_type: str, body: str) -> http.Response needs { http.App } {
-    let cookies = ""
-    for (name, value): (str, str) in b.cookies.entries() {
-        if cookies.len() > 0 { cookies.push("; ") }
-        cookies.push("$name=$value")
-    }
+    let cookies = b.cookie_line()
     let headers = ""
     if b.last_token.len() > 0 { headers.push("X-CSRF-TOKEN: ${b.last_token}\r\n") }
     if cookies.len() > 0 { headers.push("Cookie: $cookies\r\n") }
     if content_type.len() > 0 { headers.push("Content-Type: $content_type\r\n") }
     let res = http.call(method, path, headers, body)
+    b.keep_cookies(res)
+    res
+}
+
+priv fn Browser.cookie_line(b: Browser) -> str {
+    let cookies = ""
+    for (name, value): (str, str) in b.cookies.entries() {
+        if cookies.len() > 0 { cookies.push("; ") }
+        cookies.push("$name=$value")
+    }
+    cookies
+}
+
+priv fn Browser.keep_cookies(mut b: Browser, res: http.Response) {
     for line in res.headers.split("\r\n") {
         let .Some((name, value)) = cookie_set(line) else { continue }
         if name == "XSRF-TOKEN" { b.last_token = value.clone() }
         b.cookies.insert(name.clone(), value.clone())
     }
-    res
 }
 
 /// The name and value in a `Set-Cookie` line.

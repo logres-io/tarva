@@ -129,6 +129,36 @@ fn store(body: [u8]) -> str needs { tarva.Session } fails { http.Answered } {
 }
 ```
 
+## File Uploads
+
+`Input.form` reads forms with files too. Give the page's form `enctype="multipart/form-data"`, and its route a `max_body`, since a route takes 1 MB unless it says otherwise:
+
+```blood
+@http.post(path: "/avatar", max_body: 5_000_000)
+@http.raw_body(body)
+fn store(body: [u8]) -> http.Response fails { http.Answered }
+```
+
+```blood
+fn store(body: [u8]) -> http.Response fails { http.Answered } {
+    let input = tarva.Input.form(body)?
+    let avatar = input.required_file("avatar", tarva.FileRules { types: ["png", "jpg"], max_bytes: 2_000_000 })
+    input.validate_or_back("/profile")?
+    let path = avatar.store("avatars")? // avatars/5f0c….png, in tarva.Storage
+    ...
+}
+```
+
+`optional_file` gives `.None` when nothing was sent, and `files(field, max, rules)` reads an input with `multiple`. The type comes from what the file holds, not from its name or what the browser said, and so does the extension that `store` uses. Show `avatar.name` to people, but do not use it as a path. A larger body than `max_body` answers 413 before your route runs. The file stays in memory until the request ends.
+
+Send a file back with `tarva.download(path)`, which makes browsers save it. Do not show a user's `svg` or `html` file inside your site: it can run scripts there.
+
+In a test, `Browser.upload` sends the form:
+
+```blood
+let res = b.upload("/avatar", [("caption", "Me")], [tarva.UploadedFile.fake("avatar", "me.png")])
+```
+
 ## Accounts
 
 `tarva.hash_password`, `check_password`, `login`, `logout` and `require_user` cover a password login. The rest builds on them:

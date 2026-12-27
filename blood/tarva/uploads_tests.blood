@@ -1,0 +1,118 @@
+namespace tarva
+
+@derive(http.Api)
+priv service Avatars {
+    @http.post(path: "/avatars", max_body: 3_000_000)
+    @http.raw_body(body)
+    fn store(body: [u8]) -> str fails { http.Answered }
+
+    @http.post(path: "/small")
+    @http.raw_body(body)
+    fn small(body: [u8]) -> str
+}
+
+priv layer AvatarsLive: Avatars needs { Storage, std.sys.Random, std.Log } {
+    fn store(body: [u8]) -> str fails { http.Answered } {
+        let input = Input.form(body)?
+        let name = input.required_str("name", 20)
+        let file = input.required_file("avatar", FileRules { types: ["png", "jpeg"], max_bytes: 2_000_000 })
+        input.validate()?
+        "$name ${file.store("avatars")?}"
+    }
+
+    fn small(body: [u8]) -> str { "${body.len}" }
+}
+
+test "an upload is checked, stored under a random name, and needs the token" {
+    provide { std.sys.Host, std.Log.Null, sql.sqlite.Memory } {
+        let config = SessionConfig {}
+        let root = "${env("TMPDIR", "/tmp")}/tarva-uploads-${std.sys.Clock.wall().ns}"
+        defer { std.sys.Fs.remove_tree(root) ?? () }
+        provide { Storage.Local(root), DatabaseSession(config), AvatarsLive, Avatars.Http.App, VerifyCsrf(config), StartSession(config), JsonErrors } {
+            create_session_table()?
+            let b = Browser.acting_as(7)?
+            let photo = UploadedFile.fake("avatar", "../../me.html", 0)
+            photo.bytes = UploadedFile.fake("avatar", "x.png", 1_500_000).bytes.clone()
+            let saved = b.upload("/avatars", [("name", "Ann")], [photo.clone()])
+            assert saved.status == 200
+            let paths = Storage.files("")?
+            assert paths.len() == 1 && paths[0].starts_with("avatars/") && paths[0].ends_with(".png") && paths[0].len() == 52
+            assert body_text(saved).contains(paths[0]) && Storage.read(paths[0])? == .Some(photo.bytes.clone())
+
+            let pdf = b.upload("/avatars", [("name", "Ann")], [UploadedFile.fake("avatar", "me.png.pdf")])
+            assert pdf.status == 422 && body_text(pdf).contains("The avatar field must be a file of type: png, jpeg.")
+            let none = b.upload("/avatars", [], [])
+            assert none.status == 422 && body_text(none).contains("The avatar field is required.") && body_text(none).contains("The name field is required.")
+            assert body_text(b.upload("/avatars", [("name", "Ann")], [UploadedFile.fake("avatar", "me.jpg", 2_000_001)])).contains("must not be greater than 2000000 bytes")
+            assert b.upload("/avatars", [("name", "Ann")], [UploadedFile.fake("avatar", "me.jpg", 3_000_001)]).status == 413
+            assert b.upload("/small", [], [UploadedFile.fake("f", "a.txt", 1_100_000)]).status == 413
+
+            let token = b.last_token.clone()
+            b.forget_token()
+            assert b.upload("/avatars", [("name", "Ann")], [photo.clone()]).status == 419
+            b.forget_token()
+            assert b.upload("/avatars", [("_token", "guess")], [photo.clone()]).status == 419
+            b.forget_token()
+            assert b.upload("/avatars", [("name", "Ann"), ("_token", token)], [photo.clone()]).status == 200
+            assert Storage.files("")?.len() == 2
+        }
+    }
+}
+
+/// A body with the parts between `--B` lines.
+priv fn body_with(parts: [str]) -> str {
+    let out = ""
+    for part in parts { out.push("--B\r\nContent-Disposition: form-data; $part\r\n") }
+    out.push("--B--\r\n")
+    out
+}
+
+test "the names and bytes of files are read exactly" {
+    let input = Input.form(body_with([
+        "name=\"text\"\r\n\r\nfirst",
+        "name=\"text\"\r\n\r\nsecond\r\n--Bee\r\n",
+        "name=\"empty\"\r\n\r\n",
+        "name=\"doc\"; filename=\"\"\r\nContent-Type: application/octet-stream\r\n\r\n",
+        "name=\"doc\"; filename=\"a; name=x; \\\"q\\\".csv\"\r\nContent-Type: image/png\r\n\r\na,b\r\n",
+        "filename=\"C:\\\\dir\\\\b%22.pdf\"; NAME=doc\r\n\r\n%PDF-1.4",
+    ]))?
+    assert input.required_str("text") == "second\r\n--Bee" && !input.filled("empty")
+    let docs = input.files("doc", 2)
+    assert docs.len() == 2 && !input.has_error("doc")
+    assert docs[0].name == "a; name=x; \"q\".csv" && docs[0].mime() == "text/plain" && docs[0].extension() == "csv"
+    assert std.bytes.to_str(docs[0].bytes)? == "a,b\r\n"
+    assert docs[1].name == "b\".pdf" && docs[1].extension() == "pdf"
+    assert input.optional_file("missing") is .None && !input.has_error("missing")
+    let _ = input.files("doc", 1)
+    assert input.has_error("doc")
+}
+
+test "the type comes from what a file holds" {
+    for (name, holds, extension) in [("a.png", "<script>", "html"), ("a.png", " <svg xmlns='x'>", "svg"), ("a.html", "hello", "txt"), ("a.exe", "\u{0}\u{1}\u{2}", "bin"), ("a.docx", "PK\u{3}\u{4}", "docx"), ("a.php", "PK\u{3}\u{4}", "zip"), ("json", "{}", "txt"), ("a.JSON", "{}", "json")] {
+        let raw: [u8] = holds
+        let file = UploadedFile { field: "f", name: name.clone(), bytes: [] }
+        for x in raw { file.bytes.push(x) }
+        assert file.extension() == extension
+    }
+    for name in ["a.png", "a.jpg", "a.gif", "a.webp", "a.pdf", "a.zip", "a.docx", "a.csv"] { assert name == "a.${UploadedFile.fake("f", name).extension()}" }
+}
+
+test "a body that is cut short or malformed is refused, and never stops the server" {
+    let good = body_with(["name=\"a\"\r\n\r\n1", "name=\"f\"; filename=\"x\"\r\n\r\nabc"])
+    assert (try Input.form(good)) is .Ok(_)
+    // The last line break is not needed.
+    for n in 4..good.len() - 4 {
+        if n > 4 { assert (try Input.form(good[0..n])) is .Err(_) }
+    }
+    for bad in [
+        "--\r\n", "--B\r\n", "--B\r\n\r\n", "--B\r\n\r\n\r\n--B--", "--B\r\nX: y\r\n\r\n1\r\n--B--",
+        body_with(["filename=\"x\"\r\n\r\n1"]), body_with(["name=\"a\r\n\r\n1"]), body_with(["name=\"a\\\"\r\n\r\n1"]), body_with(["name\r\n\r\n1"]),
+        "--${std.text.repeat("B", 71)}\r\nContent-Disposition: form-data; name=a\r\n\r\n1\r\n--${std.text.repeat("B", 71)}--",
+    ] { assert (try Input.form(bad)) is .Err(_) }
+    let many: Vec<str> = []
+    for _ in 0..1001 { many.push("name=\"a\"\r\n\r\n1") }
+    assert (try Input.form(body_with(many))) is .Err(_)
+    // The other kind of form may start the same way.
+    let plain = Input.form("--a=1&b=2")?
+    assert plain.required_str("b") == "2"
+}

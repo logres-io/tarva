@@ -39,6 +39,10 @@ memory: `blood` prints a fix for most errors, and Blood changes between versions
   `input.validate()?` (422) or `input.validate_or_back("/path")?`. A `tarva.FormRequest` also decides
   who may send it.
 - Check permission on every route that takes an id: `tarva.authorize(owns(user_id, note))?`.
+- File uploads: give the page's form `enctype="multipart/form-data"` and its route `max_body: 5_000_000` (the default is
+  1 MB). Read with `input.required_file("avatar", tarva.FileRules { types: ["png", "jpg"], max_bytes: 2_000_000 })` or
+  `optional_file` or `files`, validate, then keep the path that `file.store("avatars")?` gives. Never build a path from
+  `file.name`. In tests, `b.upload(path, fields, [tarva.UploadedFile.fake("avatar", "me.png")])`.
 - Files in `public/` are served when no route matches (`tarva.PublicFiles`), so put built scripts and styles there, and
   never what users send: that goes in `tarva.Storage`. Let other sites' pages call the app with
   `tarva.HandleCors(tarva.CorsConfig.from_env())` after `tarva.HtmlErrors`; `CORS_ALLOWED_ORIGINS` lists them. Set a content

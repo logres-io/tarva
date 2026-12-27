@@ -5,6 +5,9 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
+### File Uploads (Blood)
+- `Input.form` reads `multipart/form-data`. `required_file`, `optional_file` and `files` check the type by what a file holds, and `file.store(folder)` saves it under a random name. `Browser.upload` sends files in tests. See [Blood](../blood/).
+
 ### Public Files, CORS and Security Headers (Blood)
 - `PublicFiles` serves the `public` folder, `HandleCors` lets pages on other sites call the app, and `SecurityHeaders` turns on protections in the browser. New projects have the first and the last; in an older one, add them after `tarva.HtmlErrors`. See [Blood](../blood/).
 

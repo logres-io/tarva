@@ -284,6 +284,7 @@ priv fn body_token(req: http.Request) -> Option<str> {
         let text = std.bytes.to_str(req.body_bytes()) ?? ""
         return http.Form.get_cloned(http.Form.parse(text), "_token")
     }
+    if is_multipart(req.body_bytes()) { return multipart_field(req.body_bytes(), "_token") }
     let value: Option<std.json.Value> = try std.json.Value.parse_bytes(req.body_bytes())
     let .Some(body) = value else { return .None }
     let .Some(token) = body.get_view("_token") else { return .None }

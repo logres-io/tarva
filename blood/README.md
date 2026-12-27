@@ -70,6 +70,7 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.Http.App, tarva.JsonErrors, tarva.Re
 | Guarded route groups | `@http.mount` a second service, and call `tarva.require_login` first |
 | Policies | A function of the user and the model, with `tarva.authorize(owns(user_id, note))?` (403) |
 | Forms | `tarva.Input.form`, `validate_or_back(path)`, `old(field)`, `field_error(field)`, `csrf_field` |
+| File uploads | `Input.form` reads them: `input.required_file(field, rules)`, `optional_file`, `files(field, max, rules)`, then `file.store(folder)`. `max_body` on the route raises its 1 MB limit |
 | Views | Blood's `html.Buffer`, which escapes text and attributes |
 | Migrations | `tarva.migrate` with a list of `sql.Migration`; it also creates this package's tables |
 | Mail | `tarva.Mailer.send`, text with an optional HTML part, with a `Mailer.Ses`, `Mailer.Smtp` (STARTTLS or TLS, with a login) or `Mailer.Log` layer |
@@ -140,4 +141,5 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.Http.App, tarva.JsonErrors, tarva.Re
   be lost, and a browser can catch up on the last hour, 500 events at most.
 - **A stream stays open after a logout**, until the page closes: access is checked when it starts.
 - **A public file is read into memory for each request**, up to 16 MB, so put a busy site's files behind a CDN.
+- **An uploaded file is in memory until its request ends**, so set `max_body` no higher than you need.
 - Metrics are counted for each process.
