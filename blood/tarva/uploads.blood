@@ -1,0 +1,218 @@
+/// Files sent in a form with `enctype="multipart/form-data"`. [[Input.form]] reads both kinds of form,
+/// so these work beside the other rules. A route takes bodies of up to 1 MB unless it says otherwise:
+/// `@http.post(path: "/avatar", max_body: 5_000_000)`. The whole body is in memory meanwhile.
+namespace tarva
+
+pub struct UploadedFile {
+    pub field: str,
+    /// What the browser called the file, without any folder. Show it, but do not use it as a path.
+    pub name: str,
+    pub bytes: Vec<u8>,
+}
+
+pub struct FileRules {
+    /// Extensions such as `["png", "jpg", "pdf"]`, compared with what the file holds. Empty is any.
+    pub types: Vec<str> = [],
+    /// 0 is no limit of its own.
+    pub max_bytes: u64 = 0,
+}
+
+/// The media type found in the bytes, whatever the browser said it was.
+pub fn UploadedFile.mime(file: UploadedFile) -> str {
+    std.mime.sniff_with(file.bytes, std.mime.SniffOptions { scriptable: true }).clone()
+}
+
+/// The extension that fits what the file holds, or `bin`. The browser's name only decides between types
+/// that hold the same thing: `csv`, `json`, `md` and `txt` are text, and Office files are zips.
+pub fn UploadedFile.extension(file: UploadedFile) -> str {
+    let mime = file.mime()
+    for (known, extension): (str, str) in EXTENSIONS { if known == mime { return extension.clone() } }
+    let claimed = claimed_extension(file.name)
+    if mime == "text/plain" { return if listed(["csv", "json", "md"], claimed) { claimed } else { "txt" } }
+    if mime == "application/zip" { return if listed(["docx", "xlsx", "pptx", "odt", "ods", "odp", "epub"], claimed) { claimed } else { "zip" } }
+    "bin"
+}
+
+priv const EXTENSIONS: [(str, str); 16] = [
+    ("image/png", "png"), ("image/jpeg", "jpg"), ("image/gif", "gif"), ("image/webp", "webp"), ("image/bmp", "bmp"), ("image/avif", "avif"),
+    ("image/svg+xml", "svg"), ("text/html", "html"), ("text/xml", "xml"), ("application/pdf", "pdf"), ("application/gzip", "gz"),
+    ("video/mp4", "mp4"), ("video/webm", "webm"), ("audio/mpeg", "mp3"), ("audio/wav", "wav"), ("application/ogg", "ogg"),
+]
+
+/// Saves the file in `folder` under a random name, and gives its path: keep that in your table.
+pub fn UploadedFile.store(file: UploadedFile, folder: str) -> str needs { Storage, std.sys.Random, std.Log } fails { http.Answered } {
+    let path = "$folder/${std.enc.hex_str(random_bytes(20)?)}.${file.extension()}"
+    Storage.put(path, file.bytes)?
+    path
+}
+
+/// The file sent as `field`. An error is recorded, and an empty file returned, when there is none or it
+/// breaks `rules`.
+pub fn Input.required_file(mut input: Input, field: str, rules: FileRules = FileRules {}) -> UploadedFile {
+    if input.optional_file(field, rules) is .Some(file) { return file }
+    if !input.has_error(field) { input.error(field, "The ${label(field)} field is required.") }
+    UploadedFile { field: field.clone(), name: "", bytes: [] }
+}
+
+/// Like [[Input.required_file]], but no file is `.None`.
+pub fn Input.optional_file(mut input: Input, field: str, rules: FileRules = FileRules {}) -> Option<UploadedFile> {
+    let found = input.files(field, 1, rules)
+    (try found.pop()).ok()
+}
+
+/// Every file sent as `field`, which is what `<input type="file" multiple>` does, up to `max` of them.
+pub fn Input.files(mut input: Input, field: str, max: u64, rules: FileRules = FileRules {}) -> Vec<UploadedFile> {
+    let out: Vec<UploadedFile> = []
+    for file in input.uploads { if file.field == field { out.push(file.clone()) } }
+    input.rule(field, out.len() <= max, if max == 1 { "must be one file." } else { "must not have more than $max files." })
+    for file in out {
+        if rules.types.len() > 0 && !fits_types(file, rules.types) { input.rule(field, false, "must be a file of type: ${std.text.join(rules.types, ", ")}.") }
+        input.rule(field, rules.max_bytes == 0 || file.bytes.len() <= rules.max_bytes, "must not be greater than ${rules.max_bytes} bytes.")
+    }
+    if input.has_error(field) { return [] }
+    out
+}
+
+priv fn fits_types(file: UploadedFile, types: [str]) -> bool {
+    let extension = file.extension()
+    for t in types { if t == extension || (t == "jpeg" && extension == "jpg") { return true } }
+    false
+}
+
+priv fn claimed_extension(name: str) -> str {
+    let parts = name.split(".")
+    if parts.len() < 2 { "" } else { std.text.lower(parts[parts.len() - 1]) }
+}
+
+/// The browser's name without folders or control characters.
+priv fn plain_name(sent: str) -> str {
+    let start: u64 = 0
+    for i in 0..sent.len() { if sent.byte(i) == '/' || sent.byte(i) == '\\' { start = i + 1 } }
+    let out = ""
+    for c in sent[start..sent.len()].chars() { if c >= ' ' && c != '\u{7f}' { out.push_char(c) } }
+    out
+}
+
+/// One part of a multipart body, its content as a range of the body.
+priv struct Part { name: str, filename: Option<str>, from: u64, to: u64 }
+
+priv const MAX_PARTS: u64 = 1000
+
+/// Whether `body` is a multipart form. Its first line is then `--` and the boundary, and the other kind of
+/// form has no line breaks.
+priv fn is_multipart(body: [u8]) -> bool {
+    body.len > 2 && body[0] == '-' && body[1] == '-' && std.bytes.find_byte(body, 0, body.len, '\r') < body.len
+}
+
+/// `.None` when the body is cut short or not well formed.
+priv fn multipart_parts(body: [u8]) -> Option<Vec<Part>> {
+    let line = std.bytes.find_byte(body, 0, body.len, '\r')
+    // `--` and at most the 70 characters that a boundary may have.
+    if line < 3 || line > 72 { return .None }
+    // A form with nothing in it is only the closing line.
+    if line + 2 == body.len && body[line - 1] == '-' && body[line - 2] == '-' { return if line > 4 { .Some([]) } else { .None } }
+    let mark: Vec<u8> = ['\r', '\n']
+    for i in 0..line { mark.push(body[i]) }
+    let blank: [u8] = "\r\n\r\n"
+    let parts: Vec<Part> = []
+    let at = line
+    loop {
+        if at + 2 > body.len { return .None }
+        if body[at] == '-' && body[at + 1] == '-' { return .Some(parts) }
+        if body[at] != '\r' || body[at + 1] != '\n' || parts.len() == MAX_PARTS { return .None }
+        let head_end = std.bytes.find(body, at, body.len, blank)
+        if head_end == body.len { return .None }
+        let from = head_end + 4
+        // A file may hold the boundary followed by something else.
+        let to = std.bytes.find(body, head_end + 2, body.len, mark)
+        while to < body.len && !ends_mark(body, to + mark.len()) { to = std.bytes.find(body, to + 1, body.len, mark) }
+        if to == body.len || to < from { return .None }
+        let head = std.bytes.to_str(body[at..head_end]) catch { _ => return .None }
+        let .Some(part) = part_of(head, from, to) else { return .None }
+        parts.push(part)
+        at = to + mark.len()
+    }
+}
+
+priv fn ends_mark(body: [u8], at: u64) -> bool {
+    at + 2 <= body.len && ((body[at] == '\r' && body[at + 1] == '\n') || (body[at] == '-' && body[at + 1] == '-'))
+}
+
+priv fn part_of(head: str, from: u64, to: u64) -> Option<Part> {
+    for line in head.split("\r\n") {
+        if !std.text.lower(line).starts_with("content-disposition:") { continue }
+        let .Some(name) = quoted_param(line, "name") else { return .None }
+        return .Some(Part { name, filename: quoted_param(line, "filename"), from, to })
+    }
+    .None
+}
+
+/// `key="value"` in a header line. The names of files are free text, so `;` and `=` inside quotes count for
+/// nothing.
+priv fn quoted_param(line: str, key: str) -> Option<str> {
+    let i: u64 = std.text.find_byte_in(line, 0, line.len(), ';')
+    while i < line.len() {
+        let equals = std.text.find_byte_in(line, i, line.len(), '=')
+        if equals == line.len() { return .None }
+        let name = std.text.lower(std.text.trim(line[i + 1..equals]))
+        let value = ""
+        i = equals + 1
+        if i < line.len() && line.byte(i) == '"' {
+            let start = i + 1
+            i = start
+            while i < line.len() && line.byte(i) != '"' { i += if line.byte(i) == '\\' && i + 1 < line.len() && line.byte(i + 1) == '"' { 2 } else { 1 } }
+            if i >= line.len() { return .None }
+            // Browsers send a quote as `%22`, and other clients as `\"`.
+            let raw = line[start..i].clone()
+            value = raw.replace("\\\"", "\"").replace("%22", "\"")
+        } else {
+            value = std.text.trim(line[i..std.text.find_byte_in(line, i, line.len(), ';')])
+        }
+        if name == key { return .Some(value) }
+        i = std.text.find_byte_in(line, i, line.len(), ';')
+    }
+    .None
+}
+
+priv fn read_multipart(body: [u8]) -> Input fails { http.Answered } {
+    let parts = multipart_parts(body) ?? fail abort(400, "Malformed form.")
+    let fields: Map<str, str> = Map.new()
+    let uploads: Vec<UploadedFile> = []
+    for part in parts {
+        if part.filename is .Some(sent) {
+            // A file input that was left empty.
+            if sent == "" && part.from == part.to { continue }
+            let bytes = body[part.from..part.to].to_vec()
+            uploads.push(UploadedFile { field: part.name.clone(), name: plain_name(sent), bytes })
+        } else {
+            let text = std.bytes.to_str(body[part.from..part.to]) ?? fail abort(400, "Malformed form.")
+            fields.insert(part.name.clone(), text)
+        }
+    }
+    let value = std.json.Value.parse(std.json.encode(fields)) ?? fail abort(400, "Malformed form.")
+    Input { value, errors: [], uploads }
+}
+
+/// The text field `name`, without copying the files beside it.
+priv fn multipart_field(body: [u8], name: str) -> Option<str> {
+    let .Some(parts) = multipart_parts(body) else { return .None }
+    for part in parts {
+        if part.name == name && part.filename is .None { return (try std.bytes.to_str(body[part.from..part.to])).ok() }
+    }
+    .None
+}
+
+/// A file for tests. It starts as a file with that extension does, and is `size` bytes long or a little more.
+pub fn UploadedFile.fake(field: str, name: str, size: u64 = 100) -> UploadedFile {
+    let bytes: Vec<u8> = match claimed_extension(name) {
+        "png" => [0x89u8, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'],
+        "jpg" | "jpeg" => [0xffu8, 0xd8, 0xff, 0xe0],
+        "gif" => ['G', 'I', 'F', '8', '9', 'a'],
+        "webp" => ['R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' '],
+        "pdf" => ['%', 'P', 'D', 'F', '-'],
+        "zip" | "docx" | "xlsx" | "pptx" => ['P', 'K', 3u8, 4],
+        _ => [],
+    }
+    while bytes.len() < size { bytes.push('a') }
+    UploadedFile { field: field.clone(), name: name.clone(), bytes }
+}
