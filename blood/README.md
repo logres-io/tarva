@@ -75,6 +75,7 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.Http.App, tarva.JsonErrors, tarva.Re
 | Views | Blood's `html.Buffer`, which escapes text and attributes |
 | Migrations | `tarva.migrate` with a list of `sql.Migration`; it also creates this package's tables |
 | Mail | `tarva.Mailer.send`, text with an optional HTML part, with a `Mailer.Ses`, `Mailer.Smtp` (STARTTLS or TLS, with a login) or `Mailer.Log` layer |
+| Notifications | `tarva.notify(user_id, type, data, mail)` for the list in the app and an email with it, `queue_mail(mail)` for email alone, then `notifications`, `unread_notifications`, `read_notification`. No Slack or SMS |
 | Password resets | `create_reset_token(email)`, `use_reset_token(email, token)`, `logout_everywhere(user_id)` |
 | Remember me | `tarva.remember_me()` after `login`, with the `tarva.RememberLogin` layer after `VerifyCsrf` |
 | Email verification | `create_verification_token(id, email)`, `use_verification_token(id, email, token)`, `require_verified(...)` (403) |

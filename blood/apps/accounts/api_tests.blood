@@ -112,6 +112,16 @@ test "a mailed link resets the password once and ends every session" {
         assert send(mut b, .Get, "/me").status == 401
         assert send(mut guest, .Post, "/login", r#"{"email":"ada@example.com","password":"correct horse"}"#).status == 422
         assert send(mut guest, .Post, "/login", r#"{"email":"ada@example.com","password":"battery staple"}"#).status == 200
+
+        // The owner hears of it in the app and by mail, once.
+        assert send(mut b, .Get, "/notifications").status == 401
+        let list = text_of(send(mut guest, .Get, "/notifications"))
+        assert list.contains(r#""type":"password.changed","data":{"message":"Your password was changed."},"read_at":null"#) && list.contains(r#""total":1"#)
+        assert send(mut guest, .Post, "/notifications/1/read").status == 200
+        assert send(mut guest, .Post, "/notifications/2/read").status == 404
+        assert !text_of(send(mut guest, .Get, "/notifications")).contains(r#""read_at":null"#)
+        while tarva.work_once()? {}
+        assert sql"SELECT count(*) FROM outbox WHERE text LIKE 'Your password was changed%'".scalar<i64>()? == 1
     }
 }
 

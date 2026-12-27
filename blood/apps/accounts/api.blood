@@ -96,6 +96,14 @@ pub service Api {
     @http.get(path: "/events")
     fn events() -> http.Response fails { http.Answered }
 
+    /// What happened to the account, newest first, 15 to a page.
+    @http.get(path: "/notifications")
+    @http.query_params(page)
+    fn notifications(page: Option<str>) -> tarva.Page<tarva.Notification> fails { http.Answered }
+
+    @http.post(path: "/notifications/{notification}/read")
+    fn read_notification(notification: str) -> Done fails { http.Answered }
+
     @http.get(path: "/tokens")
     fn tokens() -> Vec<tarva.ApiToken> fails { http.Answered }
 
@@ -249,6 +257,15 @@ pub layer ApiLive: Api needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, t
 
     fn events() -> http.Response fails { http.Answered } { tarva.event_stream(["accounts.${tarva.require_user_id()?}"]) }
 
+    fn notifications(page: Option<str>) -> tarva.Page<tarva.Notification> fails { http.Answered } {
+        tarva.notifications(tarva.require_user_id()?, std.num.parse_i64(page ?? "1") ?? 1)?
+    }
+
+    fn read_notification(notification: str) -> Done fails { http.Answered } {
+        tarva.read_notification(tarva.require_user_id()?, tarva.route_id(notification)?)?
+        Done { message: "Marked as read." }
+    }
+
     fn tokens() -> Vec<tarva.ApiToken> fails { http.Answered } { tarva.api_tokens(tarva.require_user_id()?)? }
 
     fn create_token(body: [u8]) -> tarva.NewApiToken fails { http.Answered } {
@@ -295,7 +312,8 @@ priv fn credentials(email: str) -> Option<Credentials> needs { sql.Db, std.Log }
 @derive(std.Json)
 priv struct ResetRequest { email: str }
 
-/// Sets the password if `token` is good, logs the account out everywhere, and ends its API tokens.
+/// Sets the password if `token` is good, logs the account out everywhere, ends its API tokens, and
+/// tells the owner, who may not be the one who did it.
 priv fn set_password(email: str, token: str, password: str) -> bool needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random } fails { http.Answered } {
     if !tarva.use_reset_token(email, token)? { return false }
     let .Some(account) = credentials(email)? else { return false }
@@ -305,6 +323,9 @@ priv fn set_password(email: str, token: str, password: str) -> bool needs { sql.
     tarva.logout_everywhere(id)?
     // Whoever had the password may have made one of these.
     tarva.revoke_api_tokens(id)?
+    let news = Done { message: "Your password was changed." }
+    let mail = tarva.Mail { to: email.clone(), subject: "Your password was changed", text: "Your password was changed, and every device was logged out.\n\nIf this was not you, reset it now and check who can read your email.\n" }
+    tarva.notify<Done>(id, "password.changed", news, .Some(mail))?
     true
 }
 
@@ -312,6 +333,7 @@ priv fn set_password(email: str, token: str, password: str) -> bool needs { sql.
 pub layer AccountJobs(url: str): tarva.Jobs needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, tarva.Mailer } {
     fn handle(name: str, payload: str) fails { tarva.JobFailed, http.Answered } {
         match name {
+            "tarva.mail" => tarva.send_queued_mail(payload)?,
             "welcome" => {
                 let account = tarva.job_payload<Account>(payload)?
                 send_mail(account.email, "Welcome", "Hello ${account.name},\n\nYour account is ready.\n")?
@@ -333,6 +355,7 @@ pub layer AccountJobs(url: str): tarva.Jobs needs { sql.Db, std.Log, std.sys.Clo
                 let _ = tarva.prune_sessions() catch { e => fail tarva.JobFailed { reason: "$e" } }
                 let _ = tarva.prune_tokens() catch { e => fail tarva.JobFailed { reason: "$e" } }
                 let _ = tarva.prune_broadcasts() catch { e => fail tarva.JobFailed { reason: "$e" } }
+                let _ = tarva.prune_notifications() catch { e => fail tarva.JobFailed { reason: "$e" } }
                 let _ = tarva.prune_rate_limits() catch { e => fail tarva.JobFailed { reason: "$e" } }
             },
             _ => fail tarva.JobFailed { reason: "no such job: $name" },

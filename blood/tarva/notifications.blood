@@ -1,0 +1,121 @@
+/// Notifications: a list each user sees in the app, and the same news by email. [[notify]] saves the
+/// one and queues the other together, so inside [[transaction]] both happen only if it commits.
+///
+/// The queue sends the mail, so the app's `Jobs` layer needs this line:
+/// `"tarva.mail" => tarva.send_queued_mail(payload)?,`
+namespace tarva
+
+/// The name of the job that [[queue_mail]] and [[notify]] queue.
+priv const MAIL_JOB: str = "tarva.mail"
+
+/// A notification as it is kept, and as JSON.
+@derive(sql.Table, Eq, Show, std.Json)
+@sql.Table(name: "tarva_blood_notifications")
+pub struct Notification {
+    pub id: i64,
+    pub user_id: i64,
+    /// What happened, such as `order.shipped`. In JSON it is `type`, as in the other ports.
+    @std.Json(rename: "type") pub kind: str,
+    /// What the page needs to show it, as JSON. Read it with [[Notification.read]].
+    @std.Json(raw: true) pub data: str,
+    @sql.Table(sql_type: "TIMESTAMPTZ") pub read_at: Option<Timestamp>,
+    @sql.Table(sql_type: "TIMESTAMPTZ") pub created_at: Timestamp,
+}
+
+/// Creates the table of notifications if it is missing.
+pub fn create_notification_table() needs { sql.Db } fails { sql.Error } {
+    let postgres = sql.Db.dialect() is .Postgres
+    let id = if postgres { "BIGSERIAL PRIMARY KEY" } else { "INTEGER PRIMARY KEY AUTOINCREMENT" }
+    let time = if postgres { "TIMESTAMPTZ" } else { "TEXT" }
+    sql.exec_script("""
+        CREATE TABLE IF NOT EXISTS tarva_blood_notifications (id $id, user_id BIGINT NOT NULL, kind VARCHAR(191) NOT NULL, data TEXT NOT NULL, read_at $time, created_at $time NOT NULL);
+        CREATE INDEX IF NOT EXISTS tarva_blood_notifications_user ON tarva_blood_notifications (user_id, id);
+        CREATE INDEX IF NOT EXISTS tarva_blood_notifications_unread ON tarva_blood_notifications (user_id) WHERE read_at IS NULL;
+        """)?
+}
+
+/// Adds a notification to the user's list, and queues `mail` if there is one. For email alone, call
+/// [[queue_mail]]. A job can run twice and would then notify twice, so call this where the thing happens.
+pub fn notify<T: std.Json>(user_id: i64, kind: str, data: T, mail: Option<Mail> = .None) needs { sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
+    let body = std.json.encode(data)
+    save_notification(user_id, kind, body, mail) catch { e => fail db_error(e) }
+}
+
+priv fn save_notification(user_id: i64, kind: str, data: str, mail: Option<Mail>) needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let at = Timestamp.now().to_iso()
+    let now = now_ms()
+    let options = JobOptions {}
+    let max = options.max_attempts
+    let backoff = options.backoff_secs
+    sql.tx { tx =>
+        let _ = tx.exec(sql"INSERT INTO tarva_blood_notifications (user_id, kind, data, created_at) VALUES ($user_id, $kind, $data, $at)")?
+        if mail is .Some(message) {
+            let payload = std.json.encode(message)
+            let _ = tx.exec(sql"INSERT INTO tarva_blood_jobs (queue, name, payload, max_attempts, backoff_secs, available_at_ms) VALUES ('default', $MAIL_JOB, $payload, $max, $backoff, $now)")?
+        }
+    }?
+}
+
+/// Sends `mail` from the queue. It waits in the database as plain text, and stays there if it cannot
+/// be sent, so make a mail with a secret link in a job of its own.
+pub fn queue_mail(mail: Mail, options: JobOptions = JobOptions {}) needs { sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
+    dispatch<Mail>(MAIL_JOB, mail, options)?
+}
+
+/// Does the job `tarva.mail`.
+pub fn send_queued_mail(payload: str) needs { Mailer } fails { JobFailed } {
+    let mail = job_payload<Mail>(payload)?
+    Mailer.send(mail) catch { e => fail JobFailed { reason: e.reason.clone() } }
+}
+
+/// Reads what [[notify]] was given as `data`.
+pub fn Notification.read<T: std.Json>(n: Notification) -> T needs { std.Log } fails { http.Answered } {
+    std.json.decode<T>(n.data) catch { _ => {
+        std.Log.error("a notification's data does not match its reader", [.Str("type", n.kind)])
+        fail abort(500, "Internal Server Error")
+    } }
+}
+
+pub fn Notification.is_unread(n: Notification) -> bool { n.read_at is .None }
+
+/// Page `page` of the user's notifications, newest first.
+pub fn notifications(user_id: i64, page: i64 = 1, per_page: i64 = 15, unread_only: bool = false) -> Page<Notification> needs { sql.Db, std.Log } fails { http.Answered } {
+    let filter = if unread_only { sql"WHERE user_id = $user_id AND read_at IS NULL" } else { sql"WHERE user_id = $user_id" }
+    paginate<Notification>(filter, latest(Notification.c().id), page, per_page)?
+}
+
+/// How many of the user's notifications are unread.
+pub fn unread_notifications(user_id: i64) -> i64 needs { sql.Db, std.Log } fails { http.Answered } {
+    count<Notification>(sql"WHERE user_id = $user_id AND read_at IS NULL")?
+}
+
+/// Marks one of the user's notifications as read. A 404 when they have no such notification.
+pub fn read_notification(user_id: i64, id: i64) needs { sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
+    let now = Timestamp.now().to_iso()
+    let found = sql"UPDATE tarva_blood_notifications SET read_at = COALESCE(read_at, $now) WHERE id = $id AND user_id = $user_id".exec() catch { e => fail db_error(e) }
+    if found == 0 { fail not_found() }
+}
+
+/// Marks all the user's notifications as read, and returns how many were not.
+pub fn read_all_notifications(user_id: i64) -> i64 needs { sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
+    let now = Timestamp.now().to_iso()
+    sql"UPDATE tarva_blood_notifications SET read_at = $now WHERE user_id = $user_id AND read_at IS NULL".exec() catch { e => fail db_error(e) }
+}
+
+/// Deletes one of the user's notifications. A 404 when they have no such notification.
+pub fn delete_notification(user_id: i64, id: i64) needs { sql.Db, std.Log } fails { http.Answered } {
+    let deleted = sql"DELETE FROM tarva_blood_notifications WHERE id = $id AND user_id = $user_id".exec() catch { e => fail db_error(e) }
+    if deleted == 0 { fail not_found() }
+}
+
+/// Deletes all the user's notifications, for when their account goes.
+pub fn delete_notifications(user_id: i64) needs { sql.Db, std.Log } fails { http.Answered } {
+    let _ = sql"DELETE FROM tarva_blood_notifications WHERE user_id = $user_id".exec() catch { e => fail db_error(e) }
+}
+
+/// Deletes notifications that were read more than `days` ago. Run it on a schedule.
+pub fn prune_notifications(days: u64 = 90) -> i64 needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let now = std.sys.Clock.wall().ns / 1_000_000_000
+    let before = std.time.format_rfc3339(std.time.Timestamp { ns: (now - days.to_i64() * 86_400) * 1_000_000_000 })
+    sql"DELETE FROM tarva_blood_notifications WHERE read_at < $before".exec()?
+}

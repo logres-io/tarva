@@ -1,0 +1,103 @@
+namespace tarva
+
+@derive(std.Json, Eq, Show)
+priv struct Parcel { order: i64, note: str }
+
+priv fn parcel(order: i64) -> Parcel { Parcel { order, note: "\"quoted\" & done" } }
+
+priv fn hello() -> Mail { Mail { to: "ada@example.com", subject: "Shipped", text: "On its way", html: "<p>On its way</p>" } }
+
+priv fn queued() -> i64 needs { sql.Db } fails { sql.Error } { sql"SELECT count(*) FROM tarva_blood_jobs".scalar<i64>()? }
+
+test "a user sees, reads and deletes only their own notifications" {
+    provide { std.sys.Clock.Fixed, std.Log.Null, sql.sqlite.Memory } {
+        create_queue_tables()?
+        create_notification_table()?
+        for order in [1i64, 2, 3] { notify<Parcel>(7, "order.shipped", parcel(order))? }
+        notify<Parcel>(8, "order.shipped", parcel(4))?
+        assert queued()? == 0 && unread_notifications(7)? == 3
+
+        let page = notifications(7, 1, 2)?
+        assert page.total == 3 && page.last_page == 2 && page.data.len() == 2
+        let newest = page.data[0].clone()
+        assert newest.read<Parcel>()? == parcel(3) && newest.is_unread()
+        assert status_of(try newest.read<i64>()) == 500
+        let json = std.json.encode(newest)
+        assert json.contains(r#""type":"order.shipped","data":{"order":3,"note":"\"quoted\" & done"},"read_at":null"#)
+
+        assert status_of(try read_notification(8, newest.id)) == 404
+        assert status_of(try delete_notification(8, newest.id)) == 404
+        assert unread_notifications(7)? == 3
+        read_notification(7, newest.id)?
+        read_notification(7, newest.id)?
+        assert notifications(7, 1, 15, true)?.total == 2 && notifications(7)?.total == 3
+        assert !notifications(7)?.data[0].is_unread()
+        assert read_all_notifications(7)? == 2 && read_all_notifications(7)? == 0
+        assert unread_notifications(8)? == 1
+
+        delete_notification(7, newest.id)?
+        assert status_of(try delete_notification(7, newest.id)) == 404
+        delete_notifications(7)?
+        assert notifications(7)?.total == 0 && notifications(8)?.total == 1
+    }
+}
+
+priv fn notify_and_stop(stop: bool) needs { sql.Db, std.sys.Clock, std.Log } fails { http.Answered } {
+    let _ = transaction<bool>(|tx| {
+        provide { sql.InTx(tx) } { notify<Parcel>(7, "order.shipped", parcel(1), .Some(hello()))? }
+        if stop { fail abort(409, "Stopped") }
+        true
+    })?
+}
+
+/// Fails unless it is given exactly the mail that was queued.
+priv layer Expect: Mailer {
+    fn send(mail: Mail) fails { MailFailed } { if mail != hello() { fail MailFailed { reason: "another mail" } } }
+}
+
+priv layer Refuse: Mailer {
+    fn send(_mail: Mail) fails { MailFailed } { fail MailFailed { reason: "no server" } }
+}
+
+priv layer MailJobs: Jobs needs { Mailer } {
+    fn handle(name: str, payload: str) fails { JobFailed, http.Answered } {
+        match name {
+            "tarva.mail" => send_queued_mail(payload)?,
+            _ => fail JobFailed { reason: "no such job: $name" },
+        }
+    }
+}
+
+test "the list and the mail are saved together or not at all" {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory } {
+        create_queue_tables()?
+        create_notification_table()?
+        assert status_of(try notify_and_stop(true)) == 409
+        assert queued()? == 0 && notifications(7)?.total == 0
+        notify_and_stop(false)?
+        assert queued()? == 1 && notifications(7)?.total == 1
+        provide { Expect, MailJobs } { assert work_once()? }
+        assert queued()? == 0 && failed_jobs()?.len() == 0
+
+        queue_mail(hello(), JobOptions { max_attempts: 1 })?
+        provide { Refuse, MailJobs } { assert work_once()? }
+        assert failed_jobs()?[0].error == "no server"
+
+        sql.exec_script("DROP TABLE tarva_blood_jobs")?
+        assert status_of(try notify<Parcel>(7, "order.shipped", parcel(2), .Some(hello()))) == 500
+        assert notifications(7)?.total == 1
+    }
+}
+
+test "pruning keeps what is unread or was read lately" {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory } {
+        create_queue_tables()?
+        create_notification_table()?
+        for order in [1i64, 2, 3] { notify<Parcel>(7, "order.shipped", parcel(order))? }
+        read_notification(7, 1)?
+        read_notification(7, 2)?
+        sql.exec_script("UPDATE tarva_blood_notifications SET created_at = '2020-01-01T00:00:00Z'; UPDATE tarva_blood_notifications SET read_at = '2020-01-01T00:00:00Z' WHERE id = 1")?
+        assert prune_notifications()? == 1
+        assert notifications(7)?.total == 2
+    }
+}

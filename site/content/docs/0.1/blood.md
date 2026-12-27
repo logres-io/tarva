@@ -286,6 +286,35 @@ The server needs TLS 1.3 and a certificate for the name in `MAIL_HOST` that this
 
 For a private file in a bucket, `config.temporary_url("invoices/42.pdf", 900)?` makes a link that works for 900 seconds, at most a week. The browser then gets the file from the bucket, so check that this user may read it before you make the link. `Storage.S3` reads the usual `AWS_*` variables, with `AWS_SESSION_TOKEN` for temporary keys, and signs with the [`aws`](https://github.com/adonm/blood-aws) package.
 
+## Notifications
+
+`tarva.notify` adds a notification to the user's list in the app, and queues an email with it if you pass one:
+
+```blood
+let mail = tarva.Mail { to: user.email.clone(), subject: "Your order shipped", text: "Order ${order.id} is on its way.\n" }
+tarva.notify<Order>(user.id, "order.shipped", order, .Some(mail))?
+```
+
+Both are saved together, so inside `tarva.transaction` they happen only if it commits. Leave the email out for the list alone, or call `tarva.queue_mail(mail)?` for email alone.
+
+| Function | What it does |
+|---|---|
+| `notifications(user_id, page)` | One page of the list, newest first. `notifications(user_id, page, 15, true)` has only the unread ones |
+| `unread_notifications(user_id)` | How many are unread, for a badge |
+| `read_notification(user_id, id)`, `read_all_notifications(user_id)` | Marks them as read |
+| `delete_notification(user_id, id)`, `delete_notifications(user_id)` | Deletes one, or all of them |
+| `prune_notifications(90)` | Deletes those read more than 90 days ago. Run it on a schedule |
+
+A user who asks for somebody else's notification gets a 404. As JSON, a notification has `id`, `user_id`, `type`, `data`, `read_at` and `created_at`; in Blood, `notification.read<Order>()?` gives the data back. To update an open page at once, also call `tarva.broadcast`.
+
+The queue sends the mail, in a job named `tarva.mail`. New projects handle it. In an older one, add this line to `jobs.blood`:
+
+```blood
+"tarva.mail" => tarva.send_queued_mail(payload)?,
+```
+
+A queued mail waits in the database as plain text, so do not queue one that holds a password reset link: make the link in a job, as the accounts app does. There are no Slack or SMS channels.
+
 ## Live Updates
 
 `tarva.broadcast` saves an event in the database, and every server that uses the database sends it to the browsers listening on its channel. Inside `tarva.transaction`, the event goes out only if the transaction commits. No other server is needed.

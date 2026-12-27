@@ -5,6 +5,9 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
+### Notifications (Blood)
+- `tarva.notify` keeps a list of notifications for each user and can queue an email with each one, both in one transaction. `tarva.queue_mail` queues an email alone. In an older project, add the `tarva.mail` line to `jobs.blood`. See [Blood](../blood/).
+
 ### Maintenance Mode (Blood)
 - `down` answers every request with a 503 until `up`, with `--retry`, `--secret` and `--except`. New projects have it; in an older one, add the layer and the call. See [Blood](../blood/).
 
