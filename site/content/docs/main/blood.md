@@ -67,6 +67,27 @@ layer ShopErrors: tarva.ErrorPage {
 }
 ```
 
+## Public Files, CORS and Security Headers
+
+New projects list the first and the last of these layers in `main.blood`. Add `HandleCors` when pages on another site call your app:
+
+```blood
+provide {
+    tarva.DatabaseSession(session), WebLive, Web.Http.App, tarva.VerifyCsrf(session), tarva.StartSession(session),
+    tarva.JsonErrors, tarva.ErrorPage.Plain, tarva.HtmlErrors,
+    tarva.PublicFiles(tarva.PublicFilesConfig.from_env()),
+    tarva.HandleCors(tarva.CorsConfig.from_env()),
+    tarva.SecurityHeaders(tarva.SecurityHeadersConfig { content_security_policy: "default-src 'self'" }),
+    tarva.RequestLog,
+} { ... }
+```
+
+`PublicFiles` serves the folder `public`, or `APP_PUBLIC_DIR`, when no route matches. It answers with an `ETag`, ranges and `304`s, and browsers keep files under `/build/assets/` for a year. Paths with a part that starts with a dot, such as `/.env`, are never served. A file is read into memory, so one over 16 MB answers 413 unless you raise `max_bytes`. `tarva build` makes only the executable: deploy the `public` folder beside it.
+
+`HandleCors` allows nobody until `CORS_ALLOWED_ORIGINS` lists sites, such as `https://app.example.com,https://admin.example.com`. The other settings are `CORS_PATHS` (such as `api/*`), `CORS_ALLOWED_METHODS`, `CORS_ALLOWED_HEADERS`, `CORS_EXPOSED_HEADERS`, `CORS_SUPPORTS_CREDENTIALS` and `CORS_MAX_AGE`. Unlike in the other ports, origins are compared exactly, and `*` together with credentials allows nobody.
+
+`SecurityHeaders` sends `X-Content-Type-Options`, `X-Frame-Options` and `Referrer-Policy`, and `Strict-Transport-Security` and `Content-Security-Policy` when you set them. A route that sets one of these itself keeps its own.
+
 ## Models and Relations
 
 ```blood

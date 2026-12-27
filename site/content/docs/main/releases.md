@@ -5,6 +5,9 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
+### Public Files, CORS and Security Headers (Blood)
+- `PublicFiles` serves the `public` folder, `HandleCors` lets pages on other sites call the app, and `SecurityHeaders` turns on protections in the browser. New projects have the first and the last; in an older one, add them after `tarva.HtmlErrors`. See [Blood](../blood/).
+
 ### Blood 0.0.25 (Blood)
 - Tarva Blood now needs Blood 0.0.25, `blood-datastar` v0.2.0 and `blood-inertia` v0.3.0. To move an app, set the new version, add `Dep { name: "html", source: .Blood, caps: [] }`, and rename what Blood renamed: `http.HtmlBuf` is `html.Buffer`, with `element`, `void_element`, `raw_trusted` and `html` for `elem`, `void_elem`, `raw` and `safe`; `http.SafeHtml` is `html.Html`; `Web.App` is `Web.Http.App`, and the same for `Routes`, `Client` and `handle`; `@http.api(...)` is `@http.Api(...)`.
 - A PostgreSQL connection that the server closed while it was idle no longer costs a 500: Blood's pool replaces it first.

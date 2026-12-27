@@ -39,6 +39,10 @@ memory: `blood` prints a fix for most errors, and Blood changes between versions
   `input.validate()?` (422) or `input.validate_or_back("/path")?`. A `tarva.FormRequest` also decides
   who may send it.
 - Check permission on every route that takes an id: `tarva.authorize(owns(user_id, note))?`.
+- Files in `public/` are served when no route matches (`tarva.PublicFiles`), so put built scripts and styles there, and
+  never what users send: that goes in `tarva.Storage`. Let other sites' pages call the app with
+  `tarva.HandleCors(tarva.CorsConfig.from_env())` after `tarva.HtmlErrors`; `CORS_ALLOWED_ORIGINS` lists them. Set a content
+  security policy in `tarva.SecurityHeadersConfig`.
 - Models: `find`, `find_or_fail`, `get`, `first`, `count`, `paginate`, `create`, `update`,
   `update_if_version` (409), `delete`. Load relations for a whole list with `has_many`,
   `belongs_to_many` or `find_many`, never one query for each row.

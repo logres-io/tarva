@@ -1,0 +1,81 @@
+/// CORS: which other sites' pages may call this app from a browser. Nothing is allowed until
+/// `CorsConfig.origins` lists it.
+namespace tarva
+
+pub struct CorsConfig {
+    /// Such as `https://app.example.com`, compared exactly; `*` is every site. With `credentials`,
+    /// `*` allows nobody: list the sites, since any other one could act as your users.
+    pub origins: Vec<str> = [],
+    /// Paths this applies to. A `*` at the end is any ending, as in `/api/*`.
+    pub paths: Vec<str> = ["*"],
+    pub methods: str = "GET, POST, PUT, PATCH, DELETE, OPTIONS, HEAD",
+    /// What a page may send. `*` is whatever it asks for.
+    pub headers: str = "*",
+    /// What a page may read, besides the few that browsers always allow.
+    pub exposed_headers: str = "",
+    /// Lets the page send the user's cookies.
+    pub credentials: bool = false,
+    /// How long a browser may remember the answer to a preflight. 0 leaves it to the browser.
+    pub max_age_secs: u64 = 0,
+}
+
+/// `CORS_ALLOWED_ORIGINS`, `CORS_PATHS`, `CORS_ALLOWED_METHODS`, `CORS_ALLOWED_HEADERS` and
+/// `CORS_EXPOSED_HEADERS`, each separated by commas, `CORS_SUPPORTS_CREDENTIALS` and `CORS_MAX_AGE`.
+pub fn CorsConfig.from_env() -> CorsConfig needs { std.sys.Env } {
+    let plain = CorsConfig {}
+    CorsConfig {
+        origins: comma_list(env("CORS_ALLOWED_ORIGINS", "")),
+        paths: comma_list(env("CORS_PATHS", "*")),
+        methods: env("CORS_ALLOWED_METHODS", plain.methods),
+        headers: env("CORS_ALLOWED_HEADERS", plain.headers),
+        exposed_headers: env("CORS_EXPOSED_HEADERS", ""),
+        credentials: env("CORS_SUPPORTS_CREDENTIALS", "false") == "true",
+        max_age_secs: env_u64("CORS_MAX_AGE", 0),
+    }
+}
+
+/// Answers preflights, and tells the browser which sites may read an answer, errors included. List it
+/// after [[JsonErrors]] and [[HtmlErrors]].
+pub layer HandleCors(config: CorsConfig): http.App needs { http.App } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        let path = std.bytes.to_str(req.path()) ?? "/"
+        if !matches_path(config.paths, path) { return http.App.handle(mut req) }
+        let asked = req.header("Access-Control-Request-Method")
+        let policy = http.CorsConfig {
+            allow_origins: config.origins.clone(),
+            allow_methods: config.methods.clone(),
+            allow_headers: if config.headers == "*" { req.header("Access-Control-Request-Headers") ?? "" } else { config.headers.clone() },
+            allow_credentials: config.credentials,
+            max_age_secs: if config.max_age_secs == 0 { .None } else { .Some(config.max_age_secs) },
+        }
+        if asked is .Some(_) && req.cors_preflight(policy) is .Some(answer) {
+            // The answer repeats what this request asked for, so a cache must tell them apart.
+            return if config.headers == "*" { answer.with_added_header("Vary", "Access-Control-Request-Headers") } else { answer }
+        }
+        let res = http.App.handle(mut req)
+        req.apply_cors(mut res, policy)
+        if config.exposed_headers == "" || res.header("Access-Control-Allow-Origin") is .None { return res }
+        res.with_header("Access-Control-Expose-Headers", config.exposed_headers)
+    }
+}
+
+priv fn matches_path(patterns: [str], path: str) -> bool {
+    for pattern in patterns {
+        // `api/*`, as Laravel writes it, is the same as `/api/*`.
+        let full = if pattern.starts_with("/") || pattern.starts_with("*") { pattern.clone() } else { "/$pattern" }
+        if full == path { return true }
+        if full.ends_with("*") && path.starts_with(full[0..full.len() - 1]) { return true }
+    }
+    false
+}
+
+priv fn comma_list(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in text.split(",") {
+        let item = std.text.trim(part)
+        if item.len() > 0 { out.push(item) }
+    }
+    out
+}
