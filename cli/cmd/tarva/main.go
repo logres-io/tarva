@@ -810,7 +810,7 @@ Common Artisan commands:
   tarva queue:work               Process queued jobs
   tarva schedule:run             Run due scheduled tasks
 
-Blood projects run migrate, db:seed, route:list, queue:* and schedule:* inside the app, and have
+Blood projects run down, up, migrate, db:seed, route:list, queue:* and schedule:* inside the app, and have
   tarva make:model <Name> [title:string views:int ...] [-m]
   tarva skills:install           Install the guide for coding agents
 `)

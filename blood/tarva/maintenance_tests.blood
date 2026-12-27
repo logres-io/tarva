@@ -1,0 +1,72 @@
+namespace tarva
+
+@derive(http.Api)
+priv service Shop {
+    @http.get(path: "/")
+    fn home() -> str
+    @http.post(path: "/webhooks/pay")
+    fn pay() -> str
+}
+
+priv layer ShopLive: Shop {
+    fn home() -> str { "open" }
+    fn pay() -> str { "paid" }
+}
+
+priv const PAGE: str = "Accept: text/html\r\n"
+
+priv fn down_contract(file: str) needs { std.sys.Fs, std.sys.Stdio, http.App } fails { std.sys.IoError, MaintenanceError } {
+    assert http.call(.Get, "/").status == 200
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("MAINTENANCE_FILE", file)
+        assert !maintenance_command("serve")?
+        for arg in ["down", "--retry=60", "--secret=let-me-in", "--except=webhooks/*"] { std.sys.Env.Test.push_arg(arg) }
+        assert maintenance_command("down")?
+    }
+    let shut = http.call(.Get, "/", PAGE)
+    assert shut.status == 503 && shut.header("Retry-After") == .Some("60") && shut.content_type.starts_with("text/html")
+    assert body_text(shut).contains("Service Unavailable")
+    assert body_text(http.call(.Get, "/nowhere")) == r#"{"message":"Service Unavailable"}"#
+    assert http.call(.Post, "/webhooks/pay").status == 200 && http.call(.Get, "/webhooks-admin").status == 503
+
+    let b = Browser.new()
+    assert b.get("/let-me-in-not").status == 503 && b.get("/").status == 503
+    let let_in = b.get("/let-me-in")
+    assert let_in.status == 303 && let_in.header("Location") == .Some("/") && (let_in.header("Set-Cookie") ?? "").contains("HttpOnly")
+    assert b.get("/").status == 200
+    for pass in ["", "let-me-in", "0"] { assert http.call(.Get, "/", "Cookie: tarva_maintenance_bypass=$pass\r\n").status == 503 }
+
+    // Another secret shuts out those who had the old one, and no secret everyone.
+    std.sys.write_text(file, r#"{"retry":0,"secret":"another-one","except":[]}"#)?
+    assert b.get("/").status == 503 && b.get("/").header("Retry-After") is .None
+    std.sys.write_text(file, r#"{"retry":0,"secret":"","except":[]}"#)?
+    assert http.call(.Get, "/").status == 503 && http.call(.Get, "/", "Cookie: tarva_maintenance_bypass=\r\n").status == 503
+    for broken in ["", "{", "[]"] {
+        std.sys.write_text(file, broken)?
+        assert http.call(.Get, "/").status == 503
+    }
+
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("MAINTENANCE_FILE", file)
+        std.sys.Env.Test.push_arg("up")
+        assert maintenance_command("up")? && maintenance_command("up")?
+    }
+    assert http.call(.Get, "/").status == 200
+}
+
+test "an app that is down lets in only those with the secret, and paths that stay open" {
+    provide { std.sys.Host, std.Log.Null } {
+        let root = "${env("TMPDIR", "/tmp")}/tarva-down-${std.sys.Clock.wall().ns}"
+        defer { std.sys.Fs.remove_tree(root) ?? () }
+        let file = "$root/framework/down"
+        provide { ShopLive, Shop.Http.App, MaintenanceMode(MaintenanceConfig { file: file.clone() }), JsonErrors, ErrorPage.Plain, HtmlErrors } { down_contract(file)? }
+    }
+}
+
+test "down refuses options it does not understand" {
+    for bad in ["--retry=soon", "--retry", "--secret=", "--secret=short", "--secret=has a space", "--secret=../../x", "--except=", "--status=500", "now"] {
+        assert (try down_options([bad.clone()])) is .Err(_)
+    }
+    let down = down_options(["--except=/up, webhooks/*"])?
+    assert down.except == ["/up", "/webhooks/*"] && down.retry == 0 && down.secret == ""
+}

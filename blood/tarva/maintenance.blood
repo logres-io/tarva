@@ -1,0 +1,111 @@
+/// Maintenance mode: everyone gets a 503 while you deploy, except those who opened the secret address.
+/// It is on while a file exists, so it works while the database is away, and each server has its own.
+namespace tarva
+
+pub struct MaintenanceConfig {
+    pub file: str = "storage/framework/down",
+    /// Sends the bypass cookie only over HTTPS, or to localhost.
+    pub secure: bool = true,
+}
+
+/// `MAINTENANCE_FILE`, and `SESSION_SECURE_COOKIE` as for sessions.
+pub fn MaintenanceConfig.from_env() -> MaintenanceConfig needs { std.sys.Env } {
+    MaintenanceConfig { file: env("MAINTENANCE_FILE", "storage/framework/down"), secure: env("SESSION_SECURE_COOKIE", "true") != "false" }
+}
+
+@derive(std.Json)
+pub struct Maintenance {
+    /// Seconds for `Retry-After`, or 0 to leave it out.
+    pub retry: u64 = 0,
+    /// Opening `/<secret>` lets that browser in for 12 hours. "" lets nobody in.
+    pub secret: str = "",
+    /// Paths that stay open, such as `/up` or `/webhooks/*`.
+    pub except: Vec<str> = [],
+}
+
+priv const BYPASS_COOKIE: str = "tarva_maintenance_bypass"
+
+/// Answers 503 while the app is down. List it straight after [[StartSession]], so that nothing asks the
+/// database and [[HtmlErrors]] still makes the page.
+pub layer MaintenanceMode(config: MaintenanceConfig): http.App needs { http.App, std.sys.Fs, std.Log } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        let .Some(down) = maintenance(config.file) else { return http.App.handle(mut req) }
+        let path = std.bytes.to_str(req.path()) ?? ""
+        if is_exempt(path, down.except) { return http.App.handle(mut req) }
+        if down.secret != "" {
+            let pass = std.enc.hex_32(std.crypto.sha256(down.secret))
+            if std.crypto.ct_eq(path, "/${down.secret}") {
+                let attrs = http.CookieOptions { secure: config.secure, max_age: .Some(43_200) }
+                let cookie = http.Cookie.format(BYPASS_COOKIE, pass, attrs) ?? ""
+                return redirect("/").with_header("Set-Cookie", cookie).with_header("Cache-Control", "no-store")
+            }
+            let given = http.Cookie.get(req.header("Cookie") ?? "", BYPASS_COOKIE) ?? ""
+            if std.crypto.ct_eq(given, pass) { return http.App.handle(mut req) }
+        }
+        let res = error_response(503, "Service Unavailable")
+        if down.retry == 0 { res } else { res.with_header("Retry-After", "${down.retry}") }
+    }
+}
+
+/// What `file` says, or `.None` when the app is up. A file that cannot be read keeps the app down, since
+/// someone meant it to be.
+pub fn maintenance(file: str) -> Option<Maintenance> needs { std.sys.Fs, std.Log } {
+    let text = std.sys.Fs.read_text(file) catch {
+        std.sys.IoError { kind, .. } => {
+            if kind is .NotFound || kind is .NotDir { return .None }
+            ""
+        },
+        _ => "",
+    }
+    let found: Option<Maintenance> = try std.json.decode<Maintenance>(text)
+    if found is .None { std.Log.error("the maintenance file cannot be read, so the app stays down", [.Str("file", file)]) }
+    .Some(found ?? Maintenance {})
+}
+
+/// Why `down` or `up` did nothing.
+pub struct MaintenanceError { pub reason: str }
+
+/// Runs `down` and `up`; false if `name` is neither. Call it before the app opens its database, since
+/// `down` comes before a migration. `down` takes `--retry=60`, `--secret=...` and `--except=/up,/webhooks/*`.
+pub fn maintenance_command(name: str) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { MaintenanceError } {
+    if name != "down" && name != "up" { return false }
+    let args: Vec<str> = []
+    while std.sys.Env.arg(args.len() + 1) is .Some(arg) { args.push(arg) }
+    let file = MaintenanceConfig.from_env().file
+    if name == "up" {
+        if args.len() > 0 { fail MaintenanceError { reason: "up takes no options" } }
+        std.sys.Fs.remove(file) catch { e => if !(e.kind is .NotFound || e.kind is .NotDir) { fail MaintenanceError { reason: "cannot delete $file: ${e.kind}" } } }
+        std.sys.Stdio.eprintln("The app is up")
+        return true
+    }
+    let down = down_options(args)?
+    try {
+        std.sys.Fs.make_dir_all(parent_of(file))?
+        std.sys.Fs.write_atomic(file, std.json.encode(down))?
+    } catch { std.sys.IoError { kind, .. } => fail MaintenanceError { reason: "cannot write $file: $kind" } }
+    std.sys.Stdio.eprintln(if down.secret == "" { "The app is down" } else { "The app is down. To get in, open /${down.secret}" })
+    true
+}
+
+priv fn down_options(args: [str]) -> Maintenance fails { MaintenanceError } {
+    let down = Maintenance {}
+    for arg in args {
+        let equals = std.text.find_byte_in(arg, 0, arg.len(), '=')
+        let value = if equals == arg.len() { "" } else { arg[equals + 1..arg.len()].clone() }
+        match arg[0..equals] {
+            "--retry" => { down.retry = std.num.parse_u64(value) ?? fail MaintenanceError { reason: "--retry is a number of seconds, such as --retry=60" } },
+            "--secret" => {
+                if !is_url_word(value) || value.len() < 8 { fail MaintenanceError { reason: "--secret is 8 or more letters, digits, dashes and underscores, such as --secret=let-me-in-42" } }
+                down.secret = value
+            },
+            "--except" => {
+                for path in comma_list(value) { down.except.push(if path.starts_with("/") { path.clone() } else { "/$path" }) }
+                if down.except.len() == 0 { fail MaintenanceError { reason: "--except is a list of paths, such as --except=/up,/webhooks/*" } }
+            },
+            _ => fail MaintenanceError { reason: "down does not know $arg: it takes --retry=60, --secret=... and --except=/up" },
+        }
+    }
+    down
+}

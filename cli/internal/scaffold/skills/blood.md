@@ -12,6 +12,7 @@ memory: `blood` prints a fix for most errors, and Blood changes between versions
 
 - `blood check` after each edit, `tarva test` before finishing, `tarva dev` to try it in a browser.
 - After changing `package.blood`, run `blood pkg lock` and commit `package.lock`.
+- `tarva down --secret=let-me-in-42` answers every request with a 503 until `tarva up`; it does not touch the database.
 - `tarva route:list`, `migrate`, `db:seed`, `queue:work`, `schedule:work` run inside the app.
 - `tarva make:model Tag name:string views:int -m` writes a model and its migration. Field types:
   string, text, int, float, bool, timestamp.

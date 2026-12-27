@@ -273,12 +273,15 @@ pub fn Input.uuid(mut input: Input, field: str, value: str) {
 
 /// Letters of the English alphabet, digits, `-` and `_`: safe in a URL or a file name.
 pub fn Input.slug(mut input: Input, field: str, value: str) {
-    let ok = value.len() > 0
+    input.rule(field, is_url_word(value), "must only contain letters, numbers, dashes and underscores.")
+}
+
+priv fn is_url_word(value: str) -> bool {
     for i in 0..value.len() {
         let b = value.byte(i)
-        if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '-' || b == '_') { ok = false }
+        if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '-' || b == '_') { return false }
     }
-    input.rule(field, ok, "must only contain letters, numbers, dashes and underscores.")
+    value.len() > 0
 }
 
 /// A required day, `2026-12-31`.

@@ -178,6 +178,7 @@ cryptography is unaudited, so do not use this in production.
     tarva make:model Tag name:string -m
     tarva db:seed
     tarva route:list
+    tarva down --secret=let-me-in-42   # a 503 for everyone else, until tarva up
     tarva queue:work       # sends the welcome mail; without MAIL_HOST it is printed
     tarva schedule:work
 
