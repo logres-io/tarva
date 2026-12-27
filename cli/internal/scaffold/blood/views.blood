@@ -3,63 +3,63 @@ namespace notes
 priv const STYLE: str = "body{font:16px/1.5 system-ui;max-width:36rem;margin:3rem auto;padding:0 1rem}label{display:block;margin:1rem 0 .25rem}input{font:inherit;padding:.4rem;width:100%;box-sizing:border-box}button{font:inherit;margin-top:1rem}li{display:flex;justify-content:space-between;align-items:center;gap:1rem}li button{margin:0}.error{color:#b00020}"
 
 /// A whole page around `body`.
-priv fn page(title: str, body: http.SafeHtml) -> http.Response {
-    let html = http.HtmlBuf.new()
-    html.raw("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>")
-    html.text(title)
-    html.raw("</title><style>$STYLE</style></head><body>")
-    html.elem("h1", [], title)
-    html.safe(body)
-    html.raw("</body></html>")
-    http.Response.html(200, html.finish())
+priv fn page(title: str, body: html.Html) -> http.Response {
+    let out = html.Buffer.new()
+    out.raw_trusted("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>")
+    out.text(title)
+    out.raw_trusted("</title><style>$STYLE</style></head><body>")
+    out.element("h1", [], title)
+    out.html(body)
+    out.raw_trusted("</body></html>")
+    http.Response.html(200, out.finish())
 }
 
 /// A labelled input that keeps what was typed and shows its error.
-priv fn field(mut html: http.HtmlBuf, name: str, label: str, kind: str) needs { tarva.Session } {
+priv fn field(mut out: html.Buffer, name: str, label: str, kind: str) needs { tarva.Session } {
     let typed = tarva.old(name)
-    html.elem("label", [("for", name.clone())], label)
-    html.void_elem("input", [("id", name.clone()), ("name", name.clone()), ("type", kind.clone()), ("value", typed)])
-    if tarva.field_error(name) is .Some(message) { html.elem("p", [("class", "error")], message) }
+    out.element("label", [("for", name.clone())], label)
+    out.void_element("input", [("id", name.clone()), ("name", name.clone()), ("type", kind.clone()), ("value", typed)])
+    if tarva.field_error(name) is .Some(message) { out.element("p", [("class", "error")], message) }
 }
 
 /// The login page, or the register page with a name field.
 pub fn sign_in_page(registering: bool) -> http.Response needs { tarva.Session } {
     let title = if registering { "Create an account" } else { "Log in" }
-    let html = http.HtmlBuf.new()
-    html.open("form", [("method", "post"), ("action", if registering { "/register" } else { "/login" })])
-    tarva.csrf_field(mut html)
-    if registering { field(mut html, "name", "Name", "text") }
-    field(mut html, "email", "Email", "email")
-    field(mut html, "password", "Password", "password")
-    html.elem("button", [], title)
-    html.close("form")
-    html.open("p", [])
-    if registering { html.elem("a", [("href", "/login")], "I have an account") } else { html.elem("a", [("href", "/register")], "Create an account") }
-    html.close("p")
-    page(title, html.finish())
+    let out = html.Buffer.new()
+    out.open("form", [("method", "post"), ("action", if registering { "/register" } else { "/login" })])
+    tarva.csrf_field(mut out)
+    if registering { field(mut out, "name", "Name", "text") }
+    field(mut out, "email", "Email", "email")
+    field(mut out, "password", "Password", "password")
+    out.element("button", [], title)
+    out.close("form")
+    out.open("p", [])
+    if registering { out.element("a", [("href", "/login")], "I have an account") } else { out.element("a", [("href", "/register")], "Create an account") }
+    out.close("p")
+    page(title, out.finish())
 }
 
 pub fn notes_page(user: User, notes: [Note]) -> http.Response needs { tarva.Session } {
-    let html = http.HtmlBuf.new()
-    html.open("form", [("method", "post"), ("action", "/notes")])
-    tarva.csrf_field(mut html)
-    field(mut html, "text", "New note", "text")
-    html.elem("button", [], "Save")
-    html.close("form")
-    html.open("ul", [])
+    let out = html.Buffer.new()
+    out.open("form", [("method", "post"), ("action", "/notes")])
+    tarva.csrf_field(mut out)
+    field(mut out, "text", "New note", "text")
+    out.element("button", [], "Save")
+    out.close("form")
+    out.open("ul", [])
     for note in notes {
-        html.open("li", [])
-        html.elem("span", [], note.text)
-        html.open("form", [("method", "post"), ("action", "/notes/${note.id}/delete")])
-        tarva.csrf_field(mut html)
-        html.elem("button", [], "Delete")
-        html.close("form")
-        html.close("li")
+        out.open("li", [])
+        out.element("span", [], note.text)
+        out.open("form", [("method", "post"), ("action", "/notes/${note.id}/delete")])
+        tarva.csrf_field(mut out)
+        out.element("button", [], "Delete")
+        out.close("form")
+        out.close("li")
     }
-    html.close("ul")
-    html.open("form", [("method", "post"), ("action", "/logout")])
-    tarva.csrf_field(mut html)
-    html.elem("button", [], "Log out")
-    html.close("form")
-    page("${user.name}'s notes", html.finish())
+    out.close("ul")
+    out.open("form", [("method", "post"), ("action", "/logout")])
+    tarva.csrf_field(mut out)
+    out.element("button", [], "Log out")
+    out.close("form")
+    page("${user.name}'s notes", out.finish())
 }

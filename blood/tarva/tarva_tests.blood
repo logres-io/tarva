@@ -50,7 +50,7 @@ priv fn body_of(res: http.Response) -> str {
 }
 
 test "find_or_fail returns the row or answers 404" {
-    provide { std.sys.Clock.Fixed, std.Log.Null, sql.sqlite.Memory, NotesLive, Notes.App, JsonErrors } {
+    provide { std.sys.Clock.Fixed, std.Log.Null, sql.sqlite.Memory, NotesLive, Notes.Http.App, JsonErrors } {
         seed(2)?
         let found = http.call(.Get, "/notes/2")
         assert found.status == 200
@@ -64,7 +64,7 @@ test "find_or_fail returns the row or answers 404" {
 }
 
 test "every error has the message shape and hides its cause" {
-    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, NotesLive, Notes.App, JsonErrors } {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, NotesLive, Notes.Http.App, JsonErrors } {
         let broken = http.call(.Get, "/broken")
         assert broken.status == 500
         assert body_of(broken) == r#"{"message":"Internal Server Error"}"#
@@ -76,17 +76,17 @@ test "every error has the message shape and hides its cause" {
 }
 
 priv layer HouseStyle: ErrorPage {
-    fn render(status: u16, message: str) -> http.SafeHtml {
-        let html = http.HtmlBuf.new()
-        html.elem("h1", [], "Oops $status $message")
-        html.finish()
+    fn render(status: u16, message: str) -> html.Html {
+        let out = html.Buffer.new()
+        out.element("h1", [], "Oops $status $message")
+        out.finish()
     }
 }
 
 priv const BROWSER: str = "Accept: text/html,application/xhtml+xml,*/*;q=0.8\r\n"
 
 test "a browser gets a page for an error, and other clients get JSON" {
-    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, NotesLive, Notes.App, JsonErrors, ErrorPage.Plain, HtmlErrors } {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, NotesLive, Notes.Http.App, JsonErrors, ErrorPage.Plain, HtmlErrors } {
         seed(1)?
         let missing = http.call(.Get, "/notes/99", BROWSER)
         assert missing.status == 404 && missing.content_type.starts_with("text/html")
@@ -106,7 +106,7 @@ test "a browser gets a page for an error, and other clients get JSON" {
 }
 
 test "an app can have error pages of its own" {
-    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, NotesLive, Notes.App, JsonErrors, HouseStyle, HtmlErrors } {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, NotesLive, Notes.Http.App, JsonErrors, HouseStyle, HtmlErrors } {
         assert body_of(http.call(.Get, "/nowhere", BROWSER)) == "<h1>Oops 404 Not Found</h1>"
     }
 }
@@ -121,7 +121,7 @@ test "the message on an error page is escaped" {
 }
 
 test "validation reports every field at once" {
-    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, NotesLive, Notes.App, JsonErrors } {
+    provide { std.sys.Clock.Live, std.Log.Null, sql.sqlite.Memory, NotesLive, Notes.Http.App, JsonErrors } {
         seed(1)?
         let empty = http.call(.Post, "/notes", "", "{}")
         assert empty.status == 422
@@ -206,7 +206,7 @@ test "a transaction commits on return and rolls back on failure" {
 test "a database failure is logged with its cause" {
     let seen = log.Ring.Buffer.new(8)
     defer seen.close()
-    provide { std.sys.Clock.Live, std.Log.Null, log.Ring(seen), sql.sqlite.Memory, NotesLive, Notes.App } {
+    provide { std.sys.Clock.Live, std.Log.Null, log.Ring(seen), sql.sqlite.Memory, NotesLive, Notes.Http.App } {
         assert http.call(.Get, "/broken").status == 500
         assert seen.len() == 1
     }

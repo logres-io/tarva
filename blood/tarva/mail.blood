@@ -6,7 +6,7 @@ pub struct Mail {
     pub to: str,
     pub subject: str,
     pub text: str,
-    /// The same message as a page, for mail apps that show one. Build it with `http.HtmlBuf`, which
+    /// The same message as a page, for mail apps that show one. Build it with `html.Buffer`, which
     /// escapes what users typed.
     pub html: str = "",
 }

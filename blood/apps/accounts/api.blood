@@ -109,7 +109,7 @@ pub service Api {
 
     /// For programs: these routes take an API token instead of a session.
     @http.mount(path: "/api")
-    fn api(mut r: http.At<TokenRoutes.Routes>) -> http.Response
+    fn api(mut r: http.At<TokenRoutes.Http.Routes>) -> http.Response
 }
 
 @derive(http.Api)
@@ -265,9 +265,9 @@ pub layer ApiLive: Api needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, t
         Done { message: "The token no longer works." }
     }
 
-    fn api(mut r: http.At<TokenRoutes.Routes>) -> http.Response {
+    fn api(mut r: http.At<TokenRoutes.Http.Routes>) -> http.Response {
         let token = tarva.require_token(r.req, "account:read") catch { stopped => return stopped.answer.clone() }
-        provide { AccountOf(token.user_id) } { TokenRoutes.handle(mut r) }
+        provide { AccountOf(token.user_id) } { TokenRoutes.Http.handle(mut r) }
     }
 }
 

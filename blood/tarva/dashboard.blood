@@ -59,56 +59,56 @@ priv fn dashboard_page(config: DashboardConfig, traces: Traces) -> http.Response
     let failed_total = sql"SELECT count(*) FROM tarva_blood_failed_jobs".scalar<i64>() catch { e => fail db_error(e) }
     let waiting = sql"SELECT count(*) FROM tarva_blood_jobs".scalar<i64>() catch { e => fail db_error(e) }
     let now = now_ms()
-    let html = http.HtmlBuf.new()
-    html.raw("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Tarva</title><style>$DASHBOARD_STYLE</style></head><body>")
-    html.elem("h1", [], "Tarva")
-    html.elem("p", [], "$waiting jobs waiting or running, $failed_total failed.")
+    let out = html.Buffer.new()
+    out.raw_trusted("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Tarva</title><style>$DASHBOARD_STYLE</style></head><body>")
+    out.element("h1", [], "Tarva")
+    out.element("p", [], "$waiting jobs waiting or running, $failed_total failed.")
 
-    html.elem("h2", [], "Failed jobs")
-    if failed.len() == 0 { html.elem("p", [], "None.") } else {
-        table_head(mut html, ["Job", "Queue", "Error", "Failed", ""])
+    out.element("h2", [], "Failed jobs")
+    if failed.len() == 0 { out.element("p", [], "None.") } else {
+        table_head(mut out, ["Job", "Queue", "Error", "Failed", ""])
         for job in failed {
-            html.open("tr", [])
-            html.elem("td", [], job.name)
-            html.elem("td", [], job.queue)
-            html.elem("td", [], job.error)
-            html.elem("td", [], ago(now - job.failed_at_ms))
-            html.open("td", [])
-            dashboard_button(mut html, "${config.path}/jobs/${job.id}/retry", "Retry")
-            html.close("td")
-            html.close("tr")
+            out.open("tr", [])
+            out.element("td", [], job.name)
+            out.element("td", [], job.queue)
+            out.element("td", [], job.error)
+            out.element("td", [], ago(now - job.failed_at_ms))
+            out.open("td", [])
+            dashboard_button(mut out, "${config.path}/jobs/${job.id}/retry", "Retry")
+            out.close("td")
+            out.close("tr")
         }
-        html.close("table")
-        dashboard_button(mut html, "${config.path}/jobs/flush", "Delete all failed jobs")
+        out.close("table")
+        dashboard_button(mut out, "${config.path}/jobs/flush", "Delete all failed jobs")
     }
 
-    html.elem("h2", [], "Recent traces")
+    out.element("h2", [], "Recent traces")
     let spans = traces.recent()
-    if spans.len() == 0 { html.elem("p", [], "None yet.") } else {
-        table_head(mut html, ["Name", "Time", "Started", "Trace"])
+    if spans.len() == 0 { out.element("p", [], "None yet.") } else {
+        table_head(mut out, ["Name", "Time", "Started", "Trace"])
         for i in 0..spans.len() {
             if i >= 100 { break }
             let found = spans[i].clone()
-            html.open("tr", [])
-            html.elem("td", [("class", if is_step(spans, found) { "step" } else { "" })], found.name)
-            html.elem("td", [("class", if found.ok { "" } else { "bad" })], if found.ok { millis(found.micros) } else { "${millis(found.micros)}, failed" })
-            html.elem("td", [], ago(now - found.started_at_ns / 1_000_000))
-            html.elem("td", [], found.trace_id[0..12])
-            html.close("tr")
+            out.open("tr", [])
+            out.element("td", [("class", if is_step(spans, found) { "step" } else { "" })], found.name)
+            out.element("td", [("class", if found.ok { "" } else { "bad" })], if found.ok { millis(found.micros) } else { "${millis(found.micros)}, failed" })
+            out.element("td", [], ago(now - found.started_at_ns / 1_000_000))
+            out.element("td", [], found.trace_id[0..12])
+            out.close("tr")
         }
-        html.close("table")
+        out.close("table")
     }
 
-    html.elem("h2", [], "Routes")
-    table_head(mut html, ["Methods", "Path"])
+    out.element("h2", [], "Routes")
+    table_head(mut out, ["Methods", "Path"])
     for (methods, pattern): (str, str) in route_list() ?? [] {
-        html.open("tr", [])
-        html.elem("td", [], methods)
-        html.elem("td", [], pattern)
-        html.close("tr")
+        out.open("tr", [])
+        out.element("td", [], methods)
+        out.element("td", [], pattern)
+        out.close("tr")
     }
-    html.raw("</table></body></html>")
-    http.Response.html(200, html.finish())
+    out.raw_trusted("</table></body></html>")
+    http.Response.html(200, out.finish())
 }
 
 /// Whether its parent is one of ours too, and not a caller's.
@@ -118,18 +118,18 @@ priv fn is_step(spans: [Span], span: Span) -> bool {
     false
 }
 
-priv fn table_head(mut html: http.HtmlBuf, names: [str]) {
-    html.open("table", [])
-    html.open("tr", [])
-    for name in names { html.elem("th", [], name) }
-    html.close("tr")
+priv fn table_head(mut out: html.Buffer, names: [str]) {
+    out.open("table", [])
+    out.open("tr", [])
+    for name in names { out.element("th", [], name) }
+    out.close("tr")
 }
 
-priv fn dashboard_button(mut html: http.HtmlBuf, action: str, label: str) needs { Session } {
-    html.open("form", [("method", "post"), ("action", action.clone())])
-    csrf_field(mut html)
-    html.elem("button", [], label)
-    html.close("form")
+priv fn dashboard_button(mut out: html.Buffer, action: str, label: str) needs { Session } {
+    out.open("form", [("method", "post"), ("action", action.clone())])
+    csrf_field(mut out)
+    out.element("button", [], label)
+    out.close("form")
 }
 
 priv fn millis(micros: i64) -> str {

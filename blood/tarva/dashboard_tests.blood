@@ -26,7 +26,7 @@ priv const CALLER: str = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-0
 test "a request and its steps are one trace, which continues the caller's" {
     let traces = Traces.new()
     defer traces.close()
-    provide { std.sys.Clock.Live, std.sys.Random.Live, Tracer(traces), WorkLive, Work.App, Traced } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, Tracer(traces), WorkLive, Work.Http.App, Traced } {
         let res = http.call(.Get, "/orders/7", "traceparent: $CALLER\r\n")
         let spans = traces.recent()
         assert spans.len() == 2
@@ -58,7 +58,7 @@ test "only the named users see the dashboard, and its buttons need the page's to
     defer traces.close()
     let session = SessionConfig { secure: false }
     let config = DashboardConfig { users: [7] }
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(session), Tracer(traces), WorkLive, Work.App, Dashboard(config, traces), StartSession(session), Traced } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(session), Tracer(traces), WorkLive, Work.Http.App, Dashboard(config, traces), StartSession(session), Traced } {
         migrate([])?
         provide { FailingJobs } {
             for name in ["mail", "bill", "ship"] {

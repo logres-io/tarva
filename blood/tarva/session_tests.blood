@@ -24,7 +24,7 @@ priv fn session_cookie(res: http.Response) -> str {
 
 test "values last, flashed values last one request, and sessions are separate" {
     let config = SessionConfig {}
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), PagesLive, Pages.App, StartSession(config) } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), PagesLive, Pages.Http.App, StartSession(config) } {
         create_session_table()?
         create_session_table()?
         let first = http.call(.Get, "/set/a")
@@ -48,7 +48,7 @@ test "values last, flashed values last one request, and sessions are separate" {
 
 test "an expired session is empty, and pruning deletes it" {
     let config = SessionConfig {}
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), PagesLive, Pages.App, StartSession(config) } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), PagesLive, Pages.Http.App, StartSession(config) } {
         create_session_table()?
         let id = session_cookie(http.call(.Get, "/set/a"))
         let cookie = "Cookie: tarva_session=$id\r\n"
@@ -83,7 +83,7 @@ test "a logout stays final when another request saves the same session late" {
 
 test "without its table a session answers 500 and nothing of the last request remains" {
     let config = SessionConfig {}
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), PagesLive, Pages.App, StartSession(config) } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), PagesLive, Pages.Http.App, StartSession(config) } {
         assert http.call(.Get, "/read").status == 500
         assert Session.get("kept") is .None
     }

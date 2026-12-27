@@ -33,7 +33,7 @@ priv fn set_cookie(res: http.Response, name: str) -> Option<str> {
 
 test "a remembered browser is logged in again until it logs out" {
     let config = SessionConfig {}
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), DoorsLive, Doors.App, RememberLogin(RememberConfig {}), StartSession(config) } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), DoorsLive, Doors.Http.App, RememberLogin(RememberConfig {}), StartSession(config) } {
         migrate([])?
         assert set_cookie(http.call(.Get, "/in/7"), "tarva_remember") is .None
         let token = set_cookie(http.call(.Get, "/in/7/remember"), "tarva_remember") ?? ""
@@ -59,7 +59,7 @@ test "a remembered browser is logged in again until it logs out" {
 
 test "a remember-me cookie ends when it expires, when another user logs in, and everywhere at once" {
     let config = SessionConfig {}
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), DoorsLive, Doors.App, RememberLogin(RememberConfig {}), StartSession(config) } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(config), DoorsLive, Doors.Http.App, RememberLogin(RememberConfig {}), StartSession(config) } {
         migrate([])?
         let first = set_cookie(http.call(.Get, "/in/7/remember"), "tarva_remember") ?? ""
         // Someone else logs in on that browser. It must not turn back into user 7 later.
@@ -102,18 +102,18 @@ test "a verification link works once, for the address it was sent to" {
 @derive(http.Api)
 priv service Machine {
     @http.mount(path: "/api")
-    fn api(mut r: http.At<Doors.Routes>) -> http.Response
+    fn api(mut r: http.At<Doors.Http.Routes>) -> http.Response
 }
 
 priv layer MachineLive: Machine needs { sql.Db, std.sys.Clock, std.Log } {
-    fn api(mut r: http.At<Doors.Routes>) -> http.Response {
+    fn api(mut r: http.At<Doors.Http.Routes>) -> http.Response {
         let token = require_token(r.req, "posts:read") catch { stopped => return stopped.answer.clone() }
         http.Response.text(200, "token of ${token.user_id}")
     }
 }
 
 test "an API token opens what its abilities name until it ends" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, MachineLive, Machine.App } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, MachineLive, Machine.Http.App } {
         migrate([])?
         let made = create_api_token(7, "laptop", ["posts:read"])?
         assert made.token.starts_with("tarva_")

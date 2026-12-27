@@ -4,7 +4,7 @@ namespace posts
 pub struct Message { pub message: str }
 
 @derive(http.Api)
-@http.api(prefix: "/api")
+@http.Api(prefix: "/api")
 pub service Api {
     @http.get(path: "/text")
     fn text() -> str
