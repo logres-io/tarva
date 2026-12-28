@@ -47,37 +47,37 @@ public final class GitHubProvider extends AbstractOAuthProvider {
       throw new OAuthException("GitHub user profile fetch failed with HTTP " + res.status());
     }
     Map<String, @Nullable Object> profile = new LinkedHashMap<>(res.json(Map.class));
-    if (profile.get("email") == null) {
-      String email = fetchPrimaryEmail(accessToken);
-      if (email != null) {
-        profile.put("email", email);
-      }
-    }
-    return profile;
-  }
-
-  @SuppressWarnings("unchecked")
-  private @Nullable String fetchPrimaryEmail(String accessToken) {
-    ClientResponse res =
+    ClientResponse emails =
         Http.acceptJson()
             .token(accessToken)
             .userAgent("Tarva-OAuth")
             .get("https://api.github.com/user/emails");
-    if (!res.successful()) {
+    if (emails.successful()) {
+      profile.put("emails", emails.json(List.class));
+    }
+    return profile;
+  }
+
+  /// The public address if GitHub lists it as verified, or else the primary one if that is.
+  private static @Nullable String listedEmail(Map<String, @Nullable Object> profile) {
+    if (!(profile.get("emails") instanceof List<?> emails)) {
       return null;
     }
-    List<Object> emails = res.json(List.class);
+    String shown = stringField(profile, "email");
+    String primary = null;
     for (Object item : emails) {
       if (item instanceof Map<?, ?> m
-          && Boolean.TRUE.equals(m.get("primary"))
-          && Boolean.TRUE.equals(m.get("verified"))) {
-        Object e = m.get("email");
-        if (e != null) {
-          return e.toString();
+          && Boolean.TRUE.equals(m.get("verified"))
+          && m.get("email") instanceof String email) {
+        if (email.equalsIgnoreCase(shown)) {
+          return email;
+        }
+        if (Boolean.TRUE.equals(m.get("primary"))) {
+          primary = email;
         }
       }
     }
-    return null;
+    return primary;
   }
 
   @Override
@@ -95,7 +95,7 @@ public final class GitHubProvider extends AbstractOAuthProvider {
         id,
         stringField(profile, "login"),
         stringField(profile, "name"),
-        stringField(profile, "email"),
+        listedEmail(profile),
         stringField(profile, "avatar_url"),
         token,
         refreshToken,

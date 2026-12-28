@@ -7,7 +7,8 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /// Normalized user profile returned after an OAuth / OpenID Connect login (matching Laravel
-/// Socialite's `User`).
+/// Socialite's `User`). The built-in providers set `email` only to an address that the provider says is
+/// verified; `raw` has everything it said.
 @ValueBased
 public record OAuthUser(
     String provider,

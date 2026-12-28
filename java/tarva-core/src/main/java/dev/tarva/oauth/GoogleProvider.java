@@ -62,7 +62,7 @@ public final class GoogleProvider extends AbstractOAuthProvider {
         id,
         stringField(profile, "preferred_username"),
         stringField(profile, "name"),
-        stringField(profile, "email"),
+        verifiedEmail(profile),
         stringField(profile, "picture"),
         token,
         refreshToken,

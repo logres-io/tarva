@@ -215,7 +215,7 @@ Both `dev.tarva.oidc.OidcManager` and `dev.tarva.oauth.OAuthDriver` harden brows
 
 ## Consumer Social OAuth (GitHub, Google & Generic)
 
-For B2C customer login, both Java (`dev.tarva.oauth`) and TypeScript (`@tarvajs/security` `OAuthManager`) include Socialite-style social OAuth with built-in `GitHubProvider` (automatically querying `/user/emails` when primary email is private), `GoogleProvider`, and `GenericOAuthProvider`, using cryptographic `state` and PKCE S256 by default. Configure via `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` / `GITHUB_REDIRECT_URI` (or `GOOGLE_*`), or register providers programmatically:
+For B2C customer login, both Java (`dev.tarva.oauth`) and TypeScript (`@tarvajs/security` `OAuthManager`) include Socialite-style social OAuth with built-in `GitHubProvider` (which reads the verified address from `/user/emails`), `GoogleProvider`, and `GenericOAuthProvider`, using cryptographic `state` and PKCE S256 by default. Configure via `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` / `GITHUB_REDIRECT_URI` (or `GOOGLE_*`), or register providers programmatically:
 
 :::tabs
 ```java Java 27
@@ -264,6 +264,10 @@ router.get("/auth/github/callback", async (req) => {
   return auth.redirectIntended(req, "/dashboard");
 });
 ```
+:::
+
+:::warning Matching users by address
+`email` is only there when the provider says the address is verified, and may be missing. `raw` has everything the provider said. Find a returning user by the provider's name and `id`, which never change hands. Join a login to an existing user with the same address only if that user verified it in your app too: otherwise someone can register an address first, and share the account its owner then uses. A provider that does not send `email_verified`, such as Microsoft Entra ID, gives no `email`.
 :::
 
 ## Zero-Network Testing with `OidcFake` & `OAuthFake`

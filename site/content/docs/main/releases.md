@@ -5,6 +5,10 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
+### Verified Addresses Only from Social Logins (Java & TypeScript)
+- **Security fix, and a change in behaviour:** `email` on an `OAuthUser` is now empty unless the provider says the address is verified. Before, `GoogleProvider` and `GenericOAuthProvider` passed on any address, and TypeScript's `GitHubProvider` could fall back to an unverified one. An app that finds its users by address could then let someone into another person's account. If you know that a provider's addresses can be trusted without `email_verified`, read them from `raw`.
+- `GitHubProvider` now always asks for the list of addresses, which needs the `user:email` scope. It is there by default, but add it if you set `scopes` in `OAuthConfig` yourself. See [OIDC](../oidc/).
+
 ### Log In with Google, GitHub or OpenID Connect (Blood)
 - `tarva.oauth_redirect` and `tarva.oauth_user` log users in with an account elsewhere, `link_oauth` remembers whose it is, and `OAuthProvider.discover` sets up any OpenID Connect provider from its issuer. See [Blood](../blood/).
 
