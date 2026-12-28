@@ -82,6 +82,11 @@ memory: `blood` prints a fix for most errors, and Blood changes between versions
 - Mail: `tarva.Mailer.send(tarva.Mail { to, subject, text, html })?` from a job, under `Mailer.Ses`,
   `Mailer.Smtp` or `Mailer.Log`. Escape what users typed in `html`. `SmtpConfig.from_env()?` reads `MAIL_HOST`,
   `MAIL_PORT` (587 encrypts with STARTTLS, 465 from the start), `MAIL_ENCRYPTION`, `MAIL_USERNAME` and `MAIL_PASSWORD`.
+- Notify a user with `tarva.notify<T>(user_id, "order.shipped", data, .Some(mail))?`: a list in the app, and an email when
+  `mail` is given. Call it where the thing happens, not from a job that can run twice. Show them with
+  `tarva.notifications(user_id, page)?` and `unread_notifications`, and always pass the logged-in user's id. For email alone
+  use `tarva.queue_mail(mail)?`. Both need `"tarva.mail" => tarva.send_queued_mail(payload)?` in `jobs.blood`. Never queue
+  a mail with a secret link: it is stored as plain text.
 - Cache with `tarva.remember<T>(key, seconds, || ...)`, files with `tarva.Storage.put(path, bytes)`,
   `tarva.Storage.files(folder)` for the paths below a folder, and a link to one in a bucket with
   `config.temporary_url(path, seconds)?` on the `tarva.S3Config`.
