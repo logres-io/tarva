@@ -779,6 +779,19 @@ ${urls}
 `;
 }
 
+/** Addresses that search engines and old links still ask for, and the page that took each one's place. */
+const MOVED: Readonly<Record<string, string>> = {
+  artisan: "console",
+  eloquent: "models",
+  "eloquent-relationships": "relationships",
+  notifications: "mail",
+};
+
+function writeRedirect(dir: string, target: string): void {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "index.html"), renderRedirect(target));
+}
+
 function renderRedirect(target: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta http-equiv="refresh" content="0;url=${target}" /><link rel="canonical" href="${target}" /><title>Redirecting…</title></head><body><a href="${target}">Continue to documentation →</a></body></html>`;
 }
@@ -798,7 +811,7 @@ function build(): void {
   mkdirSync(path.join(DIST_DIR, "docs"), { recursive: true });
   writeFileSync(
     path.join(DIST_DIR, "docs", "index.html"),
-    renderRedirect(`./${config.defaultVersion}/installation/`),
+    renderRedirect(SITE_URL + docPath(config.defaultVersion, "installation")),
   );
 
   // Flatten sidebar for prev/next navigation
@@ -814,12 +827,23 @@ function build(): void {
     renderSitemap(["/", ...flatItems.map((item) => docPath(config.defaultVersion, item.slug))]),
   );
 
+  // Links without a version, such as /docs/post-quantum
+  for (const { slug } of flatItems) {
+    writeRedirect(path.join(DIST_DIR, "docs", slug), SITE_URL + docPath(config.defaultVersion, slug));
+  }
+  for (const [slug, target] of Object.entries(MOVED)) {
+    writeRedirect(path.join(DIST_DIR, "docs", slug), SITE_URL + docPath(config.defaultVersion, target));
+  }
+
   let totalPages = 0;
 
   for (const ver of config.versions) {
     const verDir = path.join(DIST_DIR, "docs", ver.id);
     mkdirSync(verDir, { recursive: true });
     writeFileSync(path.join(verDir, "index.html"), renderRedirect("./installation/"));
+    for (const [slug, target] of Object.entries(MOVED)) {
+      writeRedirect(path.join(verDir, slug), SITE_URL + docPath(config.defaultVersion, target));
+    }
 
     const searchIndex: Array<{
       slug: string;

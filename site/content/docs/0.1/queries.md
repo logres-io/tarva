@@ -489,4 +489,4 @@ const { sql, params } = q.toSelectSql();
 ```
 :::
 
-For complex multi-table reports, CTEs, or window functions where raw SQL is clearer than builder chaining, see [Typed SQL](/docs/main/typed-sql).
+For complex multi-table reports, CTEs, or window functions where raw SQL is clearer than builder chaining, see [Typed SQL](../typed-sql/).
