@@ -5,6 +5,9 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 
 ## Shipped on `main`
 
+### Log In with Google, GitHub or OpenID Connect (Blood)
+- `tarva.oauth_redirect` and `tarva.oauth_user` log users in with an account elsewhere, `link_oauth` remembers whose it is, and `OAuthProvider.discover` sets up any OpenID Connect provider from its issuer. See [Blood](../blood/).
+
 ### Notifications (Blood)
 - `tarva.notify` keeps a list of notifications for each user and can queue an email with each one, both in one transaction. `tarva.queue_mail` queues an email alone. In an older project, add the `tarva.mail` line to `jobs.blood`. See [Blood](../blood/).
 

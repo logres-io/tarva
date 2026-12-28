@@ -105,3 +105,13 @@ priv fn cookie_set(line: str) -> Option<(str, str)> from {} {
 pub fn body_text(res: http.Response) -> str {
     match res.body { .Text(t) => t.clone(), _ => "" }
 }
+
+/// Goes to `start`, logs in at the provider it leads to, and comes back to `callback`, under
+/// [[FakeOAuth]]. Returns what the callback answered.
+pub fn Browser.oauth(mut b: Browser, start: str, callback: str) -> http.Response needs { http.App } {
+    let sent = b.get(start)
+    let parts = sent.headers.split("state=")
+    if parts.len() < 2 { return sent }
+    let state = parts[1].split("\r\n")[0].split("&")[0].clone()
+    b.get("$callback?code=test&state=$state")
+}

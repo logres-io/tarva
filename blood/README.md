@@ -11,7 +11,7 @@ compatibility promise, and its cryptography and TLS are unaudited. **Do not use 
 | `tarva_metrics/` | `tarva.metrics`: request counts and times for Prometheus |
 | `tarva_otel/` | `tarva.otel`: sends traces to an OpenTelemetry collector |
 | `apps/posts/` | The posts API that [`bench/`](../bench/README.md) measures on every port |
-| `apps/accounts/` | Accounts as JSON on PostgreSQL: sessions, CSRF, reset and verification links, remember-me, two-factor login, API tokens, live events and metrics, with queued and scheduled jobs |
+| `apps/accounts/` | Accounts as JSON on PostgreSQL: sessions, CSRF, reset and verification links, remember-me, two-factor login, logins with Google, GitHub or OpenID Connect, API tokens, live events and metrics, with queued and scheduled jobs |
 | `apps/notes/` | Pages, forms, a login and migrations on SQLite, so it needs no other server |
 
 ## Run it
@@ -82,6 +82,7 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.Http.App, tarva.JsonErrors, tarva.Re
 | Encryption | `Crypt.encrypt` and `Crypt.decrypt` with the `Encrypter(keys)` layer: `APP_KEY`, `APP_PREVIOUS_KEYS`, and the TypeScript port's AES-256-GCM format |
 | Signed webhooks | `tarva.webhook(url, secret, body)` to send, `tarva.check_webhook(req, secrets)` to receive, with the other ports' HMAC headers |
 | Two-factor login | `start_two_factor`, `confirm_two_factor`, then `begin_login(id)` and `finish_login(code)` in place of `login`, with recovery codes |
+| Social login, OpenID Connect | `oauth_redirect(name)`, `oauth_user(name, code, state)`, `link_oauth`, with the `tarva.OAuthProviders([...])` layer: `google`, `github`, or `discover(name, issuer, client)`. `tarva.FakeOAuth(user)` in tests |
 | API tokens | `create_api_token(id, name, abilities)`, `require_token(req, ability)`, `api_tokens`, `revoke_api_token` |
 | Rate limits | `tarva.throttle(key, max, seconds)` (429) and `clear_attempts(key)` |
 | Queues | `tarva.dispatch(name, payload)`, a `tarva.Jobs` layer, and `run_queue_worker` |
@@ -127,6 +128,8 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.Http.App, tarva.JsonErrors, tarva.Re
 - **Encryption needs `APP_KEY`.** Lose it and what it encrypted is gone, two-factor secrets included, though
   recovery codes still work. Two-factor secrets from before encryption stay as they were until the user sets it up again.
   Blood's cryptography is unaudited.
+- **ID tokens are not read yet.** A login elsewhere asks the provider's userinfo endpoint over
+  TLS instead, so a provider without one does not work, and neither does Entra for many tenants at once.
 - **A signed webhook can be sent again** by someone who saw it, for five minutes. Only the shared-secret signatures of
   the other ports are here, not the public-key ones.
 - **Middleware wraps a whole app**; a group adds its own checks where it is mounted.

@@ -1,0 +1,135 @@
+namespace tarva
+
+priv fn a_client() -> OAuthClient { OAuthClient { id: "app", secret: "s&cret", redirect_url: "https://app.test/login/callback" } }
+
+/// Takes only the code that matches the verifier, as a provider with PKCE does.
+priv layer CheckedOAuth: OAuth {
+    fn login_url(_name: str, state: str, challenge: str) -> str fails { http.Answered } { "$state $challenge" }
+
+    fn exchange(name: str, code: str, verifier: str) -> OAuthUser fails { http.Answered } {
+        let raw: [u8] = verifier
+        if std.enc.base64_str(std.crypto.sha256(raw), .UrlNoPad) != code { fail abort(400, "wrong verifier") }
+        OAuthUser { provider: name.clone(), id: "1" }
+    }
+}
+
+/// The state and the challenge that [[CheckedOAuth]] puts in the redirect.
+priv fn started(name: str) -> Vec<str> needs { OAuth, Session, std.sys.Clock, std.sys.Random, std.Log } fails { http.Answered } {
+    let res = oauth_redirect(name)?
+    assert res.status == 303
+    res.headers.split("Location: ")[1].split("\r\n")[0].split(" ")
+}
+
+test "a login works once, in the browser and for the provider it began with" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.Log.Null, sql.sqlite.Memory, DatabaseSession(SessionConfig {}), CheckedOAuth } {
+        create_session_table()?
+        Session.begin(.None)?
+        let a = started("google")?
+        let b = started("google")?
+        assert a[0].len() == 43 && a[0] != b[0] && a[1] != b[1]
+        assert status_of(try oauth_user("google", .Some(a[1].clone()), .None)) == 400
+        assert status_of(try oauth_user("google", .Some(a[1].clone()), .Some("guess"))) == 400
+        assert oauth_user("google", .Some(a[1].clone()), .Some(a[0].clone()))? is .Some(user) && user.id == "1"
+        assert status_of(try oauth_user("google", .Some(a[1].clone()), .Some(a[0].clone()))) == 400
+        // The other tab's login is not disturbed. This one was refused by the user.
+        assert oauth_user("google", .None, .Some(b[0].clone()))? is .None
+        let c = started("google")?
+        assert status_of(try oauth_user("github", .Some(c[1].clone()), .Some(c[0].clone()))) == 400
+        assert status_of(try oauth_user("google", .Some(c[1].clone()), .Some(c[0].clone()))) == 400
+        let d = started("google")?
+        Session.begin(.None)?
+        assert status_of(try oauth_user("google", .Some(d[1].clone()), .Some(d[0].clone()))) == 400
+        Session.put(OAUTH_KEY, r#"[{"state":"old","verifier":"v","provider":"google","until":1}]"#)
+        let code = std.enc.base64_str(std.crypto.sha256("v"), .UrlNoPad)
+        assert status_of(try oauth_user("google", .Some(code), .Some("old"))) == 400
+    }
+}
+
+priv fn stub(method: http.Method, url: str, status: u16, body: str) -> http.StubRoute { http.StubRoute.text(method, .Url(url.clone()), status, body) }
+
+priv fn google_says(token_status: u16, token: str, profile: str) -> http.ClientStubConfig {
+    http.ClientStubConfig.empty()
+        .with_route(stub(.Post, "https://oauth2.googleapis.com/token", token_status, token))
+        .with_route(stub(.Get, "https://openidconnect.googleapis.com/v1/userinfo", 200, profile))
+}
+
+test "Google's user has an address only when Google verified it" {
+    let ok = r#"{"access_token":"t0k","token_type":"Bearer"}"#
+    provide { std.Log.Null } {
+        provide { http.Client.Stub(google_says(200, ok, r#"{"sub":"42","name":"Ada","email":"Ada@Example.com","email_verified":true,"picture":"https://p"}"#)), OAuthProviders([OAuthProvider.google(a_client())]) } {
+            let url = OAuth.login_url("google", "st", "ch")?
+            assert url == "https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=app&redirect_uri=https%3A%2F%2Fapp.test%2Flogin%2Fcallback&scope=openid%20profile%20email&state=st&code_challenge=ch&code_challenge_method=S256"
+            assert status_of(try OAuth.login_url("gitlab", "st", "ch")) == 404
+            let user = OAuth.exchange("google", "c", "v")?
+            assert user.id == "42" && user.name == "Ada" && user.email == .Some("ada@example.com") && user.avatar == "https://p" && user.token == "t0k"
+        }
+        for profile in [r#"{"sub":"42","email":"ada@example.com","email_verified":false}"#, r#"{"sub":"42","email":"ada@example.com"}"#] {
+            provide { http.Client.Stub(google_says(200, ok, profile)), OAuthProviders([OAuthProvider.google(a_client())]) } {
+                let user = OAuth.exchange("google", "c", "v")?
+                assert user.email is .None && user.raw.contains("ada@example.com")
+            }
+        }
+        for (status, token, profile, answer): (u16, str, str, u16) in [
+            (400u16, r#"{"error":"invalid_grant"}"#, "{}", 400u16),
+            (401, r#"{"error":"invalid_client"}"#, "{}", 502),
+            (200, "<html>", "{}", 502),
+            (200, "{}", "{}", 502),
+            (200, ok.clone(), "{}", 502),
+            (200, ok.clone(), "[]", 502),
+        ] {
+            provide { http.Client.Stub(google_says(status, token, profile)), OAuthProviders([OAuthProvider.google(a_client())]) } {
+                assert status_of(try OAuth.exchange("google", "c", "v")) == answer
+            }
+        }
+    }
+}
+
+test "GitHub's user has their primary address, if it is verified" {
+    for (emails, expected): (str, str) in [
+        (r#"[{"email":"old@example.com","primary":false,"verified":true},{"email":"Ada@example.com","primary":true,"verified":true}]"#, "ada@example.com"),
+        (r#"[{"email":"ada@example.com","primary":true,"verified":false},{"email":"old@example.com","primary":false,"verified":true}]"#, ""),
+        ("[]", ""),
+    ] {
+        let config = http.ClientStubConfig.empty()
+            .with_route(stub(.Post, "https://github.com/login/oauth/access_token", 200, r#"{"access_token":"t"}"#))
+            .with_route(stub(.Get, "https://api.github.com/user", 200, r#"{"id":583231,"login":"ada","name":null,"email":"public@example.com"}"#))
+            .with_route(stub(.Get, "https://api.github.com/user/emails", 200, emails))
+        provide { std.Log.Null, http.Client.Stub(config), OAuthProviders([OAuthProvider.github(a_client())]) } {
+            let user = OAuth.exchange("github", "c", "v")?
+            assert user.id == "583231" && user.name == "ada" && (user.email ?? "") == expected
+        }
+    }
+}
+
+priv fn discovered(body: str) -> Result<OAuthProvider, OAuthFailed> {
+    let config = http.ClientStubConfig.empty().with_route(stub(.Get, "https://id.test/.well-known/openid-configuration", 200, body))
+    provide { http.Client.Stub(config) } { try OAuthProvider.discover("sso", "https://id.test", a_client()) }
+}
+
+test "discovery believes only the issuer it asked, over TLS" {
+    let good = r#"{"issuer":"https://id.test","authorization_endpoint":"https://id.test/a","token_endpoint":"https://id.test/t","userinfo_endpoint":"https://id.test/u"}"#
+    assert discovered(good) is .Ok(p) && p.token_url == "https://id.test/t" && p.basic_auth
+    assert discovered(good.replace("{", r#"{"token_endpoint_auth_methods_supported":["client_secret_post"],"#)) is .Ok(p) && !p.basic_auth
+    assert discovered(good.replace(r#""issuer":"https://id.test""#, r#""issuer":"https://evil.test""#)) is .Err(_)
+    assert discovered(good.replace("https://id.test/t", "http://id.test/t")) is .Err(_)
+    assert discovered(good.replace("userinfo_endpoint", "other")) is .Err(_)
+    assert discovered("nonsense") is .Err(_)
+}
+
+test "an account elsewhere belongs to one user" {
+    provide { std.sys.Clock.Fixed, std.Log.Null, sql.sqlite.Memory } {
+        create_oauth_table()?
+        let found = OAuthUser { provider: "google", id: "42" }
+        assert oauth_user_id(found)? is .None
+        link_oauth(7, found)?
+        link_oauth(7, found)?
+        link_oauth(7, OAuthUser { provider: "github", id: "42" })?
+        assert status_of(try link_oauth(8, found)) == 409
+        assert oauth_user_id(found)? == .Some(7) && oauth_links(7)?.len() == 2 && oauth_links(8)?.len() == 0
+        unlink_oauth(8, "google")?
+        assert oauth_user_id(found)? == .Some(7)
+        unlink_oauth(7, "google")?
+        assert oauth_user_id(found)? is .None
+        assert !check_password("", .Some(no_password()))
+    }
+}

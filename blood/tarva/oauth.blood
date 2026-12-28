@@ -1,0 +1,359 @@
+/// Logging in with an account somewhere else: Google, GitHub, or any OpenID Connect provider. One
+/// route sends the browser there with [[oauth_redirect]], and the route it comes back to reads who it
+/// was with [[oauth_user]]. Which of the app's users that is, [[link_oauth]] remembers.
+///
+/// This is the authorization code flow with PKCE. Who logged in is asked from the provider itself, over
+/// TLS, so no ID token is needed, and none is read.
+namespace tarva
+
+priv const OAUTH_KEY: str = "_oauth"
+priv const OAUTH_LIFETIME_SECS: i64 = 900
+/// Logins one browser can have under way, such as in several tabs.
+priv const OAUTH_PENDING_MAX: u64 = 5
+
+/// What the provider gave you when you registered the app. Has no `Show`, so that the secret cannot be
+/// logged.
+pub struct OAuthClient {
+    pub id: str,
+    pub secret: str,
+    /// The full URL of your callback route, exactly as the provider has it.
+    pub redirect_url: str,
+}
+
+/// `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URI` for the prefix `GOOGLE`, or
+/// `.None` when one of them is not set.
+pub fn OAuthClient.from_env(prefix: str) -> Option<OAuthClient> needs { std.sys.Env } {
+    let client = OAuthClient { id: env("${prefix}_CLIENT_ID", ""), secret: env("${prefix}_CLIENT_SECRET", ""), redirect_url: env("${prefix}_REDIRECT_URI", "") }
+    if client.id == "" || client.secret == "" || client.redirect_url == "" { return .None }
+    .Some(client)
+}
+
+/// A place to log in. Make one with `OAuthProvider.google`, `github` or `discover`.
+pub struct OAuthProvider {
+    /// What your routes call it. Links are kept under this name, so do not change it later.
+    pub name: str,
+    pub client: OAuthClient,
+    pub authorize_url: str,
+    pub token_url: str,
+    pub user_url: str,
+    /// Where GitHub lists a user's addresses. Empty for providers that say `email_verified`.
+    pub emails_url: str = "",
+    pub scopes: Vec<str>,
+    /// Sends the secret in an `Authorization` header instead of the form.
+    pub basic_auth: bool = false,
+}
+
+pub fn OAuthProvider.google(client: OAuthClient) -> OAuthProvider {
+    OAuthProvider {
+        name: "google", client: client.clone(),
+        authorize_url: "https://accounts.google.com/o/oauth2/v2/auth",
+        token_url: "https://oauth2.googleapis.com/token",
+        user_url: "https://openidconnect.googleapis.com/v1/userinfo",
+        scopes: ["openid", "profile", "email"],
+    }
+}
+
+pub fn OAuthProvider.github(client: OAuthClient) -> OAuthProvider {
+    OAuthProvider {
+        name: "github", client: client.clone(),
+        authorize_url: "https://github.com/login/oauth/authorize",
+        token_url: "https://github.com/login/oauth/access_token",
+        user_url: "https://api.github.com/user",
+        emails_url: "https://api.github.com/user/emails",
+        scopes: ["read:user", "user:email"],
+    }
+}
+
+/// Why a provider could not be set up.
+@derive(Eq, Show)
+pub struct OAuthFailed { pub reason: str }
+
+@derive(std.Json)
+priv struct Discovery {
+    issuer: str,
+    authorization_endpoint: str,
+    token_endpoint: str,
+    userinfo_endpoint: str = "",
+    /// What the standard says it is when it is left out.
+    token_endpoint_auth_methods_supported: Vec<str> = ["client_secret_basic"],
+}
+
+/// Reads the settings of an OpenID Connect provider, such as Keycloak, Okta, Auth0 or a Microsoft
+/// Entra tenant, from its `issuer`. Call it once, when the app starts.
+pub fn OAuthProvider.discover(name: str, issuer: str, client: OAuthClient) -> OAuthProvider needs { http.Client } fails { OAuthFailed } {
+    let base = if issuer.ends_with("/") { issuer[0..issuer.len() - 1].clone() } else { issuer.clone() }
+    let res = http.Client.execute(oauth_get("$base/.well-known/openid-configuration")) catch { e => fail OAuthFailed { reason: "cannot reach $issuer: ${client_problem(e)}" } }
+    if res.status != 200 { fail OAuthFailed { reason: "$issuer answered ${res.status} for its settings" } }
+    let found: Discovery = std.json.decode<Discovery>(std.bytes.to_str(res.body) ?? "") catch { _ => fail OAuthFailed { reason: "the settings of $issuer do not read" } }
+    if found.issuer != issuer { fail OAuthFailed { reason: "the issuer calls itself ${found.issuer}, and not $issuer" } }
+    if found.userinfo_endpoint == "" { fail OAuthFailed { reason: "$issuer has no userinfo endpoint" } }
+    for url in [found.authorization_endpoint.clone(), found.token_endpoint.clone(), found.userinfo_endpoint.clone()] {
+        if issuer.starts_with("https://") && !url.starts_with("https://") { fail OAuthFailed { reason: "$issuer has an address without encryption" } }
+    }
+    OAuthProvider {
+        name: name.clone(), client: client.clone(),
+        authorize_url: found.authorization_endpoint.clone(),
+        token_url: found.token_endpoint.clone(),
+        user_url: found.userinfo_endpoint.clone(),
+        scopes: ["openid", "profile", "email"],
+        basic_auth: !found.token_endpoint_auth_methods_supported.contains("client_secret_post"),
+    }
+}
+
+/// Who logged in, as the provider tells it. Has no `Show` or `Json`, so that the token stays here.
+pub struct OAuthUser {
+    pub provider: str,
+    /// The provider's own id for them. Unlike the address, it never changes hands.
+    pub id: str,
+    pub name: str = "",
+    pub nickname: str = "",
+    /// Only an address that the provider says is verified. Otherwise anyone could claim yours.
+    pub email: Option<str> = .None,
+    pub avatar: str = "",
+    /// For calling the provider as this user. It is not stored.
+    pub token: str = "",
+    /// Everything the provider said, as JSON.
+    pub raw: str = "{}",
+}
+
+/// The providers an app has. Use [[oauth_redirect]] and [[oauth_user]], which also guard the login.
+pub service OAuth {
+    /// The provider's login page. A 404 when there is no provider `name`.
+    fn login_url(name: str, state: str, challenge: str) -> str fails { http.Answered }
+    /// Trades the code the browser came back with for the user.
+    fn exchange(name: str, code: str, verifier: str) -> OAuthUser fails { http.Answered }
+}
+
+/// Provide `http.DnsLookup` and `http.ClientFetch(http.ClientFetchConfig.default())` before it. A
+/// provider on a private network needs `allow_private_ips` there.
+pub layer OAuthProviders(providers: Vec<OAuthProvider>): OAuth needs { http.Client, std.Log } {
+    fn login_url(name: str, state: str, challenge: str) -> str fails { http.Answered } {
+        let p = provider_named(providers, name)?
+        let url = p.authorize_url.clone()
+        url.push(if url.contains("?") { "&" } else { "?" })
+        url.push(form_of([
+            ("response_type", "code"), ("client_id", p.client.id.clone()), ("redirect_uri", p.client.redirect_url.clone()),
+            ("scope", std.text.join(p.scopes, " ")), ("state", state.clone()), ("code_challenge", challenge.clone()), ("code_challenge_method", "S256"),
+        ]))
+        url
+    }
+
+    fn exchange(name: str, code: str, verifier: str) -> OAuthUser fails { http.Answered } {
+        let p = provider_named(providers, name)?
+        let token = oauth_token(p, code, verifier)?
+        let profile = oauth_json(p, p.user_url, token)?
+        // GitHub's `id`, or `sub` in OpenID Connect.
+        let id = json_text(profile, if p.emails_url == "" { "sub" } else { "id" })
+        if id == "" { fail oauth_down(p.name, "the profile has no id") }
+        let email: Option<str> = if p.emails_url != "" { primary_email(oauth_json(p, p.emails_url, token)?) } else if json_text(profile, "email_verified") == "true" { filled(json_text(profile, "email")) } else { .None }
+        let nickname = json_text(profile, if p.emails_url == "" { "preferred_username" } else { "login" })
+        let full = json_text(profile, "name")
+        OAuthUser {
+            provider: p.name.clone(), id, name: if full == "" { nickname.clone() } else { full }, nickname, email,
+            avatar: json_text(profile, if p.emails_url == "" { "picture" } else { "avatar_url" }),
+            token, raw: std.json.encode(profile),
+        }
+    }
+}
+
+/// For tests: whoever goes to log in comes back as `user`, from any provider. See [[Browser.oauth]].
+pub layer FakeOAuth(user: OAuthUser): OAuth {
+    fn login_url(name: str, state: str, _challenge: str) -> str fails { http.Answered } { "https://$name.example.com/login?state=$state" }
+
+    fn exchange(name: str, _code: str, _verifier: str) -> OAuthUser fails { http.Answered } {
+        let found = user.clone()
+        found.provider = name.clone()
+        found
+    }
+}
+
+@derive(std.Json)
+priv struct PendingOAuth { state: str, verifier: str, provider: str, until: i64 }
+
+/// Sends the browser to log in at the provider `name`.
+pub fn oauth_redirect(name: str) -> http.Response needs { OAuth, Session, std.sys.Clock, std.sys.Random, std.Log } fails { http.Answered } {
+    let state = random_token()?
+    let verifier = random_token()?
+    let raw: [u8] = verifier
+    let url = OAuth.login_url(name, state, std.enc.base64_str(std.crypto.sha256(raw), .UrlNoPad))?
+    let pending = pending_oauth()
+    while pending.len() >= OAUTH_PENDING_MAX { let _ = try pending.remove(0) }
+    pending.push(PendingOAuth { state, verifier, provider: name.clone(), until: now_secs() + OAUTH_LIFETIME_SECS })
+    Session.put(OAUTH_KEY, std.json.encode(pending))
+    http.Response.empty(303).with_header("Location", url)
+}
+
+/// Who came back from the provider `name`, given the `code` and `state` of the callback's query, or
+/// `.None` when they chose not to log in. Answers 400 when this browser did not ask for this login in
+/// the last 15 minutes: otherwise a link could log someone in to an attacker's account.
+pub fn oauth_user(name: str, code: Option<str>, state: Option<str>) -> Option<OAuthUser> needs { OAuth, Session, std.sys.Clock } fails { http.Answered } {
+    let given = state ?? ""
+    let found: Option<PendingOAuth> = .None
+    let others: Vec<PendingOAuth> = []
+    for one in move pending_oauth() {
+        if std.crypto.ct_eq(one.state, given) { found = .Some(one) } else { others.push(one) }
+    }
+    let .Some(login) = found else { fail oauth_expired() }
+    // Used up before anything else, so that it cannot be tried again.
+    if others.len() == 0 { Session.forget(OAUTH_KEY) } else { Session.put(OAUTH_KEY, std.json.encode(others)) }
+    if login.provider != name { fail oauth_expired() }
+    let .Some(value) = code else { return .None }
+    .Some(OAuth.exchange(name, value, login.verifier)?)
+}
+
+/// The logins under way in this browser that have not expired.
+priv fn pending_oauth() -> Vec<PendingOAuth> needs { Session, std.sys.Clock } {
+    let all: Vec<PendingOAuth> = std.json.decode<Vec<PendingOAuth>>(Session.get(OAUTH_KEY) ?? "[]") catch { _ => [] }
+    let now = now_secs()
+    let out: Vec<PendingOAuth> = []
+    for one in move all { if one.until > now { out.push(one) } }
+    out
+}
+
+priv fn oauth_expired() -> http.Answered { abort(400, "This login has expired. Please try again.") }
+
+/// Creates the table that joins users to their accounts elsewhere, if it is missing.
+pub fn create_oauth_table() needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("""
+        CREATE TABLE IF NOT EXISTS tarva_blood_oauth_links (provider VARCHAR(64) NOT NULL, provider_id VARCHAR(255) NOT NULL, user_id BIGINT NOT NULL, PRIMARY KEY (provider, provider_id));
+        CREATE INDEX IF NOT EXISTS tarva_blood_oauth_links_user ON tarva_blood_oauth_links (user_id);
+        """)?
+}
+
+/// The id of the app's user that this account is linked to. For a new one, make a user or find theirs,
+/// then call [[link_oauth]]. Join it to a user with the same address only if that user's address is
+/// verified in the app too: someone may have registered it before its owner came.
+pub fn oauth_user_id(found: OAuthUser) -> Option<i64> needs { sql.Db, std.Log } fails { http.Answered } {
+    let provider = found.provider
+    let id = found.id
+    sql"SELECT user_id FROM tarva_blood_oauth_links WHERE provider = $provider AND provider_id = $id".scalar_opt<i64>() catch { e => fail db_error(e) }
+}
+
+/// Lets `found` log in as `user_id` from now on. Answers 409 when it is linked to somebody else.
+pub fn link_oauth(user_id: i64, found: OAuthUser) needs { sql.Db, std.Log } fails { http.Answered } {
+    let provider = found.provider
+    let id = found.id
+    let _ = sql"INSERT INTO tarva_blood_oauth_links (provider, provider_id, user_id) VALUES ($provider, $id, $user_id) ON CONFLICT DO NOTHING".exec() catch { e => fail db_error(e) }
+    if oauth_user_id(found)? != .Some(user_id) { fail abort(409, "That account is already linked to another user.") }
+}
+
+/// The names of the providers `user_id` can log in with.
+pub fn oauth_links(user_id: i64) -> Vec<str> needs { sql.Db, std.Log } fails { http.Answered } {
+    let rows = sql"SELECT DISTINCT provider FROM tarva_blood_oauth_links WHERE user_id = $user_id ORDER BY provider".query_as<OAuthLink>() catch { e => fail db_error(e) }
+    let out: Vec<str> = []
+    for row in rows { out.push(row.provider.clone()) }
+    out
+}
+
+@derive(sql.Row)
+priv struct OAuthLink { provider: str }
+
+/// Ends logging in to `user_id` with `provider`. Check first that they can still log in another way.
+pub fn unlink_oauth(user_id: i64, provider: str) needs { sql.Db, std.Log } fails { http.Answered } {
+    let _ = sql"DELETE FROM tarva_blood_oauth_links WHERE user_id = $user_id AND provider = $provider".exec() catch { e => fail db_error(e) }
+}
+
+/// Ends logging in to `user_id` with any provider. Call it when a password is reset, since someone who
+/// had the account before may have linked their own, and when the user is deleted.
+pub fn unlink_all_oauth(user_id: i64) needs { sql.Db, std.Log } fails { http.Answered } {
+    let _ = sql"DELETE FROM tarva_blood_oauth_links WHERE user_id = $user_id".exec() catch { e => fail db_error(e) }
+}
+
+/// What to store as the password hash of a user who has none. No password matches it, and checking one
+/// takes as long as usual, so a login does not show how somebody registered.
+pub fn no_password() -> str { ABSENT_USER_HASH.clone() }
+
+priv fn provider_named(providers: [OAuthProvider], name: str) -> OAuthProvider fails { http.Answered } {
+    for p in providers { if p.name == name { return p.clone() } }
+    fail not_found()
+}
+
+priv fn form_of(fields: [(str, str)]) -> str {
+    let out = ""
+    for (name, value): (str, str) in fields {
+        if out.len() > 0 { out.push("&") }
+        out.push(name)
+        out.push("=")
+        std.enc.push_percent(mut out, value, .Component)
+    }
+    out
+}
+
+priv fn oauth_get(url: str) -> http.ClientRequest {
+    http.ClientRequest.get(url).with_timeout(http.ClientTimeout { total_ms: 10_000 }).with_max_response_bytes(1_000_000)
+}
+
+/// The access token for `code`.
+priv fn oauth_token(p: OAuthProvider, code: str, verifier: str) -> str needs { http.Client, std.Log } fails { http.Answered } {
+    let fields: Vec<(str, str)> = [("grant_type", "authorization_code"), ("code", code.clone()), ("redirect_uri", p.client.redirect_url.clone()), ("code_verifier", verifier.clone())]
+    if !p.basic_auth {
+        fields.push(("client_id", p.client.id.clone()))
+        fields.push(("client_secret", p.client.secret.clone()))
+    }
+    let form: [u8] = form_of(fields)
+    let req = try {
+        let plain = http.ClientRequest.post(p.token_url).with_header("Accept", "application/json")?.with_header("Content-Type", "application/x-www-form-urlencoded")?
+        if p.basic_auth { plain.with_header("Authorization", "Basic ${basic_of(p.client)}")? } else { plain }
+    } catch { _ => fail oauth_down(p.name, "a setting has a character that headers cannot") }
+    let ready = req.with_bytes_body(form.to_vec()).with_timeout(http.ClientTimeout { total_ms: 10_000 }).with_max_response_bytes(1_000_000)
+    let res = http.Client.execute(ready) catch { e => fail oauth_down(p.name, client_problem(e)) }
+    let body: std.json.Value = std.json.Value.parse_bytes(res.body) catch { _ => fail oauth_down(p.name, "the token answer, ${res.status}, does not read") }
+    // GitHub answers 200 for these too.
+    let error = json_text(body, "error")
+    if error == "invalid_grant" || error == "bad_verification_code" { fail oauth_expired() }
+    let token = json_text(body, "access_token")
+    if error != "" || res.status / 100 != 2 || token == "" { fail oauth_down(p.name, "no token: ${res.status} $error") }
+    token
+}
+
+priv fn basic_of(client: OAuthClient) -> str {
+    let pair = ""
+    std.enc.push_percent(mut pair, client.id, .Component)
+    pair.push(":")
+    std.enc.push_percent(mut pair, client.secret, .Component)
+    base64(pair)
+}
+
+priv fn oauth_json(p: OAuthProvider, url: str, token: str) -> std.json.Value needs { http.Client, std.Log } fails { http.Answered } {
+    let req = try { oauth_get(url).with_bearer(token)?.with_header("Accept", "application/json")?.with_header("User-Agent", "Tarva")? } catch { _ => fail oauth_down(p.name, "the token has a character that headers cannot") }
+    let res = http.Client.execute(req) catch { e => fail oauth_down(p.name, client_problem(e)) }
+    if res.status != 200 { fail oauth_down(p.name, "the profile answered ${res.status}") }
+    std.json.Value.parse_bytes(res.body) catch { _ => fail oauth_down(p.name, "the profile does not read") }
+}
+
+/// The address GitHub marks as both primary and verified.
+priv fn primary_email(list: std.json.Value) -> Option<str> {
+    if !list.is_array() { return .None }
+    for i in 0..list.len() {
+        let .Some(item) = list.at_view(i) else { continue }
+        if json_text(item, "primary") == "true" && json_text(item, "verified") == "true" { return filled(json_text(item, "email")) }
+    }
+    .None
+}
+
+priv fn filled(text: str) -> Option<str> { if text == "" { .None } else { .Some(std.text.lower(text)) } }
+
+/// The text, number or boolean at `key`, or "".
+priv fn json_text(value: std.json.Value, key: str) -> str {
+    let .Some(found) = value.get_view(key) else { return "" }
+    match found {
+        .Str { value: text } => text.clone(),
+        .Number { value: number } => number.text.clone(),
+        .Bool { value: yes } => if yes { "true" } else { "false" },
+        _ => "",
+    }
+}
+
+/// Logs why, for the app's owner, and tells the visitor only that it is not their doing.
+priv fn oauth_down(name: str, reason: str) -> http.Answered needs { std.Log } {
+    std.Log.error("an OAuth login failed", [.Str("provider", name), .Str("cause", reason)])
+    abort(502, "Logging in there does not work right now. Please try again later.")
+}
+
+/// What went wrong, without the answer's body, which could hold a token.
+priv fn client_problem(e: http.ClientError) -> str {
+    match e {
+        .Request { kind, .. } => std.text.show(kind),
+        .Response { status, .. } => "answered $status",
+    }
+}

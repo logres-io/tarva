@@ -26,5 +26,6 @@ priv fn migrate_once(migrations: [sql.Migration]) needs { sql.Db } fails { sql.E
     create_api_token_table()?
     create_two_factor_tables()?
     create_notification_table()?
+    create_oauth_table()?
     let _ = sql.migrate(migrations)?
 }
