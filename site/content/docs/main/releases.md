@@ -10,19 +10,19 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 - `GitHubProvider` now always asks for the list of addresses, which needs the `user:email` scope. It is there by default, but add it if you set `scopes` in `OAuthConfig` yourself. See [OIDC](../oidc/).
 
 ### Log In with Google, GitHub or OpenID Connect (Blood, v0.11.0)
-- `tarva.oauth_redirect` and `tarva.oauth_user` log users in with an account elsewhere, `link_oauth` remembers whose it is, and `OAuthProvider.discover` sets up any OpenID Connect provider from its issuer. See [Blood](../blood/).
+- `tarva.oauth_redirect` and `tarva.oauth_user` log users in with an account elsewhere, `link_oauth` remembers whose it is, and `OAuthProvider.discover` sets up any OpenID Connect provider from its issuer. See [Blood](../blood-accounts/).
 
 ### Notifications (Blood, v0.11.0)
-- `tarva.notify` keeps a list of notifications for each user and can queue an email with each one, both in one transaction. `tarva.queue_mail` queues an email alone. In an older project, add the `tarva.mail` line to `jobs.blood`. See [Blood](../blood/).
+- `tarva.notify` keeps a list of notifications for each user and can queue an email with each one, both in one transaction. `tarva.queue_mail` queues an email alone. In an older project, add the `tarva.mail` line to `jobs.blood`. See [Blood](../blood-jobs/).
 
 ### Maintenance Mode (Blood, v0.11.0)
-- `down` answers every request with a 503 until `up`, with `--retry`, `--secret` and `--except`. New projects have it; in an older one, add the layer and the call. See [Blood](../blood/).
+- `down` answers every request with a 503 until `up`, with `--retry`, `--secret` and `--except`. New projects have it; in an older one, add the layer and the call. See [Blood](../blood-operations/).
 
 ### File Uploads (Blood, v0.11.0)
-- `Input.form` reads `multipart/form-data`. `required_file`, `optional_file` and `files` check the type by what a file holds, and `file.store(folder)` saves it under a random name. `Browser.upload` sends files in tests. See [Blood](../blood/).
+- `Input.form` reads `multipart/form-data`. `required_file`, `optional_file` and `files` check the type by what a file holds, and `file.store(folder)` saves it under a random name. `Browser.upload` sends files in tests. See [Blood](../blood-routing/).
 
 ### Public Files, CORS and Security Headers (Blood, v0.11.0)
-- `PublicFiles` serves the `public` folder, `HandleCors` lets pages on other sites call the app, and `SecurityHeaders` turns on protections in the browser. New projects have the first and the last; in an older one, add them after `tarva.HtmlErrors`. See [Blood](../blood/).
+- `PublicFiles` serves the `public` folder, `HandleCors` lets pages on other sites call the app, and `SecurityHeaders` turns on protections in the browser. New projects have the first and the last; in an older one, add them after `tarva.HtmlErrors`. See [Blood](../blood-routing/).
 
 ### Blood 0.0.25 (Blood, v0.11.0)
 - Tarva Blood now needs Blood 0.0.25, `blood-datastar` v0.2.0 and `blood-inertia` v0.3.0. To move an app, set the new version, add `Dep { name: "html", source: .Blood, caps: [] }`, and rename what Blood renamed: `http.HtmlBuf` is `html.Buffer`, with `element`, `void_element`, `raw_trusted` and `html` for `elem`, `void_elem`, `raw` and `safe`; `http.SafeHtml` is `html.Html`; `Web.App` is `Web.Http.App`, and the same for `Routes`, `Client` and `handle`; `@http.api(...)` is `@http.Api(...)`.
@@ -90,10 +90,10 @@ lead: Upcoming changes tracked on the Tarva main development branch ahead of the
 - **MySQL:** new queue, workflow, cache and TypeScript session tables hold more than 64 KB per value, and `binary()` in Java creates a `longblob`. TypeScript migrations have `longText()`. Change existing tables yourself if you need it, for example `ALTER TABLE jobs MODIFY payload LONGTEXT NOT NULL` (`tarva_jobs` and `envelope` in TypeScript).
 
 ### Error Pages for Browsers (Blood, v0.9.0)
-- The new `HtmlErrors` layer answers a browser's error with a page, and leaves JSON for other clients and paths under `/api`. Use `ErrorPage.Plain` or a layer of your own for the page. New projects have it; in an older one, add `tarva.ErrorPage.Plain, tarva.HtmlErrors` after `tarva.JsonErrors`. See [Blood](../blood/).
+- The new `HtmlErrors` layer answers a browser's error with a page, and leaves JSON for other clients and paths under `/api`. Use `ErrorPage.Plain` or a layer of your own for the page. New projects have it; in an older one, add `tarva.ErrorPage.Plain, tarva.HtmlErrors` after `tarva.JsonErrors`. See [Blood](../blood-routing/).
 
 ### Encrypted Mail with a Login (Blood, v0.9.0)
-- `Mailer.Smtp` now encrypts with STARTTLS or TLS from the start, checks the server's certificate, and logs in with `AUTH PLAIN` or `AUTH LOGIN`, so it works with mail providers and not only with a private relay. Set `MAIL_ENCRYPTION`, `MAIL_USERNAME` and `MAIL_PASSWORD`. See [Blood](../blood/).
+- `Mailer.Smtp` now encrypts with STARTTLS or TLS from the start, checks the server's certificate, and logs in with `AUTH PLAIN` or `AUTH LOGIN`, so it works with mail providers and not only with a private relay. Set `MAIL_ENCRYPTION`, `MAIL_USERNAME` and `MAIL_PASSWORD`. See [Blood](../blood-jobs/).
 - **Changed:** port 587 now uses STARTTLS and 465 uses TLS unless `MAIL_ENCRYPTION` is `none`. `SmtpConfig.from_env()` can fail with `MailFailed`, and `Mailer.Smtp` also needs `std.sys.Random` and `std.sys.TlsRoots`.
 
 ### Large Public Files (TypeScript, v0.9.0)

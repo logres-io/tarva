@@ -37,8 +37,7 @@
       "items": [
         { "slug": "lifecycle", "title": "Request Lifecycle" },
         { "slug": "scope", "title": "Service Scope & Context" },
-        { "slug": "runtimes", "title": "Runtime Engines" },
-        { "slug": "blood", "title": "Tarva Blood (Experimental)" }
+        { "slug": "runtimes", "title": "Runtime Engines" }
       ]
     },
     {
@@ -120,6 +119,19 @@
       "group": "Performance",
       "items": [
         { "slug": "benchmarks", "title": "Cross-Framework Benchmarks" }
+      ]
+    },
+    {
+      "group": "Tarva Blood (Experimental)",
+      "items": [
+        { "slug": "blood", "title": "Getting Started" },
+        { "slug": "blood-routing", "title": "Routes & Validation" },
+        { "slug": "blood-models", "title": "Models, Cache & Files" },
+        { "slug": "blood-accounts", "title": "Accounts & Security" },
+        { "slug": "blood-jobs", "title": "Jobs, Mail & Notifications" },
+        { "slug": "blood-live", "title": "Live Updates & Pages" },
+        { "slug": "blood-operations", "title": "Running an App" },
+        { "slug": "blood-testing", "title": "Testing" }
       ]
     }
   ]

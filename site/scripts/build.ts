@@ -98,8 +98,8 @@ function highlightCode(code: string, lang: string): string {
       );
   }
 
-  // Java / TypeScript lightweight single-pass tokenizer
-  const tokenRe =
+  // Java / TypeScript / Blood lightweight single-pass tokenizer
+  const tokenRe = lang === "blood" ? BLOOD_TOKENS :
     /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|&quot;(?:\\.|[^&]|&(?!quot;))*?&quot;|'(?:\\.|[^'])*'|`(?:\\.|[^`])*`|@[A-Za-z_][A-Za-z0-9_]*|\b(?:public|private|protected|static|final|record|class|interface|sealed|permits|enum|extends|implements|return|new|var|const|let|async|await|export|import|from|type|function|if|else|for|while|try|catch|finally|throw|throws|void|true|false|null|undefined|boolean|long|int|double)\b|\b[A-Z][A-Za-z0-9_]*\b|\b\d+(?:_\d+)*(?:\.\d+)?\b)/g;
 
   return escaped.replace(tokenRe, (m) => {
@@ -112,6 +112,9 @@ function highlightCode(code: string, lang: string): string {
     return `<span class="tok-kw">${m}</span>`;
   });
 }
+
+const BLOOD_TOKENS =
+  /(\/\/[^\n]*|&quot;(?:\\.|[^&]|&(?!quot;))*?&quot;|@[A-Za-z_][A-Za-z0-9_]*|\b(?:pub|priv|fn|let|mut|move|struct|enum|impl|service|layer|bundle|for|in|if|else|while|loop|match|return|needs|fails|provide|fail|catch|try|defer|test|assert|is|continue|break|const|namespace|true|false|str|bool|[iu](?:8|16|32|64)|f64)\b|\b[A-Z][A-Za-z0-9_]*\b|\b\d+(?:_\d+)*(?:\.\d+)?\b)/g;
 
 function renderInline(text: string): string {
   // Protect inline code spans first
@@ -641,6 +644,7 @@ ${renderHeader({ base: "./", isDocs: false, version: v, config })}
           <a class="card-link" href="https://logres.io" target="_blank" rel="noopener">Explore Logres ↗</a>
         </div>
       </div>
+      <p class="section-sub" style="margin:28px 0 0;"><strong>Experimental:</strong> Tarva Blood brings the same conventions to <a href="https://blood-lang.org" target="_blank" rel="noopener" style="text-decoration:underline;">Blood</a>, a young language that compiles to native code without a garbage collector. It is there to try, not for production. <a href="./docs/${v}/blood/" style="text-decoration:underline;">Get started with Tarva Blood</a></p>
     </div>
   </section>
 
