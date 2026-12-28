@@ -59,6 +59,11 @@ memory: `blood` prints a fix for most errors, and Blood changes between versions
 - Log in with `tarva.begin_login(id)?`, not `tarva.login`, so that two-factor login is asked for; it
   returns `.NeedsCode` when `tarva.finish_login(code)?` has to follow. Programs use API tokens:
   `tarva.require_token(req, "posts:read")?`. After a password change call `tarva.logout_everywhere(id)?`.
+- Log in with Google, GitHub or OpenID Connect: `tarva.oauth_redirect(name)?`, then in the callback
+  `tarva.oauth_user(name, code, state)?` (`None` when they declined), `tarva.oauth_user_id(found)?`, and `tarva.link_oauth(id, found)?`
+  for a new one, under `tarva.OAuthProviders(providers)`. `found.email` is only a verified address; join it to an existing user only
+  if their own address is verified in the app, or it is an account takeover. Call `tarva.unlink_all_oauth(id)?` in a password reset.
+  In tests: `tarva.FakeOAuth(user)` and `b.oauth(start, callback)`.
 - Live updates: `tarva.broadcast<T>(channel, event, value)?`, and a `GET` route that checks access and
   then answers `tarva.event_stream([channel])`. The app must be served with `tarva.serve_live`.
 - Datastar: `datastar.Patches.new()`, then `html`, `signals`, `remove`, and `respond()`. Inertia:

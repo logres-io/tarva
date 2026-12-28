@@ -208,8 +208,55 @@ fn two_factor_challenge(body: [u8]) -> User fails { http.Answered } {
 | Email verification | Mail a link with `create_verification_token(id, email)`. When `use_verification_token` says yes, set `email_verified_at` |
 | API tokens | `create_api_token(id, "laptop", ["posts:read"])` returns the token once. `require_token(req, "posts:read")?` answers 401 or 403 |
 | Password resets | `create_reset_token` and `use_reset_token`, then `logout_everywhere(id)`, which also ends remember-me cookies |
+| Google, GitHub, OpenID Connect | `oauth_redirect` and `oauth_user`, described below |
 
 Two-factor secrets are encrypted, so provide the `Encrypter` layer below. Ask for the password again before turning two-factor login on or off. Run `tarva.prune_tokens()` on a schedule. The [accounts app](https://github.com/logres-io/tarva/tree/main/blood/apps/accounts) uses all of it.
+
+## Log In with Google, GitHub or OpenID Connect
+
+`tarva.oauth_redirect` sends the browser to the provider, and `tarva.oauth_user` reads who came back:
+
+```blood
+@http.get(path: "/login/{provider}")
+fn login_elsewhere(provider: str) -> http.Response fails { http.Answered }
+
+@http.get(path: "/login/{provider}/callback")
+@http.query_params(code, state)
+fn login_callback(provider: str, code: Option<str>, state: Option<str>) -> http.Response fails { http.Answered }
+```
+
+```blood
+fn login_elsewhere(provider: str) -> http.Response fails { http.Answered } { tarva.oauth_redirect(provider)? }
+
+fn login_callback(provider: str, code: Option<str>, state: Option<str>) -> http.Response fails { http.Answered } {
+    // None when they chose not to log in there.
+    let .Some(found) = tarva.oauth_user(provider, code, state)? else { return tarva.redirect("/login") }
+    let id = tarva.oauth_user_id(found)? ?? join_user(found)?
+    tarva.redirect(if tarva.begin_login(id)? == .NeedsCode { "/two-factor-challenge" } else { "/" })
+}
+```
+
+`join_user` is yours: it finds or makes the user, and calls `tarva.link_oauth(id, found)?` so that `oauth_user_id` knows them next time.
+
+:::warning Joining by address
+`found.email` is only there when the provider says it is verified. Join it to a user who already has that address only if they verified it in your app too. Otherwise someone can register your address first, and keep their password to the account you then use. Call `tarva.unlink_all_oauth(id)` when a password is reset, for the same reason. The [accounts app](https://github.com/logres-io/tarva/tree/main/blood/apps/accounts) does both.
+:::
+
+Add `tarva.OAuth` to what your routes need, and list the providers where the app starts, before it:
+
+```blood
+let providers: Vec<tarva.OAuthProvider> = []
+if tarva.OAuthClient.from_env("GOOGLE") is .Some(client) { providers.push(tarva.OAuthProvider.google(client)) }
+if tarva.OAuthClient.from_env("GITHUB") is .Some(client) { providers.push(tarva.OAuthProvider.github(client)) }
+
+provide { http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()), tarva.OAuthProviders(providers), WebLive, Web.Http.App, ... }
+```
+
+`from_env("GOOGLE")` reads `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URI`, the full address of your callback route. For Keycloak, Okta, Auth0 or one Microsoft Entra tenant, `tarva.OAuthProvider.discover("sso", issuer, client)?` reads the rest from the issuer when the app starts. A provider on a private network needs `allow_private_ips: true` in the `ClientFetchConfig`. Some providers, Entra among them, do not say whether an address is verified, so `email` is empty: what they did say is in `found.raw`.
+
+A user without a password gets `tarva.no_password()` as the hash, which nothing matches. In tests, provide `tarva.FakeOAuth(user)` and call `b.oauth("/login/google", "/login/google/callback")`.
+
+The login uses PKCE and works once, in the browser that began it. Tarva Blood asks the provider who the user is over TLS and does not read ID tokens, because Blood cannot yet check their signatures. The worker waits for the provider's answers, at most 10 seconds for each.
 
 ## Encryption
 

@@ -55,6 +55,16 @@ pub service Api {
     @http.raw_body(body)
     fn two_factor_challenge(body: [u8]) -> Account fails { http.Answered }
 
+    /// Sends the browser to log in with `google`, `github` or `sso`. For someone who is logged in
+    /// here already, it links that account to theirs.
+    @http.get(path: "/login/{provider}")
+    fn login_elsewhere(provider: str) -> http.Response fails { http.Answered }
+
+    /// Where the provider sends the browser back to.
+    @http.get(path: "/login/{provider}/callback")
+    @http.query_params(code, state)
+    fn login_callback(provider: str, code: Option<str>, state: Option<str>) -> http.Response fails { http.Answered }
+
     @http.post(path: "/logout")
     fn logout() -> Done fails { http.Answered }
 
@@ -131,7 +141,7 @@ pub layer AccountOf(user_id: i64): TokenRoutes needs { sql.Db, std.Log } {
     fn account() -> Account fails { http.Answered } { tarva.find<Account>(user_id)? ?? fail tarva.unauthenticated() }
 }
 
-pub layer ApiLive: Api needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, tarva.Crypt, tarva.Session } {
+pub layer ApiLive: Api needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, tarva.Crypt, tarva.OAuth, tarva.Session } {
     fn csrf() -> Done { Done { message: "ok" } }
 
     fn register(body: [u8]) -> Account fails { http.Answered } {
@@ -175,6 +185,18 @@ pub layer ApiLive: Api needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, t
         input.validate()?
         if tarva.finish_login(code)? is .None { fail wrong_code() }
         tarva.require_user<Account>()?
+    }
+
+    fn login_elsewhere(provider: str) -> http.Response fails { http.Answered } { tarva.oauth_redirect(provider)? }
+
+    fn login_callback(provider: str, code: Option<str>, state: Option<str>) -> http.Response fails { http.Answered } {
+        let .Some(found) = tarva.oauth_user(provider, code, state)? else { return tarva.redirect("/") }
+        if tarva.user_id() is .Some(me) {
+            tarva.link_oauth(me, found)?
+            return tarva.redirect("/me")
+        }
+        let id = account_of(found)?
+        tarva.redirect(if tarva.begin_login(id)? == .NeedsCode { "/two-factor-challenge" } else { "/me" })
     }
 
     fn logout() -> Done fails { http.Answered } {
@@ -288,6 +310,34 @@ pub layer ApiLive: Api needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random, t
     }
 }
 
+/// The account that `found` logs in to, made now if this is their first time.
+priv fn account_of(found: tarva.OAuthUser) -> i64 needs { sql.Db, std.Log, std.sys.Clock } fails { http.Answered } {
+    if tarva.oauth_user_id(found)? is .Some(id) { return id }
+    let .Some(email) = found.email else { fail tarva.abort(422, "That account has no verified email address.") }
+    tarva.transaction<i64>(|tx| {
+        provide { sql.InTx(tx) } { join_account(found, email)? }
+    })?
+}
+
+priv fn join_account(found: tarva.OAuthUser, email: str) -> i64 needs { sql.Db, std.Log, std.sys.Clock } fails { http.Answered } {
+    let same = tarva.first<Account>(sql"WHERE email = $email", sql.frag(""))?
+    let id = match same {
+        .Some(account) => {
+            // Whoever made an account that is not verified may not own the address. Joining it would let
+            // them in with their password.
+            if account.email_verified_at is .None { fail tarva.abort(409, "This address already has an account. Log in to it, then link the other one.") }
+            account.id
+        }
+        .None => {
+            let name = if found.name == "" { email.clone() } else { found.name.clone() }
+            let now = tarva.Timestamp.now().to_iso()
+            tarva.create<Account>(["name", "email", "password", "email_verified_at"], [sql.text(name), sql.text(email), sql.text(tarva.no_password()), sql.text(now)])?.id
+        }
+    }
+    tarva.link_oauth(id, found)?
+    id
+}
+
 priv fn bad_link() -> http.Answered { tarva.abort(422, "This verification link is invalid or has expired.") }
 
 priv fn wrong_code() -> http.Answered { tarva.abort(422, "The code is not right, or was used before.") }
@@ -312,8 +362,8 @@ priv fn credentials(email: str) -> Option<Credentials> needs { sql.Db, std.Log }
 @derive(std.Json)
 priv struct ResetRequest { email: str }
 
-/// Sets the password if `token` is good, logs the account out everywhere, ends its API tokens, and
-/// tells the owner, who may not be the one who did it.
+/// Sets the password if `token` is good, logs the account out everywhere, ends its API tokens
+/// and linked logins, and tells the owner, who may not be the one who did it.
 priv fn set_password(email: str, token: str, password: str) -> bool needs { sql.Db, std.Log, std.sys.Clock, std.sys.Random } fails { http.Answered } {
     if !tarva.use_reset_token(email, token)? { return false }
     let .Some(account) = credentials(email)? else { return false }
@@ -321,8 +371,9 @@ priv fn set_password(email: str, token: str, password: str) -> bool needs { sql.
     let id = account.id
     let _ = sql"UPDATE accounts SET password = $hash WHERE id = $id".exec() catch { e => fail tarva.db_error(e) }
     tarva.logout_everywhere(id)?
-    // Whoever had the password may have made one of these.
+    // Whoever had the password may have made one of these, or linked an account of their own.
     tarva.revoke_api_tokens(id)?
+    tarva.unlink_all_oauth(id)?
     let news = Done { message: "Your password was changed." }
     let mail = tarva.Mail { to: email.clone(), subject: "Your password was changed", text: "Your password was changed, and every device was logged out.\n\nIf this was not you, reset it now and check who can read your email.\n" }
     tarva.notify<Done>(id, "password.changed", news, .Some(mail))?
