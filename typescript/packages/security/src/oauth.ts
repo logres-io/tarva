@@ -43,6 +43,10 @@ export interface OAuthUser {
   readonly id: string;
   readonly nickname?: string;
   readonly name?: string;
+  /**
+   * Only an address that the provider says is verified: anyone could claim another one, so an app that
+   * finds its users by address must never be given it. `raw` has everything the provider said.
+   */
   readonly email?: string;
   readonly avatar?: string;
   readonly token: string;
@@ -75,6 +79,27 @@ function s256Challenge(verifier: string): string {
 function asString(v: unknown): string | undefined {
   if (v === undefined || v === null) return undefined;
   return String(v);
+}
+
+/** The profile's `email`, unless the provider does not say `email_verified`. */
+function verifiedEmail(profile: Record<string, unknown>): string | undefined {
+  return asString(profile["email_verified"])?.toLowerCase() === "true"
+    ? asString(profile["email"])
+    : undefined;
+}
+
+/** The public address if GitHub lists it as verified, or else the primary one if that is. */
+function listedEmail(profile: Record<string, unknown>): string | undefined {
+  const emails = profile["emails"];
+  if (!Array.isArray(emails)) return undefined;
+  const verified = (
+    emails as Array<{ email?: unknown; primary?: unknown; verified?: unknown } | null>
+  ).filter((e) => e?.verified === true && typeof e.email === "string");
+  const shown = asString(profile["email"])?.toLowerCase();
+  const best =
+    verified.find((e) => (e!.email as string).toLowerCase() === shown) ??
+    verified.find((e) => e!.primary === true);
+  return best?.email as string | undefined;
 }
 
 function asNumber(v: unknown): number | undefined {
@@ -232,26 +257,13 @@ export class GitHubProvider extends AbstractOAuthProvider {
       );
     }
     const profile = res.json<Record<string, unknown>>();
-    if (!profile["email"]) {
-      try {
-        const emailRes = await Http.withToken(accessToken)
-          .withHeader("Accept", "application/vnd.github+json")
-          .get("https://api.github.com/user/emails");
-        if (emailRes.successful()) {
-          const emails = emailRes.json<Array<{ email?: string; primary?: boolean; verified?: boolean }>>();
-          if (Array.isArray(emails)) {
-            const best =
-              emails.find((e) => e.primary && e.verified) ??
-              emails.find((e) => e.verified) ??
-              emails[0];
-            if (best?.email) {
-              profile["email"] = best.email;
-            }
-          }
-        }
-      } catch {
-        // Primary email fetch is best-effort
-      }
+    try {
+      const emails = await Http.withToken(accessToken)
+        .withHeader("Accept", "application/vnd.github+json")
+        .get("https://api.github.com/user/emails");
+      if (emails.successful()) profile["emails"] = emails.json<unknown>();
+    } catch {
+      // Without the list no address is known to be verified, so there is none.
     }
     return profile;
   }
@@ -266,7 +278,7 @@ export class GitHubProvider extends AbstractOAuthProvider {
       id: asString(profile["id"]) ?? "",
       nickname: asString(profile["login"]),
       name: asString(profile["name"]) ?? asString(profile["login"]),
-      email: asString(profile["email"]),
+      email: listedEmail(profile),
       avatar: asString(profile["avatar_url"]),
       token,
       refreshToken,
@@ -313,7 +325,7 @@ export class GoogleProvider extends AbstractOAuthProvider {
       id: asString(profile["sub"]) ?? asString(profile["id"]) ?? "",
       nickname: asString(profile["given_name"]),
       name: asString(profile["name"]),
-      email: asString(profile["email"]),
+      email: verifiedEmail(profile),
       avatar: asString(profile["picture"]),
       token,
       refreshToken,
@@ -330,6 +342,7 @@ export interface GenericOAuthProviderOptions {
   readonly tokenEndpoint: string;
   readonly userInfoEndpoint: string;
   readonly defaultScopes?: readonly string[];
+  /** For a provider that says in another way whether an address is verified. */
   readonly mapUser?: (
     profile: Record<string, unknown>,
     token: string,
@@ -391,7 +404,7 @@ export class GenericOAuthProvider extends AbstractOAuthProvider {
       id: asString(profile["sub"]) ?? asString(profile["id"]) ?? "",
       nickname: asString(profile["preferred_username"]) ?? asString(profile["nickname"]) ?? asString(profile["login"]),
       name: asString(profile["name"]),
-      email: asString(profile["email"]),
+      email: verifiedEmail(profile),
       avatar: asString(profile["picture"]) ?? asString(profile["avatar_url"]),
       token,
       refreshToken,

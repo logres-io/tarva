@@ -513,6 +513,64 @@ describe("@tarvajs/security — Cookies, Sessions, Auth, Password Reset, Email V
     });
   });
 
+  describe("Social OAuth email addresses", () => {
+    const config = { clientId: "a", clientSecret: "b", redirectUri: "https://x/cb" };
+    const listed = (email: string, primary: boolean, verified: boolean) => ({ email, primary, verified });
+
+    async function emailOf(provider: GitHubProvider | GoogleProvider | GenericOAuthProvider, replies: Record<string, FakeResponse>) {
+      const app = Application.configure(Env.of({ APP_ENV: "testing" })).build();
+      const fake = HttpFake.on(app);
+      for (const [url, reply] of Object.entries(replies)) fake.respond(url, reply);
+      return await app.call(() => provider.userFromToken("t"));
+    }
+
+    it("gives Google's and a generic provider's address only when it is verified", async () => {
+      const generic = new GenericOAuthProvider({
+        name: "idp",
+        config,
+        authorizationEndpoint: "https://idp.test/a",
+        tokenEndpoint: "https://idp.test/t",
+        userInfoEndpoint: "https://idp.test/me",
+      });
+      for (const [provider, url] of [
+        [new GoogleProvider(config), "https://openidconnect.googleapis.com/v1/userinfo"],
+        [generic, "https://idp.test/me"],
+      ] as const) {
+        for (const [claim, expected] of [
+          [{ email_verified: true }, "ada@example.com"],
+          [{ email_verified: "true" }, "ada@example.com"],
+          [{ email_verified: false }, undefined],
+          [{ email_verified: "false" }, undefined],
+          [{}, undefined],
+        ] as const) {
+          const user = await emailOf(provider, {
+            [url]: FakeResponse.json({ sub: "1", email: "ada@example.com", ...claim }),
+          });
+          assert.equal(user.email, expected);
+          assert.equal(user.raw["email"], "ada@example.com");
+        }
+      }
+    });
+
+    it("gives GitHub's address only when GitHub lists it as verified", async () => {
+      for (const [shown, emails, expected] of [
+        ["public@example.com", [listed("main@example.com", true, true), listed("public@example.com", false, true)], "public@example.com"],
+        ["public@example.com", [listed("main@example.com", true, true), listed("public@example.com", false, false)], "main@example.com"],
+        [null, [listed("old@example.com", false, true), listed("main@example.com", true, true)], "main@example.com"],
+        [null, [listed("claimed@example.com", true, false)], undefined],
+        [null, [listed("claimed@example.com", true, false), listed("old@example.com", false, true)], undefined],
+        ["public@example.com", { message: "Not Found" }, undefined],
+      ] as const) {
+        const user = await emailOf(new GitHubProvider(config), {
+          "https://api.github.com/user": FakeResponse.json({ id: 7, login: "ada", email: shown }),
+          "https://api.github.com/user/emails": FakeResponse.json(emails),
+        });
+        assert.equal(user.email, expected);
+        assert.equal(user.raw["email"], shown);
+      }
+    });
+  });
+
   describe("Social OAuth (OAuthManager, GitHubProvider, GoogleProvider, GenericOAuthProvider, OAuthFake)", () => {
     it("enforces state + PKCE S256 in session, supports stateless() and provider HTTP exchange via HttpFake, and zero-network OAuthFake", async () => {
       const store = new MemorySessionStore();
@@ -598,6 +656,10 @@ describe("@tarvajs/security — Cookies, Sessions, Auth, Password Reset, Email V
           }),
         )
         .respond(
+          "https://api.github.com/user/emails",
+          FakeResponse.json([{ email: "octo@github.com", primary: true, verified: true }]),
+        )
+        .respond(
           "https://oauth2.googleapis.com/token",
           FakeResponse.json({ access_token: "ya29.abc" }),
         )
@@ -607,6 +669,7 @@ describe("@tarvajs/security — Cookies, Sessions, Auth, Password Reset, Email V
             sub: "google-99",
             name: "Ada Lovelace",
             email: "ada@gmail.com",
+            email_verified: true,
             picture: "https://lh3.test/ada.png",
           }),
         );

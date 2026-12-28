@@ -44,6 +44,9 @@ Keep the `// tarva:...` comments: generators add lines above them.
 - Read input only through a form request: `const input = await StorePost.validate(req)` answers 422 for
   bad input and 403 when `authorize` says no.
 - Check permission on every route that takes an id: `await gate.authorize("post.update", post)`.
+- Social login: `oauth.driver("google").redirect()`, then `await oauth.driver("google").user(req)`. Find a returning user by
+  the provider and `id`. `email` is only a verified address and may be missing; join it to an existing user only if their own
+  address is verified in the app.
 - Models: `Posts.find(id)`, `findOrFail`, `create`, `update(record, patch)`, `delete`, and
   `Posts.query().where("live", true).orderBy("id", "desc").get()`. Every column is its database name.
   Load relations for a whole list with `Posts.load(posts, "author")`, never one query for each row.

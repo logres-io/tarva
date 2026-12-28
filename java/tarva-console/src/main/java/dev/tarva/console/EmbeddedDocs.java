@@ -144,7 +144,7 @@ public final class EmbeddedDocs {
         - Context: `Context.add("tenant", id)` (auto-emitted by `tarva-logging` and propagated into queued jobs)
         - Logging: `LOG_CHANNEL=stderr|stdout|file|daily|stack|null`, `LOG_FORMAT=text|json`
         - Tracing: `TracingMiddleware.INSTANCE` (W3C `traceparent` + OTLP/HTTP JSON via `OTEL_EXPORTER_OTLP_ENDPOINT`)
-        - Features & OAuth: `Feature.define/active/forScope`, `OAuth.driver("github"|"google").redirect()/user(req)`
+        - Features & OAuth: `Feature.define/active/forScope`, `OAuth.driver("github"|"google").redirect()/user(req)` (`email()` is null unless the provider verified it; find returning users by `provider()` + `id()`)
         - Hashing: `HASH_DRIVER=bcrypt|argon2id`, `Hash.make/check/needsRehash`
         - Localisation: `Lang.get/choice` + `SetLocale` middleware
         """);

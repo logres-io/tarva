@@ -7,7 +7,8 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /// Generic OpenID Connect / OAuth 2.0 provider configured with explicit authorization, token, and
-/// userinfo endpoints.
+/// userinfo endpoints. [OAuthUser#email()] is `null` unless the provider sends `email_verified`; what it
+/// did send is in [OAuthUser#raw()].
 public final class GenericOAuthProvider extends AbstractOAuthProvider {
 
   private final String name;
@@ -88,7 +89,7 @@ public final class GenericOAuthProvider extends AbstractOAuthProvider {
         id,
         nick,
         stringField(profile, "name"),
-        stringField(profile, "email"),
+        verifiedEmail(profile),
         avatar,
         token,
         refreshToken,

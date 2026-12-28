@@ -161,6 +161,14 @@ public abstract class AbstractOAuthProvider implements OAuthProvider {
     return null;
   }
 
+  /// The profile's `email`, or `null` unless the provider says `email_verified`. Anyone could claim an
+  /// unverified address, so an app that finds its users by address must never be given one.
+  protected static @Nullable String verifiedEmail(Map<String, @Nullable Object> profile) {
+    return "true".equalsIgnoreCase(stringField(profile, "email_verified"))
+        ? stringField(profile, "email")
+        : null;
+  }
+
   static String s256Challenge(String verifier) {
     try {
       byte[] digest =

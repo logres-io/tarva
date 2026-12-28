@@ -76,6 +76,7 @@ final class OAuthProvidersTest {
                   "sub", "google-sub-99",
                   "name", "Grace Hopper",
                   "email", "grace@example.com",
+                  "email_verified", true,
                   "picture", "https://lh3.googleusercontent.com/grace.png")));
 
       TestClient client = TestClient.of(app).withHeader("Host", "app.test");
@@ -150,6 +151,7 @@ final class OAuthProvidersTest {
                   "nickname", "linus",
                   "name", "Linus",
                   "email", "linus@acme.test",
+                  "email_verified", "true",
                   "avatar_url", "https://idp.acme.test/avatars/7.png")));
 
       TestClient client = TestClient.of(app).withHeader("Host", "app.test");
@@ -169,6 +171,72 @@ final class OAuthProvidersTest {
       OAuthUser direct = app.call(() -> OAuth.driver("keycloak").userFromToken("kc_tok_42"));
       assertThat(direct.id()).isEqualTo("kc-user-7");
       assertThat(direct.email()).isEqualTo("linus@acme.test");
+    }
+  }
+
+  private static final OAuthConfig CONFIG = OAuthConfig.of("a", "b", "https://app.test/cb");
+
+  private static OAuthUser userOf(OAuthProvider provider, Map<String, Object> replies) throws Exception {
+    try (Application app =
+        Application.configure(
+                Env.of(Map.of("APP_ENV", "testing", "APP_KEY", Encrypter.generateKey())))
+            .build()) {
+      HttpFake http = HttpFake.on(app);
+      replies.forEach((url, body) -> http.respond(url, FakeResponse.json(body)));
+      return app.call(() -> provider.userFromToken("t"));
+    }
+  }
+
+  @Test
+  void givesGooglesAndAGenericProvidersAddressOnlyWhenItIsVerified() throws Exception {
+    Map<String, OAuthProvider> providers =
+        Map.of(
+            "https://openidconnect.googleapis.com/v1/userinfo", new GoogleProvider(CONFIG),
+            "https://idp.test/me",
+                new GenericOAuthProvider(
+                    "idp", CONFIG, "https://idp.test/a", "https://idp.test/t", "https://idp.test/me",
+                    List.of()));
+    for (Map.Entry<String, OAuthProvider> entry : providers.entrySet()) {
+      for (Object claim : List.of(true, "true", false, "false", "missing")) {
+        Map<String, Object> profile = new LinkedHashMap<>(Map.of("sub", "1", "email", "ada@example.com"));
+        if (!claim.equals("missing")) {
+          profile.put("email_verified", claim);
+        }
+        OAuthUser user = userOf(entry.getValue(), Map.of(entry.getKey(), profile));
+        assertThat(user.email()).isEqualTo(claim.toString().equals("true") ? "ada@example.com" : null);
+        assertThat(user.raw()).containsEntry("email", "ada@example.com");
+      }
+    }
+  }
+
+  private static Map<String, Object> listed(String email, boolean primary, boolean verified) {
+    return Map.of("email", email, "primary", primary, "verified", verified);
+  }
+
+  @Test
+  void givesGitHubsAddressOnlyWhenGitHubListsItAsVerified() throws Exception {
+    record Case(String shown, Object emails, String expected) {}
+    Map<String, Object> main = listed("main@example.com", true, true);
+    Map<String, Object> old = listed("old@example.com", false, true);
+    Map<String, Object> claimed = listed("claimed@example.com", true, false);
+    for (Case c :
+        List.of(
+            new Case("public@example.com", List.of(main, listed("public@example.com", false, true)), "public@example.com"),
+            new Case("public@example.com", List.of(main, listed("public@example.com", false, false)), "main@example.com"),
+            new Case(null, List.of(old, main), "main@example.com"),
+            new Case(null, List.of(claimed), null),
+            new Case(null, List.of(claimed, old), null),
+            new Case("public@example.com", List.of(), null))) {
+      Map<String, Object> profile = new LinkedHashMap<>(Map.of("id", 7, "login", "ada"));
+      profile.put("email", c.shown());
+      OAuthUser user =
+          userOf(
+              new GitHubProvider(CONFIG),
+              Map.of(
+                  "https://api.github.com/user", profile,
+                  "https://api.github.com/user/emails", c.emails()));
+      assertThat(user.email()).isEqualTo(c.expected());
+      assertThat(user.raw()).containsEntry("email", c.shown());
     }
   }
 
