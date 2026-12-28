@@ -97,6 +97,12 @@
 
   // 5. Mobile sidebar drawer
   const sidebar = document.querySelector(".docs-sidebar");
+  // Open the sidebar at the current page, and leave the page itself where it is
+  const currentLink = sidebar?.querySelector('[aria-current="page"]');
+  if (sidebar && currentLink) {
+    const offset = currentLink.getBoundingClientRect().top - sidebar.getBoundingClientRect().top;
+    if (offset > sidebar.clientHeight * 0.8) sidebar.scrollTop = offset - sidebar.clientHeight / 2;
+  }
   document.querySelectorAll(".menu-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       sidebar?.classList.toggle("open");
