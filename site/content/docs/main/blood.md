@@ -256,7 +256,7 @@ provide { http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()), ta
 
 A user without a password gets `tarva.no_password()` as the hash, which nothing matches. In tests, provide `tarva.FakeOAuth(user)` and call `b.oauth("/login/google", "/login/google/callback")`.
 
-The login uses PKCE and works once, in the browser that began it. Tarva Blood asks the provider who the user is over TLS and does not read ID tokens, because Blood cannot yet check their signatures. The worker waits for the provider's answers, at most 10 seconds for each.
+The login uses PKCE and works once, in the browser that began it. Tarva Blood asks the provider who the user is over TLS and does not read ID tokens yet. The worker waits for the provider's answers, at most 10 seconds for each.
 
 ## Encryption
 

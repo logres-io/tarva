@@ -128,7 +128,7 @@ provide { sql.pg.Pooled(pool), ApiLive, Api.Http.App, tarva.JsonErrors, tarva.Re
 - **Encryption needs `APP_KEY`.** Lose it and what it encrypted is gone, two-factor secrets included, though
   recovery codes still work. Two-factor secrets from before encryption stay as they were until the user sets it up again.
   Blood's cryptography is unaudited.
-- **ID tokens are not read**, since Blood has no public RSA check. A login elsewhere asks the provider's userinfo endpoint over
+- **ID tokens are not read yet.** A login elsewhere asks the provider's userinfo endpoint over
   TLS instead, so a provider without one does not work, and neither does Entra for many tenants at once.
 - **A signed webhook can be sent again** by someone who saw it, for five minutes. Only the shared-secret signatures of
   the other ports are here, not the public-key ones.

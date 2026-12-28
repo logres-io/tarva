@@ -3,7 +3,7 @@
 /// was with [[oauth_user]]. Which of the app's users that is, [[link_oauth]] remembers.
 ///
 /// This is the authorization code flow with PKCE. Who logged in is asked from the provider itself, over
-/// TLS, so no ID token is needed or read: Blood has no public way to check the RSA signature on one.
+/// TLS, so no ID token is needed, and none is read.
 namespace tarva
 
 priv const OAUTH_KEY: str = "_oauth"
